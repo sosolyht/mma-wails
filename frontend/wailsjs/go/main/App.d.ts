@@ -10,15 +10,29 @@ export function AssignProxies():Promise<number>;
 
 export function CancelStartAll():Promise<void>;
 
+export function CheckProfileProxy(arg1:string):Promise<main.ProxyCheck>;
+
+export function CheckProxy(arg1:string):Promise<main.ProxyCheck>;
+
 export function CheckSetup():Promise<Array<main.Dependency>>;
 
-export function CreateProfile(arg1:string):Promise<void>;
+export function CreateProfile(arg1:main.ProfileForm):Promise<void>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
+export function DraftIdentity(arg1:main.Fingerprint):Promise<main.Draft>;
+
+export function DuplicateProfile(arg1:string,arg2:string):Promise<void>;
+
+export function ExportProfile(arg1:string):Promise<string>;
+
 export function Headless():Promise<boolean>;
 
+export function ImportProfile():Promise<string>;
+
 export function Install(arg1:string):Promise<void>;
+
+export function Kernels():Promise<main.KernelList>;
 
 export function LogError(arg1:string):Promise<void>;
 
@@ -26,13 +40,13 @@ export function OpenLiveView(arg1:string):Promise<void>;
 
 export function PauseProfile(arg1:string):Promise<void>;
 
+export function ProfileDetail(arg1:string):Promise<main.ProfileDetail>;
+
 export function Profiles():Promise<Array<main.Profile>>;
 
 export function ProxyLabels():Promise<Array<string>>;
 
 export function ProxyText():Promise<string>;
-
-export function RenameProfile(arg1:string,arg2:string):Promise<void>;
 
 export function ResumeProfile(arg1:string):Promise<void>;
 
@@ -53,5 +67,7 @@ export function StopProfile(arg1:string):Promise<void>;
 export function SystemUsage():Promise<main.Usage>;
 
 export function UnwatchProfile(arg1:string):Promise<void>;
+
+export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
 
 export function WatchProfile(arg1:string):Promise<void>;

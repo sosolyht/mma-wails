@@ -22,12 +22,22 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 |------|------|
 | `main.go` | 윈도우 옵션, 에셋 임베드, 앱 기동 |
 | `app.go` | Go ↔ frontend 바인딩 메서드 |
-| `antibrow.go` | Node 브리지 클라이언트 (목록·생성·삭제·시작·정지·라이브뷰) |
+| `antibrow.go` | Node 브리지 클라이언트 (목록·생성·수정·복제·내보내기·가져오기·프록시 확인·시작·정지·라이브뷰) |
+| `profile_form.go` | 만들기·수정 폼 검사 (프록시 주소 해석, 사이트별 프록시 규칙) |
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
 | `credentials.go` | API 키 (.env 우선, 없으면 AppData) |
 | `setup.go` | Node.js · Browser SDK 설치 |
 | `frontend/` | React UI |
 | `build/` | 아이콘·플랫폼 번들 자산 |
+
+## 프로필 설정이 저장되는 곳
+
+- 지문: SDK의 `persona.json`. 만들 때 정하고 바꾸지 않는다. 만들기 폼은 `draft`로 미리 만든 지문을 보여 주고, 만들기를 누르면 그 지문을 그대로 저장한다.
+- 그룹·태그·프록시: SDK의 `profile.json` (`group`, `tags`, `proxy`). Antibrow 앱과 같은 자리다.
+- 나르만 쓰는 값: 프로필 폴더의 `gnar.json`. 메모, 캔버스 노이즈, 언어 따라가기, 사이트별 프록시, 마지막 프록시 확인 결과(`geo`)가 들어간다. 시작할 때 `launch()` 옵션으로 넘긴다.
+- 프록시 확인은 SDK `probeProxyExit`로 실제로 프록시를 거쳐 접속해 본다. 결과는 확인한 프록시의 host:port와 함께 저장한다. 프록시가 바뀌면 지난 결과는 보이지 않는다.
+- 내보내기(`.fpprofile`)에는 지문, 쿠키, 로그인 정보, 프록시 주소, `gnar.json` 설정이 함께 들어간다.
+- 탭 다시 열기는 넣지 않았다. SDK `launch()`가 `saveTabs`를 넘기지 않아서, 나르에서 연 탭은 저장되지 않는다.
 
 ## 현재 상태
 

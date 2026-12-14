@@ -18,6 +18,143 @@ export namespace main {
 	        this.version = source["version"];
 	    }
 	}
+	export class Identity {
+	    kernel: string;
+	    device: string;
+	    os: string;
+	    hardware: string;
+	    hostScreen: boolean;
+	    screen: string;
+	    dpr: number;
+	    gpu: string;
+	    cores: number;
+	    memory: number;
+	    ua: string;
+	    languages: string[];
+	    model: string;
+	    androidVersion: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Identity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kernel = source["kernel"];
+	        this.device = source["device"];
+	        this.os = source["os"];
+	        this.hardware = source["hardware"];
+	        this.hostScreen = source["hostScreen"];
+	        this.screen = source["screen"];
+	        this.dpr = source["dpr"];
+	        this.gpu = source["gpu"];
+	        this.cores = source["cores"];
+	        this.memory = source["memory"];
+	        this.ua = source["ua"];
+	        this.languages = source["languages"];
+	        this.model = source["model"];
+	        this.androidVersion = source["androidVersion"];
+	    }
+	}
+	export class Draft {
+	    persona: Record<string, any>;
+	    identity: Identity;
+	
+	    static createFrom(source: any = {}) {
+	        return new Draft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.persona = source["persona"];
+	        this.identity = this.convertValues(source["identity"], Identity);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Fingerprint {
+	    device: string;
+	    hardware: string;
+	    screenScale: string;
+	    kernel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Fingerprint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device = source["device"];
+	        this.hardware = source["hardware"];
+	        this.screenScale = source["screenScale"];
+	        this.kernel = source["kernel"];
+	    }
+	}
+	
+	export class Kernel {
+	    version: string;
+	    android: boolean;
+	    installed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Kernel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.android = source["android"];
+	        this.installed = source["installed"];
+	    }
+	}
+	export class KernelList {
+	    kernels: Kernel[];
+	    default: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KernelList(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kernels = this.convertValues(source["kernels"], Kernel);
+	        this.default = source["default"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class LogEntry {
 	    time: number;
 	    uuid: string;
@@ -34,6 +171,34 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class ProxyCheck {
+	    ok: boolean;
+	    latencyMs: number;
+	    ip: string;
+	    countryCode: string;
+	    country: string;
+	    city: string;
+	    timezone: string;
+	    error: string;
+	    at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.latencyMs = source["latencyMs"];
+	        this.ip = source["ip"];
+	        this.countryCode = source["countryCode"];
+	        this.country = source["country"];
+	        this.city = source["city"];
+	        this.timezone = source["timezone"];
+	        this.error = source["error"];
+	        this.at = source["at"];
+	    }
+	}
 	export class Profile {
 	    uuid: string;
 	    name: string;
@@ -44,6 +209,12 @@ export namespace main {
 	    paused: boolean;
 	    proxy: string;
 	    viewUrl: string;
+	    group: string;
+	    tags: string[];
+	    note: string;
+	    kernel: string;
+	    device: string;
+	    check?: ProxyCheck;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -60,8 +231,143 @@ export namespace main {
 	        this.paused = source["paused"];
 	        this.proxy = source["proxy"];
 	        this.viewUrl = source["viewUrl"];
+	        this.group = source["group"];
+	        this.tags = source["tags"];
+	        this.note = source["note"];
+	        this.kernel = source["kernel"];
+	        this.device = source["device"];
+	        this.check = this.convertValues(source["check"], ProxyCheck);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
+	export class ProfileDetail {
+	    name: string;
+	    running: boolean;
+	    group: string;
+	    tags: string[];
+	    note: string;
+	    proxy: string;
+	    canvasNoise: boolean;
+	    followExitLanguage: boolean;
+	    proxyBypass: string[];
+	    splitProxy: string;
+	    splitHosts: string[];
+	    identity?: Identity;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProfileDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.running = source["running"];
+	        this.group = source["group"];
+	        this.tags = source["tags"];
+	        this.note = source["note"];
+	        this.proxy = source["proxy"];
+	        this.canvasNoise = source["canvasNoise"];
+	        this.followExitLanguage = source["followExitLanguage"];
+	        this.proxyBypass = source["proxyBypass"];
+	        this.splitProxy = source["splitProxy"];
+	        this.splitHosts = source["splitHosts"];
+	        this.identity = this.convertValues(source["identity"], Identity);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProfileForm {
+	    name: string;
+	    group: string;
+	    tags: string[];
+	    note: string;
+	    proxy: string;
+	    keepProxy: boolean;
+	    canvasNoise: boolean;
+	    followExitLanguage: boolean;
+	    proxyBypass: string[];
+	    splitProxy: string;
+	    keepSplitProxy: boolean;
+	    splitHosts: string[];
+	    kernel: string;
+	    fingerprint: Fingerprint;
+	    persona: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProfileForm(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.group = source["group"];
+	        this.tags = source["tags"];
+	        this.note = source["note"];
+	        this.proxy = source["proxy"];
+	        this.keepProxy = source["keepProxy"];
+	        this.canvasNoise = source["canvasNoise"];
+	        this.followExitLanguage = source["followExitLanguage"];
+	        this.proxyBypass = source["proxyBypass"];
+	        this.splitProxy = source["splitProxy"];
+	        this.keepSplitProxy = source["keepSplitProxy"];
+	        this.splitHosts = source["splitHosts"];
+	        this.kernel = source["kernel"];
+	        this.fingerprint = this.convertValues(source["fingerprint"], Fingerprint);
+	        this.persona = source["persona"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ProxySave {
 	    count: number;
 	    bad: string[];

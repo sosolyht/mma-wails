@@ -1,12 +1,17 @@
 :root {
-    --bg: #f5f6f8;
-    --card: #fbfcfd;
-    --line: #e4e7ec;
-    --text: #1d2129;
-    --muted: #7a828f;
+    /* muted text keeps 6:1 on the cards; lines and hovers read on a plain monitor */
+    --bg: #eceff3;
+    --card: #ffffff;
+    --line: #d7dce4;
+    --text: #161a21;
+    --muted: #556070;
+    --hover: #f2f5f9;
+    --chosen: #e7f1ff;
+    --field: #c5ccd7;
     --accent: #0a84ff;
     --ok: #10b981;
     --bad: #ef4444;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
     color-scheme: light;
 }
 

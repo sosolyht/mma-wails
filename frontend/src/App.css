@@ -117,13 +117,13 @@ th {
     padding: 8px 0;
     border-block: 1px solid var(--line);
     color: var(--muted);
-    font-size: 11px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 600;
     text-align: left;
 }
 
 th:nth-child(2) {
-    width: 180px;
+    width: 230px;
 }
 
 th:nth-child(3) {
@@ -203,7 +203,7 @@ tbody tr:last-child td {
 
 .country {
     display: block;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 18px;
 }
 
@@ -212,7 +212,7 @@ tbody tr {
 }
 
 tbody tr[aria-selected='true'] td {
-    background: var(--bg);
+    background: var(--chosen) !important;
 }
 
 tbody tr[aria-selected='true'] .name {
@@ -244,8 +244,8 @@ tbody tr[aria-selected='true'] .name {
     margin: 0;
     padding: 6px 0 0;
     list-style: none;
-    font-size: 11px;
-    line-height: 19px;
+    font-size: 12px;
+    line-height: 20px;
     font-variant-numeric: tabular-nums;
     user-select: text;
 }
@@ -276,7 +276,7 @@ tbody tr[aria-selected='true'] .name {
 .empty {
     margin: 0 0 8px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 footer {
@@ -285,7 +285,7 @@ footer {
     padding: 10px 18px;
     border-top: 1px solid var(--line);
     background: var(--card);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
 }
 
@@ -347,7 +347,7 @@ footer {
     gap: 8px;
     padding-bottom: 10px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 button {
@@ -356,7 +356,7 @@ button {
     background: var(--card);
     color: var(--text);
     font: inherit;
-    font-size: 11px;
+    font-size: 12px;
     cursor: pointer;
 }
 
@@ -366,10 +366,12 @@ tbody tr:focus-visible {
     outline-offset: -2px;
 }
 
+/* the chosen option is filled with the accent, so it never reads as just another grey */
 .segmented {
     display: inline-flex;
     gap: 2px;
     padding: 2px;
+    border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--bg);
 }
@@ -377,15 +379,21 @@ tbody tr:focus-visible {
 .segmented button {
     padding: 2px 10px;
     border: 0;
+    border-radius: 6px;
     background: transparent;
-    color: var(--muted);
+    color: #3d4654;
+    line-height: 20px;
+}
+
+.segmented button:hover:not([aria-pressed='true']):not(:disabled) {
+    background: rgb(255 255 255 / 0.7);
 }
 
 .segmented button[aria-pressed='true'] {
-    background: var(--card);
-    color: var(--text);
+    background: var(--accent);
+    color: #fff;
     font-weight: 600;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+    box-shadow: 0 1px 2px rgb(10 132 255 / 0.35);
 }
 
 .error {
@@ -394,7 +402,7 @@ tbody tr:focus-visible {
 }
 
 tbody tr:hover td {
-    background: var(--bg);
+    background: var(--hover);
 }
 
 .act {
@@ -408,17 +416,13 @@ tbody tr:hover td {
 }
 
 tbody tr:focus-within td {
-    background: var(--bg);
+    background: var(--hover);
 }
 
-/* secondary row actions stay quiet until the row is hovered */
+/* secondary actions: no fill, but always drawn as buttons */
 .act.ghost {
-    border-color: transparent;
-    color: var(--muted);
-}
-
-tbody tr:hover .act.ghost {
-    border-color: var(--line);
+    background: transparent;
+    color: var(--text);
 }
 
 
@@ -488,7 +492,7 @@ tbody tr:hover .act.ghost {
     justify-content: space-between;
     gap: 12px;
     padding: 8px 12px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
 }
@@ -509,85 +513,32 @@ tbody tr:hover .act.ghost {
     border-radius: 4px;
     background: #fef3c7;
     color: #92400e;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
 }
 
-/* rename and delete show on the hovered or focused row only */
-.edit,
-.remove {
+/* 수정 and ⋯ show on the hovered or focused row only */
+.edit {
     padding: 0 6px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: none;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 18px;
     opacity: 0;
 }
 
-.edit {
-    font-size: 12px;
-}
-
-tbody tr:hover :is(.edit, .remove),
-tbody tr:focus-within :is(.edit, .remove),
-.remove.sure {
-    opacity: 1;
-}
-
 .edit:hover:not(:disabled) {
+    border-color: var(--line);
     color: var(--accent);
 }
 
-.remove:hover:not(:disabled) {
-    border-color: var(--bad);
-    color: var(--bad);
-}
-
-.remove.sure {
-    border-color: var(--bad);
-    background: var(--bad);
-    color: #fff;
-    font-weight: 600;
-}
-
-.edit:focus-visible,
-.remove:focus-visible {
+.edit:focus-visible {
     opacity: 1;
 }
 
-.rename {
-    flex: 1;
-    min-width: 0;
-    max-width: 260px;
-    padding: 0 6px;
-    border: 1px solid var(--accent);
-    border-radius: 4px;
-    background: var(--card);
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-}
-
-select.proxy {
-    max-width: 170px;
-    padding: 0 4px;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-}
-
-tbody tr:hover select.proxy,
-select.proxy:focus {
-    border-color: var(--line);
-    background: var(--card);
-}
 
 .backdrop {
     position: fixed;
@@ -618,7 +569,7 @@ select.proxy:focus {
 .sheet .hint {
     margin: 10px 0 6px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .sheet textarea {
@@ -648,7 +599,590 @@ select.proxy:focus {
     color: var(--muted);
 }
 
-.proxy-on {
-    padding-left: 5px;
-    font-variant-numeric: tabular-nums;
+/* ---- list: who the profile is, where it comes out ---- */
+
+.act {
+    line-height: 22px;
+}
+
+.toolbar .act.new {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+.group-filter {
+    max-width: 140px;
+    padding: 1px 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+}
+
+.notice {
+    margin: 0 0 10px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.meta {
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+/* the group reads as a label, apart from the hashtags after it */
+.meta .grp {
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--chosen);
+    color: #0060c7;
+    font-weight: 600;
+}
+
+.meta .kind {
+    color: var(--text);
+}
+
+.tools {
+    margin-left: auto;
+}
+
+.edit.more {
+    letter-spacing: 1px;
+}
+
+tbody tr:hover .edit,
+tbody tr:focus-within .edit,
+.edit[aria-expanded='true'] {
+    opacity: 1;
+}
+
+.menu-wrap {
+    position: relative;
+}
+
+.menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: 112px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: 0 10px 28px rgb(15 23 42 / 0.18);
+    font-weight: 500;
+}
+
+.menu.up {
+    top: auto;
+    bottom: calc(100% + 4px);
+}
+
+.menu button {
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.menu button:hover:not(:disabled) {
+    background: var(--bg);
+}
+
+.menu button:disabled {
+    color: var(--muted);
+    cursor: default;
+    opacity: 0.6;
+}
+
+.menu .danger {
+    color: var(--bad);
+}
+
+.menu button.danger.sure,
+.menu button.danger.sure:hover {
+    background: var(--bad);
+    color: #fff;
+    font-weight: 600;
+}
+
+.via {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.via.none {
+    color: var(--muted);
+}
+
+.via .flag {
+    flex: none;
+    width: 18px;
+    height: 13px;
+    border-radius: 2px;
+    background-size: cover;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+
+.via-ip,
+.via-host {
+    overflow: hidden;
+    font-family: var(--mono);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    user-select: text;
+}
+
+.via-ip {
+    font-weight: 600;
+}
+
+.via-host {
+    color: var(--muted);
+}
+
+.via-bad {
+    flex: none;
+    color: var(--bad);
+    font-weight: 600;
+}
+
+.recheck {
+    flex: none;
+    padding: 0 5px;
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    line-height: 16px;
+}
+
+tbody tr:not(:hover):not(:focus-within) .recheck:not(:disabled) {
+    opacity: 0;
+}
+
+.via:not(:has(.via-ip)) .recheck {
+    opacity: 1 !important;
+    color: var(--accent);
+}
+
+.recheck:hover:not(:disabled) {
+    border-color: var(--line);
+    color: var(--accent);
+}
+
+/* ---- the create and edit form ---- */
+
+.profile-sheet {
+    display: flex;
+    flex-direction: column;
+    width: min(780px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    padding-bottom: 0;
+}
+
+.sheet-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 252px;
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: 18px;
+}
+
+.sheet-form {
+    overflow-y: auto;
+    padding: 4px 4px 12px 0;
+}
+
+.sheet-form fieldset {
+    margin: 0;
+    padding: 12px 0 10px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+}
+
+/* each section opens with a heading marked by the accent, so 프록시 and 지문 stand apart */
+.sheet-form legend {
+    float: left;
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 10px;
+    padding-left: 8px;
+    border-left: 3px solid var(--accent);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 16px;
+}
+
+.sheet-form legend + * {
+    clear: left;
+}
+
+.field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.field.wide {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.field-row {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 12px;
+}
+
+.field-row .field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.field-label {
+    flex: none;
+    min-width: 72px;
+    color: #2b323d;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.sheet-form input:not([type='checkbox']),
+.sheet-form select,
+.sheet-form textarea {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 5px 8px;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+}
+
+.sheet-form ::placeholder {
+    color: #8a93a1;
+}
+
+.sheet-form textarea {
+    height: auto;
+    font: 12px/1.6 var(--mono);
+    resize: vertical;
+}
+
+.sheet-form input:focus,
+.sheet-form select:focus,
+.sheet-form textarea:focus,
+.tags-input:focus-within {
+    border-color: var(--accent);
+    outline: 2px solid rgb(10 132 255 / 0.18);
+}
+
+.sheet-form :disabled {
+    opacity: 0.55;
+}
+
+.proxy-line {
+    display: flex;
+    gap: 6px;
+}
+
+.proxy-line input {
+    flex: 1;
+    font-family: var(--mono) !important;
+    font-size: 12px !important;
+}
+
+.proxy-line .act {
+    flex: none;
+}
+
+.field-hint {
+    margin: 2px 0 8px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.field-hint.warn {
+    color: #b45309;
+}
+
+.field-hint code,
+.sheet .hint code {
+    font-family: var(--mono);
+    font-size: 10.5px;
+}
+
+.tags-input {
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-height: 29px;
+    padding: 2px 4px;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: #fff;
+    cursor: text;
+}
+
+.tags-input input {
+    flex: 1;
+    min-width: 60px;
+    padding: 1px 4px !important;
+    border: 0 !important;
+    outline: 0 !important;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px 0 7px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #f1f4f8;
+    font-size: 12px;
+    line-height: 19px;
+}
+
+.chip button {
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    line-height: 1;
+}
+
+.check {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0 8px;
+    cursor: pointer;
+}
+
+.check input {
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+}
+
+.check > span {
+    font-weight: 600;
+}
+
+.check small {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.check input {
+    width: 15px;
+    height: 15px;
+}
+
+.advanced {
+    padding: 12px 0 4px;
+}
+
+.advanced summary {
+    margin-bottom: 8px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.advanced summary::marker {
+    color: var(--accent);
+}
+
+.advanced .field.wide input {
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.profile-sheet footer {
+    grid-column: 1 / -1;
+    padding: 10px 0 14px;
+    border-top: 1px solid var(--line);
+}
+
+.profile-sheet footer .error {
+    margin: 0 auto 0 0;
+    overflow-wrap: anywhere;
+}
+
+/* What a site sees: dark like the live preview, the exit IP as its headline. */
+.idcard {
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 12px 0;
+    padding: 16px;
+    border-radius: 10px;
+    background: #111418;
+    color: #c4c9d2;
+}
+
+.idcard-eyebrow {
+    margin: 0;
+    color: #a3acb9;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.exit {
+    padding-bottom: 12px;
+    border-bottom: 1px solid #262b33;
+}
+
+.exit p {
+    margin: 0;
+}
+
+.exit-ip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow: hidden;
+    color: #f3f5f8;
+    font: 600 17px/1.3 var(--mono);
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+}
+
+.exit-ip.dim {
+    color: #a3acb9;
+    font-size: 13px;
+}
+
+.exit-ip .flag {
+    flex: none;
+    width: 26px;
+    height: 19px;
+    border-radius: 3px;
+    background-size: cover;
+}
+
+.exit-sub {
+    margin-top: 4px !important;
+    color: #a3acb9;
+    font-size: 12px;
+}
+
+.exit-sub.ok {
+    color: #34d399;
+}
+
+.exit-sub.bad {
+    color: #f87171;
+    overflow-wrap: anywhere;
+}
+
+.idcard dl {
+    display: grid;
+    gap: 7px;
+    margin: 0;
+    font-size: 12px;
+}
+
+.idcard dl div {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    gap: 8px;
+}
+
+.idcard dt {
+    color: #a3acb9;
+}
+
+.idcard dd {
+    margin: 0;
+    overflow: hidden;
+    color: #e6e9ee;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ua {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: #a3acb9;
+    font: 11px/1.5 var(--mono);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.reroll {
+    align-self: flex-start;
+    padding: 2px 10px;
+    border-color: #343b46;
+    background: #1a1f26;
+    color: #e6e9ee;
+    line-height: 20px;
+}
+
+.reroll:hover:not(:disabled) {
+    border-color: #a3acb9;
+}
+
+.reroll:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+@media (max-width: 700px) {
+    .sheet-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto auto;
+    }
+
+    .sheet-form {
+        overflow: visible;
+    }
+
+    .profile-sheet .sheet-body {
+        overflow-y: auto;
+    }
 }

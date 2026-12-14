@@ -18,6 +18,14 @@ export function CancelStartAll() {
   return window['go']['main']['App']['CancelStartAll']();
 }
 
+export function CheckProfileProxy(arg1) {
+  return window['go']['main']['App']['CheckProfileProxy'](arg1);
+}
+
+export function CheckProxy(arg1) {
+  return window['go']['main']['App']['CheckProxy'](arg1);
+}
+
 export function CheckSetup() {
   return window['go']['main']['App']['CheckSetup']();
 }
@@ -30,12 +38,32 @@ export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
+export function DraftIdentity(arg1) {
+  return window['go']['main']['App']['DraftIdentity'](arg1);
+}
+
+export function DuplicateProfile(arg1, arg2) {
+  return window['go']['main']['App']['DuplicateProfile'](arg1, arg2);
+}
+
+export function ExportProfile(arg1) {
+  return window['go']['main']['App']['ExportProfile'](arg1);
+}
+
 export function Headless() {
   return window['go']['main']['App']['Headless']();
 }
 
+export function ImportProfile() {
+  return window['go']['main']['App']['ImportProfile']();
+}
+
 export function Install(arg1) {
   return window['go']['main']['App']['Install'](arg1);
+}
+
+export function Kernels() {
+  return window['go']['main']['App']['Kernels']();
 }
 
 export function LogError(arg1) {
@@ -50,6 +78,10 @@ export function PauseProfile(arg1) {
   return window['go']['main']['App']['PauseProfile'](arg1);
 }
 
+export function ProfileDetail(arg1) {
+  return window['go']['main']['App']['ProfileDetail'](arg1);
+}
+
 export function Profiles() {
   return window['go']['main']['App']['Profiles']();
 }
@@ -60,10 +92,6 @@ export function ProxyLabels() {
 
 export function ProxyText() {
   return window['go']['main']['App']['ProxyText']();
-}
-
-export function RenameProfile(arg1, arg2) {
-  return window['go']['main']['App']['RenameProfile'](arg1, arg2);
 }
 
 export function ResumeProfile(arg1) {
@@ -104,6 +132,10 @@ export function SystemUsage() {
 
 export function UnwatchProfile(arg1) {
   return window['go']['main']['App']['UnwatchProfile'](arg1);
+}
+
+export function UpdateProfile(arg1, arg2) {
+  return window['go']['main']['App']['UpdateProfile'](arg1, arg2);
 }
 
 export function WatchProfile(arg1) {

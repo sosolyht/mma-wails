@@ -171,22 +171,103 @@ func (a *App) SetHeadless(v bool) error {
 	return a.store.setHeadless(v)
 }
 
-// CreateProfile makes a new profile with the SDK.
-func (a *App) CreateProfile(name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return errors.New("이름을 입력해 주세요")
-	}
-	return a.ab.Create(a.ctx, name)
+// Kernels lists the Chrome versions a profile can run on.
+func (a *App) Kernels() (KernelList, error) {
+	return a.ab.Kernels(a.ctx)
 }
 
-// RenameProfile gives a stopped profile a new name with the SDK.
-func (a *App) RenameProfile(name, to string) error {
+// DraftIdentity makes the identity the create form shows, without saving it.
+func (a *App) DraftIdentity(fp Fingerprint) (Draft, error) {
+	return a.ab.Draft(a.ctx, fp)
+}
+
+// CreateProfile makes a new profile from the create form.
+func (a *App) CreateProfile(form ProfileForm) error {
+	params, err := formParams(form, loadProxies(a.proxiesPath()))
+	if err != nil {
+		return err
+	}
+	params["fingerprint"] = form.Fingerprint
+	if form.Persona != nil {
+		params["persona"] = form.Persona
+	}
+	return a.ab.CreateWith(a.ctx, params)
+}
+
+// ProfileDetail is what the edit form shows of a profile.
+func (a *App) ProfileDetail(name string) (ProfileDetail, error) {
+	return a.ab.Detail(a.ctx, name)
+}
+
+// UpdateProfile saves the edit form. A new name and a new Chrome version need
+// the profile stopped; the rest is used from its next start.
+func (a *App) UpdateProfile(name string, form ProfileForm) error {
+	params, err := formParams(form, loadProxies(a.proxiesPath()))
+	if err != nil {
+		return err
+	}
+	if form.Kernel != "" {
+		params["kernel"] = form.Kernel
+	}
+	return a.ab.Update(a.ctx, name, params)
+}
+
+// CheckProxy checks a saved proxy (host:port) or a typed one.
+func (a *App) CheckProxy(text string) (ProxyCheck, error) {
+	u, err := resolveProxy(text, loadProxies(a.proxiesPath()))
+	if err != nil {
+		return ProxyCheck{}, err
+	}
+	if u == "" {
+		return ProxyCheck{}, errors.New("프록시 주소를 넣어 주세요")
+	}
+	return a.ab.CheckProxy(a.ctx, u)
+}
+
+// CheckProfileProxy checks a profile's proxy and keeps the answer for the list.
+func (a *App) CheckProfileProxy(name string) (ProxyCheck, error) {
+	return a.ab.CheckProfile(a.ctx, name)
+}
+
+// DuplicateProfile makes a new profile with the same settings and a new fingerprint.
+func (a *App) DuplicateProfile(name, to string) error {
 	to = strings.TrimSpace(to)
 	if to == "" {
 		return errors.New("새 이름을 입력해 주세요")
 	}
-	return a.ab.Rename(a.ctx, name, to)
+	return a.ab.Duplicate(a.ctx, name, to)
+}
+
+const archiveFilter = "*.fpprofile"
+
+// ExportProfile saves a stopped profile to a file the user picks. It returns
+// the file's path, or "" when the user cancelled.
+func (a *App) ExportProfile(name string) (string, error) {
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           name + " 내보내기",
+		DefaultFilename: name + ".fpprofile",
+		Filters:         []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".fpprofile") {
+		path += ".fpprofile"
+	}
+	return path, a.ab.Export(a.ctx, name, path)
+}
+
+// ImportProfile adds a profile from a file the user picks and returns its
+// name, or "" when the user cancelled.
+func (a *App) ImportProfile() (string, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "프로필 가져오기",
+		Filters: []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return a.ab.Import(a.ctx, path)
 }
 
 func (a *App) PauseProfile(name string) error {

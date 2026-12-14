@@ -1,10 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
-import {Activity, CancelStartAll, CreateProfile, DeleteProfile, Headless, OpenLiveView, PauseProfile, Profiles, ProxyLabels, RenameProfile, ResumeProfile, SetHeadless, SetProfileProxy, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, OpenLiveView, PauseProfile, Profiles, ProxyLabels, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Preview, {Hover} from './Preview';
 import Log from './Log';
 import Proxies from './Proxies';
+import ProfileSheet from './ProfileSheet';
+import Flag from './Flag';
 import './App.css';
 
 const REFRESH_MS = 3000;
@@ -19,6 +21,41 @@ function startedAt(seconds: number) {
 }
 
 const GB = 1024 ** 3;
+
+// The proxy column: where the profile comes out, as last checked.
+function ProxyCell({p, checking, onCheck}: {p: main.Profile, checking: boolean, onCheck: () => void}) {
+    if (!p.proxy) return <span className="via none">직접 연결</span>;
+    const c = p.check;
+    const recheck = (
+        <button className="recheck" disabled={checking} title="프록시 연결 확인" aria-label={`${p.name} 프록시 연결 확인`}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onCheck();
+                }}>{checking ? '확인 중' : c ? '↻' : '확인'}</button>
+    );
+    if (!c) return <span className="via"><span className="via-host">{p.proxy}</span>{recheck}</span>;
+    if (!c.ok) {
+        return (
+            <span className="via" title={`${p.proxy} · ${c.error}`}>
+                <span className="via-bad">연결 안 됨</span><span className="via-host">{p.proxy}</span>{recheck}
+            </span>
+        );
+    }
+    return (
+        <span className="via" title={`${p.proxy} · ${[c.city, c.country].filter(Boolean).join(', ')} · ${c.latencyMs}ms`}>
+            <Flag code={c.countryCode} title={c.country}/>
+            <span className="via-ip">{c.ip}</span>{recheck}
+        </span>
+    );
+}
+
+// A name not in use, for a copy: "이름 복사본", "이름 복사본 2", ...
+function copyName(name: string, taken: string[]) {
+    const base = `${name} 복사본`;
+    let next = base;
+    for (let n = 2; taken.includes(next); n++) next = `${base} ${n}`;
+    return next;
+}
 
 function Meter({label, percent, detail}: {label: string, percent: number, detail: string}) {
     return (
@@ -38,7 +75,7 @@ function App() {
     const [headless, setHeadless] = useState(false);
     const [busy, setBusy] = useState<Record<string, boolean>>({});
     const [error, setError] = useState('');
-    const [newName, setNewName] = useState('');
+    const [notice, setNotice] = useState('');
     const [hover, setHover] = useState<Hover>();
     const hoverTimer = useRef<number>(undefined);
 
@@ -71,7 +108,6 @@ function App() {
 
     // set while '전체 시작' runs
     const [batch, setBatch] = useState<StartProgress>();
-    const stoppedIds = profiles?.filter((p) => !p.running).map((p) => p.uuid) ?? [];
 
     const startAll = async () => {
         closePreview();
@@ -127,35 +163,108 @@ function App() {
         loadProxies();
     }, []);
 
-    // the row whose name is being edited, and the text in its box
-    const [renaming, setRenaming] = useState<{uuid: string, text: string}>();
-    const renamingRef = useRef(renaming);
-    renamingRef.current = renaming;
-    const rename = async (p: main.Profile, to: string) => {
-        if (renamingRef.current?.uuid !== p.uuid) return; // already saved or cancelled
-        renamingRef.current = undefined;
-        setRenaming(undefined);
-        if (!to.trim() || to.trim() === p.name) return;
-        await run(p, '이름 변경', async () => {
-            await RenameProfile(p.uuid, to.trim());
-            if (selected === p.uuid) setSelected(to.trim());
+    // the create form ('') or the edit form of one profile
+    const [sheet, setSheet] = useState<{name?: string}>();
+    const openSheet = (name?: string) => {
+        closePreview();
+        setMenu('');
+        setError('');
+        setNotice('');
+        setSheet({name});
+    };
+    const sheetSaved = async (name: string) => {
+        const was = sheet?.name;
+        setSheet(undefined);
+        if (was && was !== name && selected === was) setSelected(name);
+        await refreshProfiles().catch(() => {});
+    };
+
+    const groups = [...new Set((profiles ?? []).map((p) => p.group).filter(Boolean))].sort();
+    const [group, setGroup] = useState('');
+    const shown = profiles?.filter((p) => !group || p.group === group);
+    // 전체 시작 starts what is in sight: the chosen group's stopped profiles
+    const stoppedIds = shown?.filter((p) => !p.running).map((p) => p.uuid) ?? [];
+    useEffect(() => {
+        if (group && profiles && !profiles.some((p) => p.group === group)) setGroup(''); // the group is gone
+    }, [group, profiles]);
+
+    // the row whose ⋯ menu is open
+    const [menu, setMenu] = useState('');
+    const [menuUp, setMenuUp] = useState(false);
+    useEffect(() => {
+        if (!menu) return;
+        const shut = (e: MouseEvent) => !(e.target as Element).closest?.('.menu-wrap') && setMenu('');
+        const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu('');
+        window.addEventListener('mousedown', shut);
+        window.addEventListener('keydown', esc);
+        return () => {
+            window.removeEventListener('mousedown', shut);
+            window.removeEventListener('keydown', esc);
+        };
+    }, [menu]);
+
+    // 복제 makes the copy at once and opens it, so it can be named there
+    const duplicate = (p: main.Profile) => {
+        setMenu('');
+        const to = copyName(p.name, (profiles ?? []).map((x) => x.name));
+        run(p, '복제', async () => {
+            await DuplicateProfile(p.uuid, to);
+            setSheet({name: to});
         });
     };
 
-    const [creating, setCreating] = useState(false);
-    const create = async () => {
-        const name = newName.trim();
-        if (!name || creating) return;
+    const exportProfile = (p: main.Profile) => {
+        setMenu('');
+        setNotice('');
+        run(p, '내보내기', async () => {
+            const path = await ExportProfile(p.uuid);
+            if (path) setNotice(`${p.name}을(를) 내보냈습니다: ${path}`);
+        });
+    };
+
+    const [importing, setImporting] = useState(false);
+    const importProfile = async () => {
         setError('');
-        setCreating(true);
+        setNotice('');
+        setImporting(true);
         try {
-            await CreateProfile(name);
-            setNewName('');
-            setProfiles(await Profiles());
+            const name = await ImportProfile();
+            if (name) {
+                setNotice(`${name}을(를) 가져왔습니다`);
+                await refreshProfiles();
+            }
         } catch (e) {
-            setError(`프로필 만들기 실패: ${e}`);
+            setError(`가져오기 실패: ${e}`);
         }
-        setCreating(false);
+        setImporting(false);
+    };
+
+    // proxy checks under way, by profile; 프록시 확인 checks a few at a time
+    const [checking, setChecking] = useState<Record<string, boolean>>({});
+    const checkOne = async (p: main.Profile) => {
+        setChecking((c) => ({...c, [p.uuid]: true}));
+        try {
+            await CheckProfileProxy(p.uuid);
+        } catch (e) {
+            setError(`${p.name} 프록시 확인 실패: ${e}`);
+        }
+        setChecking((c) => ({...c, [p.uuid]: false}));
+        await refreshProfiles().catch(() => {});
+    };
+    const [checkAll, setCheckAll] = useState<{done: number, total: number}>();
+    const checkAllProxies = async () => {
+        const todo = (shown ?? []).filter((p) => p.proxy);
+        setError('');
+        setCheckAll({done: 0, total: todo.length});
+        let next = 0;
+        const worker = async () => {
+            while (next < todo.length) {
+                await checkOne(todo[next++]);
+                setCheckAll((c) => c && {...c, done: c.done + 1});
+            }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        setCheckAll(undefined);
     };
 
     // the row whose 삭제 was pressed once; a second press deletes
@@ -170,6 +279,7 @@ function App() {
     const remove = async (p: main.Profile) => {
         window.clearTimeout(confirmTimer.current);
         setConfirming('');
+        setMenu('');
         setError('');
         setBusy((b) => ({...b, [p.uuid]: true}));
         try {
@@ -225,18 +335,22 @@ function App() {
 
                     <div className="toolbar">
                         <span className="add-profile">
-                            <input
-                                placeholder="새 프로필 이름"
-                                aria-label="새 프로필 이름"
-                                value={newName}
-                                disabled={creating}
-                                onChange={(e) => setNewName(e.target.value)}
-                                onKeyDown={(e) => e.key === 'Enter' && create()}
-                            />
-                            <button className="act" disabled={!newName.trim() || creating} onClick={create}>
-                                {creating ? '만드는 중' : '만들기'}
-                            </button>
+                            <button className="act new" disabled={profiles === null} onClick={() => openSheet()}>+ 새 프로필</button>
+                            <button className="act ghost" disabled={importing || profiles === null} onClick={importProfile}
+                                    title=".fpprofile 파일에서 프로필을 가져옵니다">{importing ? '가져오는 중' : '가져오기'}</button>
+                            {groups.length > 0 && (
+                                <select className="group-filter" aria-label="그룹" value={group} onChange={(e) => setGroup(e.target.value)}>
+                                    <option value="">모든 그룹</option>
+                                    {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+                                </select>
+                            )}
                         </span>
+                        {checkAll ? (
+                            <span className="batch" role="status">프록시 확인 {checkAll.done}/{checkAll.total}</span>
+                        ) : (
+                            <button className="act" disabled={!shown?.some((p) => p.proxy)} onClick={checkAllProxies}
+                                    title="보이는 프로필의 프록시를 모두 확인합니다">프록시 확인</button>
+                        )}
                         <span id="mode-label">시작 방식</span>
                         <span className="segmented" role="group" aria-labelledby="mode-label">
                             <button aria-pressed={!headless} onClick={() => chooseMode(false)}>창 보기</button>
@@ -260,6 +374,7 @@ function App() {
                         )}
                     </div>
                     {error && <p className="error" role="alert">{error}</p>}
+                    {notice && !error && <p className="notice" role="status">{notice}</p>}
 
                     {profiles === null && (
                         <div className="message">
@@ -270,7 +385,7 @@ function App() {
                     {profiles?.length === 0 && (
                         <div className="message">
                             <p>아직 프로필이 없습니다</p>
-                            <p>위에 이름을 입력하고 만들기를 누르세요.</p>
+                            <p>+ 새 프로필로 만들거나, 내보낸 .fpprofile 파일을 가져오세요.</p>
                         </div>
                     )}
                     {profiles && profiles.length > 0 && (
@@ -285,7 +400,7 @@ function App() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {profiles.map((p) => (
+                                {shown!.map((p) => (
                                     <tr key={p.uuid} tabIndex={0} aria-selected={selected === p.uuid}
                                         onClick={() => {
                                             closePreview(); // the log is what was asked for
@@ -295,7 +410,7 @@ function App() {
                                         onMouseEnter={(e) => openPreview(p.uuid, e.currentTarget)}
                                         onMouseLeave={() => {
                                             closePreview();
-                                            if (confirming === p.uuid) setConfirming('');
+                                            if (confirming === p.uuid && menu !== p.uuid) setConfirming('');
                                         }}
                                         onFocus={(e) => e.target === e.currentTarget && openPreview(p.uuid, e.currentTarget)}
                                         onBlur={closePreview}>
@@ -303,64 +418,58 @@ function App() {
                                             <div className="name-in">
                                                 <span className={p.paused ? 'dot paused' : p.running ? 'dot on' : 'dot'}
                                                       title={p.paused ? '일시정지' : p.running ? '켜짐' : '꺼짐'}/>
-                                                {renaming?.uuid === p.uuid ? (
-                                                    <input className="rename" autoFocus aria-label={`${p.name} 새 이름`} value={renaming.text}
-                                                           onClick={(e) => e.stopPropagation()}
-                                                           onChange={(e) => setRenaming({uuid: p.uuid, text: e.target.value})}
-                                                           onKeyDown={(e) => {
-                                                               e.stopPropagation();
-                                                               if (e.key === 'Enter') rename(p, renaming.text);
-                                                               if (e.key === 'Escape') {
-                                                                   renamingRef.current = undefined;
-                                                                   setRenaming(undefined);
-                                                               }
-                                                           }}
-                                                           onBlur={() => rename(p, renaming.text)}/>
-                                                ) : (
-                                                    <>
-                                                        <span className="label" title={p.name}>{p.name}</span>
-                                                        {p.paused && <span className="tag">일시정지</span>}
-                                                        {!p.running && (
-                                                            <span className="tools" onMouseEnter={closePreview}>
-                                                                <button className="edit" aria-label={`${p.name} 이름 변경`} title="이름 변경"
-                                                                        disabled={busy[p.uuid]}
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            setRenaming({uuid: p.uuid, text: p.name});
-                                                                        }}>✎</button>
+                                                <span className="who">
+                                                    <span className="label" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
+                                                    {(p.group || p.tags?.length > 0 || p.device === 'android') && (
+                                                        <span className="meta">
+                                                            {p.group && <span className="grp">{p.group}</span>}
+                                                            {p.device === 'android' && <span className="kind">안드로이드</span>}
+                                                            {p.tags?.map((t) => <span key={t} className="hash">#{t}</span>)}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                                {p.paused && <span className="tag">일시정지</span>}
+                                                <span className="tools" onMouseEnter={closePreview}>
+                                                    <button className="edit" aria-label={`${p.name} 수정`} title="수정"
+                                                            disabled={busy[p.uuid]}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                openSheet(p.uuid);
+                                                            }}>수정</button>
+                                                    <span className="menu-wrap">
+                                                        <button className="edit more" aria-label={`${p.name} 더 보기`} aria-haspopup="menu"
+                                                                aria-expanded={menu === p.uuid} disabled={busy[p.uuid]}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setConfirming('');
+                                                                    // near the bottom of the list it opens upward, never cut off
+                                                                    const button = e.currentTarget.getBoundingClientRect();
+                                                                    const list = e.currentTarget.closest('.rows')?.getBoundingClientRect();
+                                                                    setMenuUp(!!list && button.bottom + 110 > list.bottom);
+                                                                    setMenu((m) => (m === p.uuid ? '' : p.uuid));
+                                                                }}>⋯</button>
+                                                        {menu === p.uuid && (
+                                                            <span className={menuUp ? 'menu up' : 'menu'} role="menu" onClick={(e) => e.stopPropagation()}>
+                                                                <button role="menuitem" onClick={() => duplicate(p)}
+                                                                        title="설정은 같고 지문과 브라우저 데이터는 새로 만듭니다">복제</button>
+                                                                <button role="menuitem" disabled={p.running} onClick={() => exportProfile(p)}
+                                                                        title={p.running ? '정지한 뒤 내보낼 수 있습니다' : '쿠키·로그인·지문까지 파일 하나로 저장합니다'}>내보내기</button>
                                                                 {confirming === p.uuid ? (
-                                                                    <button className="remove sure" autoFocus
-                                                                            title="쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다"
-                                                                            onClick={(e) => {
-                                                                                e.stopPropagation();
-                                                                                remove(p);
-                                                                            }}>삭제 확인</button>
+                                                                    <button role="menuitem" className="danger sure" autoFocus onClick={() => remove(p)}
+                                                                            title="쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다">삭제 확인</button>
                                                                 ) : (
-                                                                    <button className="remove" aria-label={`${p.name} 삭제`}
-                                                                            disabled={busy[p.uuid] || !!batch}
-                                                                            onClick={(e) => {
-                                                                                e.stopPropagation();
-                                                                                askDelete(p);
-                                                                            }}>삭제</button>
+                                                                    <button role="menuitem" className="danger" disabled={p.running || !!batch}
+                                                                            title={p.running ? '정지한 뒤 삭제할 수 있습니다' : undefined}
+                                                                            onClick={() => askDelete(p)}>삭제</button>
                                                                 )}
                                                             </span>
                                                         )}
-                                                    </>
-                                                )}
+                                                    </span>
+                                                </span>
                                             </div>
                                         </td>
-                                        <td>
-                                            {p.running ? <span className="proxy-on" title="다음 시작부터 바꿀 수 있습니다">{p.proxy || '없음'}</span> : (
-                                                <select className="proxy" aria-label={`${p.name} 프록시`} value={p.proxy}
-                                                        disabled={busy[p.uuid]}
-                                                        onMouseEnter={closePreview}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                        onChange={(e) => run(p, '프록시 변경', () => SetProfileProxy(p.uuid, e.target.value))}>
-                                                    <option value="">없음</option>
-                                                    {p.proxy && !proxies.includes(p.proxy) && <option value={p.proxy}>{p.proxy}</option>}
-                                                    {proxies.map((label) => <option key={label} value={label}>{label}</option>)}
-                                                </select>
-                                            )}
+                                        <td className="proxy-cell" onMouseEnter={closePreview}>
+                                            <ProxyCell p={p} checking={!!checking[p.uuid]} onCheck={() => checkOne(p)}/>
                                         </td>
                                         <td className="time">{startedAt(p.startTime)}</td>
                                         <td className="action">
@@ -399,7 +508,10 @@ function App() {
                     loadProxies();
                     refreshProfiles().catch(() => {});
                 }}/>}
-                {hover && hovered && <Preview key={hovered.uuid} profile={hovered} row={hover.row}/>}
+                {sheet && <ProfileSheet key={sheet.name ?? ''} editing={sheet.name} proxies={proxies} groups={groups}
+                                        lastCheck={profiles?.find((p) => p.uuid === sheet.name)?.check ?? undefined}
+                                        onClose={() => setSheet(undefined)} onSaved={sheetSaved}/>}
+                {hover && hovered && !sheet && <Preview key={hovered.uuid} profile={hovered} row={hover.row}/>}
             </main>
             <footer>
                 <Meter label="CPU" percent={Math.max(usage?.cpu ?? 0, 0)}

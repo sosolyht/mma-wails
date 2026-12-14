@@ -21,6 +21,8 @@ const (
 	// failed, and starting again then opened the profile twice.
 	startTimeout      = 15 * time.Minute
 	bridgeCallTimeout = 30 * time.Second
+	// a dead proxy is tried at more than one address before it counts as down
+	proxyCheckTimeout = 90 * time.Second
 )
 
 // Profile is an Antibrow profile as shown in the UI.
@@ -35,6 +37,13 @@ type Profile struct {
 	Paused    bool   `json:"paused"`
 	Proxy     string `json:"proxy"`   // host:port only; the bridge's URL may carry a password
 	ViewURL   string `json:"viewUrl"` // the SDK's Live View page, paid plans only
+
+	Group  string      `json:"group"`
+	Tags   []string    `json:"tags"`
+	Note   string      `json:"note"`
+	Kernel string      `json:"kernel"` // Chrome major the profile runs on
+	Device string      `json:"device"` // desktop | android
+	Check  *ProxyCheck `json:"check"`  // the last check of the profile's current proxy
 }
 
 // bridgeEvent is a line the bridge sends on its own, such as a live view frame.
@@ -364,6 +373,105 @@ func (c *antibrowClient) Resume(ctx context.Context, name string) error {
 // SetProxy binds a proxy URL ("" for none) to a profile, used from its next start.
 func (c *antibrowClient) SetProxy(ctx context.Context, name, proxyURL string) error {
 	return c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL})
+}
+
+// ask calls the bridge and reads its answer into out.
+func (c *antibrowClient) ask(ctx context.Context, timeout time.Duration, method string, params map[string]any, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	raw, err := c.call(ctx, method, params)
+	if err != nil || out == nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// Kernels lists the Chrome versions profiles can run on, newest first.
+func (c *antibrowClient) Kernels(ctx context.Context) (KernelList, error) {
+	var out KernelList
+	err := c.ask(ctx, time.Minute, "kernels", map[string]any{}, &out)
+	return out, err
+}
+
+// Draft makes a new identity without saving it.
+func (c *antibrowClient) Draft(ctx context.Context, fp Fingerprint) (Draft, error) {
+	var out Draft
+	err := c.ask(ctx, bridgeCallTimeout, "draft", map[string]any{"fingerprint": fp}, &out)
+	return out, err
+}
+
+// CreateWith makes a new profile from the create form's checked values.
+func (c *antibrowClient) CreateWith(ctx context.Context, params map[string]any) error {
+	name, _ := params["name"].(string)
+	return c.noted(name, "생성", func() error {
+		params["profile"] = name
+		delete(params, "name")
+		return c.ask(ctx, bridgeCallTimeout, "create", params, nil)
+	})
+}
+
+func (c *antibrowClient) Detail(ctx context.Context, name string) (ProfileDetail, error) {
+	var out bridgeDetail
+	if err := c.ask(ctx, bridgeCallTimeout, "info", map[string]any{"profile": name}, &out); err != nil {
+		return ProfileDetail{}, err
+	}
+	return detailFromBridge(out), nil
+}
+
+// Update saves the edit form; a new name renames the profile last.
+func (c *antibrowClient) Update(ctx context.Context, name string, params map[string]any) error {
+	return c.noted(name, "설정 저장", func() error {
+		params["profile"] = name
+		params["key"] = c.key()
+		// moving to another Chrome version can download it first
+		return c.ask(ctx, startTimeout, "update", params, nil)
+	})
+}
+
+// CheckProxy sends a request through a proxy URL and reports where it came out.
+func (c *antibrowClient) CheckProxy(ctx context.Context, proxyURL string) (ProxyCheck, error) {
+	var out ProxyCheck
+	err := c.ask(ctx, proxyCheckTimeout, "checkProxy", map[string]any{"proxy": proxyURL}, &out)
+	return out, err
+}
+
+// CheckProfile checks a profile's proxy and remembers the answer for the list.
+func (c *antibrowClient) CheckProfile(ctx context.Context, name string) (ProxyCheck, error) {
+	var out ProxyCheck
+	err := c.ask(ctx, proxyCheckTimeout, "checkProfile", map[string]any{"profile": name}, &out)
+	if err == nil && c.note != nil {
+		if out.OK {
+			c.note(name, fmt.Sprintf("프록시 확인: %s %s, %dms", out.IP, out.CountryCode, out.LatencyMs))
+		} else {
+			c.note(name, "프록시 확인 실패: "+out.Error)
+		}
+	}
+	return out, err
+}
+
+// Duplicate makes a new profile with the same settings and its own fingerprint.
+func (c *antibrowClient) Duplicate(ctx context.Context, name, to string) error {
+	return c.noted(name, "복제("+to+")", func() error {
+		return c.ask(ctx, bridgeCallTimeout, "duplicate", map[string]any{"profile": name, "name": to}, nil)
+	})
+}
+
+func (c *antibrowClient) Export(ctx context.Context, name, path string) error {
+	return c.noted(name, "내보내기", func() error {
+		return c.ask(ctx, 5*time.Minute, "export", map[string]any{"profile": name, "path": path}, nil)
+	})
+}
+
+// Import adds the profile in an .fpprofile file and returns its name.
+func (c *antibrowClient) Import(ctx context.Context, path string) (string, error) {
+	var out struct {
+		Name string `json:"name"`
+	}
+	err := c.ask(ctx, 5*time.Minute, "import", map[string]any{"path": path}, &out)
+	if err == nil && c.note != nil {
+		c.note(out.Name, "가져오기")
+	}
+	return out.Name, err
 }
 
 func (c *antibrowClient) send(ctx context.Context, method string, params map[string]any) error {
