@@ -1,37 +1,40 @@
 import {ReactNode, useEffect, useRef, useState} from 'react';
-import {CheckSetup, Install} from '../wailsjs/go/main/App';
+import {ApiKeyMasked, CheckSetup, Install, SetApiKey} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import './Setup.css';
 
 const LOG_LINES = 500;
-// Playwright needs Node.js; Octo waits for its own window, so it goes last
-const ORDER = ['node', 'playwright', 'octo'];
+const ORDER = ['node', 'antibrow'];
 
-// Shows the list only once every needed program is there.
 function Setup({children}: {children: ReactNode}) {
     const [deps, setDeps] = useState<main.Dependency[]>();
     const [done, setDone] = useState(false);
     const [installing, setInstalling] = useState('');
     const [log, setLog] = useState<string[]>([]);
     const [error, setError] = useState('');
+    const [keyMasked, setKeyMasked] = useState<string | null>(null);
+    const [keyDraft, setKeyDraft] = useState('');
     const logEnd = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const off = EventsOn('setup:log', (line: string) => setLog((l) => [...l.slice(1 - LOG_LINES), line]));
         CheckSetup().then((next) => {
             setDeps(next);
-            if (next.every((d) => d.installed)) setDone(true);
+            if (next.every((d) => d.installed)) {
+                ApiKeyMasked().then((m) => {
+                    setKeyMasked(m);
+                    if (m) setDone(true);
+                }).catch(() => setDone(true));
+            }
         }).catch(() => setDone(true));
         return off;
     }, []);
 
-    // braces matter: newer WebView2 returns a Promise here, which React would call as a cleanup
     useEffect(() => {
         logEnd.current?.scrollIntoView({block: 'nearest'});
     }, [log]);
 
-    // installs whatever is missing, one by one, and stops at the first failure
     const installAll = async () => {
         setError('');
         let next = deps ?? [];
@@ -49,11 +52,46 @@ function Setup({children}: {children: ReactNode}) {
             if (!next.find((d) => d.id === id)?.installed) break;
         }
         setInstalling('');
-        if (next.every((d) => d.installed)) setDone(true);
+        if (next.every((d) => d.installed)) {
+            const m = await ApiKeyMasked().catch(() => '');
+            setKeyMasked(m);
+            if (m) setDone(true);
+        }
+    };
+
+    const saveKey = async () => {
+        setError('');
+        try {
+            await SetApiKey(keyDraft.trim());
+            setDone(true);
+        } catch (e) {
+            setError(`API 키 저장 실패: ${e}`);
+        }
     };
 
     if (done) return <>{children}</>;
     if (!deps) return <div className="setup"><p className="hint">설치 상태를 확인하는 중</p></div>;
+
+    if (deps.every((d) => d.installed) && keyMasked !== null && !keyMasked) {
+        return (
+            <div className="setup">
+                <header>
+                    <h1>Antibrow API 키</h1>
+                    <button className="act start" disabled={!keyDraft.trim()} onClick={saveKey}>저장</button>
+                </header>
+                <p className="hint">키는 이 PC의 AppData에만 저장됩니다. 프로그램에는 넣지 않습니다.</p>
+                <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder="ab_live_…"
+                    value={keyDraft}
+                    onChange={(e) => setKeyDraft(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && keyDraft.trim() && saveKey()}
+                />
+                {error && <p className="error" role="alert">{error}</p>}
+            </div>
+        );
+    }
 
     return (
         <div className="setup">

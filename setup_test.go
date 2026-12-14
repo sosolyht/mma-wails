@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,17 +12,15 @@ import (
 func testSetup(t *testing.T) (*setup, *[]string) {
 	ran := &[]string{}
 	s := newSetup(t.TempDir())
-	s.octoVersion = func() string { return "" }
 	s.nodePath = func() string { return "" }
 	s.wingetPath = func() string { return "winget" }
 	s.run = func(_ context.Context, _ func(string), name string, args ...string) error {
 		*ran = append(*ran, name+" "+strings.Join(args, " "))
 		return nil
 	}
-	s.signer = func(context.Context, string) (string, error) { return octoSigner, nil }
-	s.launch = func(_ context.Context, _ func(string), path string) error {
-		*ran = append(*ran, "launch "+filepath.Base(path))
-		return nil
+	s.writeBridge = func(dir string) error {
+		*ran = append(*ran, "writeBridge "+dir)
+		return os.MkdirAll(dir, 0o700)
 	}
 	return s, ran
 }
@@ -42,24 +39,22 @@ func TestLinesAreSplitAndSpinnersDropped(t *testing.T) {
 
 func TestCheckReportsWhatIsMissing(t *testing.T) {
 	s, _ := testSetup(t)
-	s.octoVersion = func() string { return "3.2.7" }
 	got := s.check(context.Background())
 	want := []Dependency{
-		{ID: "octo", Name: "Octo Browser", Installed: true, Version: "3.2.7"},
 		{ID: "node", Name: "Node.js"},
-		{ID: "playwright", Name: "Playwright"},
+		{ID: "antibrow", Name: "Browser SDK"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}
 }
 
-func TestCheckReadsPlaywrightVersion(t *testing.T) {
+func TestCheckReadsAntibrowVersion(t *testing.T) {
 	s, _ := testSetup(t)
-	pkg := filepath.Join(s.dir, "playwright", "node_modules", "playwright")
+	pkg := filepath.Join(s.dir, "bridge", "node_modules", "anti-detect-browser")
 	os.MkdirAll(pkg, 0o700)
-	os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"1.60.0"}`), 0o600)
-	if got := s.check(context.Background())[2]; !got.Installed || got.Version != "1.60.0" {
+	os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"3.4.0"}`), 0o600)
+	if got := s.check(context.Background())[1]; !got.Installed || got.Version != "3.4.0" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -74,47 +69,20 @@ func TestInstallNodeUsesWinget(t *testing.T) {
 	}
 }
 
-func TestInstallPlaywrightNeedsNode(t *testing.T) {
+func TestInstallAntibrowNeedsNode(t *testing.T) {
 	s, ran := testSetup(t)
-	if err := s.install(context.Background(), "playwright", func(string) {}); err == nil || len(*ran) != 0 {
+	if err := s.install(context.Background(), "antibrow", func(string) {}); err == nil || len(*ran) != 0 {
 		t.Fatal(err, *ran)
 	}
 	s.nodePath = func() string { return `C:\n\node.exe` }
-	if err := s.install(context.Background(), "playwright", func(string) {}); err != nil {
+	if err := s.install(context.Background(), "antibrow", func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	want := `C:\n\node.exe C:\n\node_modules\npm\bin\npm-cli.js install playwright --prefix ` + filepath.Join(s.dir, "playwright")
-	if (*ran)[0] != want {
-		t.Fatal((*ran)[0])
-	}
-}
-
-func TestInstallOctoRunsOnlyASignedInstaller(t *testing.T) {
-	for name, tc := range map[string]struct {
-		signer string
-		ok     bool
-	}{
-		"octo":       {octoSigner, true},
-		"other":      {"CN=Someone Else, O=Someone Else", false},
-		"look-alike": {"CN=BLACKBIRD SECURE BROWSING LTD FAKE, O=x", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, ran := testSetup(t)
-			s.installerURL = server(t, reply("MZ fake"))
-			s.signer = func(context.Context, string) (string, error) { return tc.signer, nil }
-			err := s.install(context.Background(), "octo", func(string) {})
-			if (err == nil) != tc.ok || (len(*ran) == 1) != tc.ok {
-				t.Fatal(err, *ran)
-			}
-		})
-	}
-}
-
-func TestInstallOctoFailsOnBadDownload(t *testing.T) {
-	s, ran := testSetup(t)
-	s.installerURL = server(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
-	if err := s.install(context.Background(), "octo", func(string) {}); err == nil || len(*ran) != 0 {
-		t.Fatal(err, *ran)
+	dir := filepath.Join(s.dir, "bridge")
+	wantWrite := "writeBridge " + dir
+	wantNpm := `C:\n\node.exe C:\n\node_modules\npm\bin\npm-cli.js install --prefix ` + dir
+	if len(*ran) != 2 || (*ran)[0] != wantWrite || (*ran)[1] != wantNpm {
+		t.Fatal(*ran)
 	}
 }
 

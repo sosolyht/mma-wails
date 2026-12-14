@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Activity, CancelStartAll, Headless, Profiles, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Activity, AddProfile, CancelStartAll, Headless, Profiles, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import koreaFlag from 'flag-icons/flags/4x3/kr.svg';
@@ -32,12 +32,13 @@ function Meter({label, percent, detail}: {label: string, percent: number, detail
 
 function App() {
     const [usage, setUsage] = useState<main.Usage>();
-    // undefined: not loaded yet, null: Octo Browser unreachable
+    // undefined: not loaded yet, null: Antibrow bridge unreachable
     const [profiles, setProfiles] = useState<main.Profile[] | null>();
 
     const [headless, setHeadless] = useState(false);
     const [busy, setBusy] = useState<Record<string, boolean>>({});
     const [error, setError] = useState('');
+    const [newName, setNewName] = useState('');
     const [hover, setHover] = useState<Hover>();
     const hoverTimer = useRef<number>(undefined);
 
@@ -139,7 +140,7 @@ function App() {
                     <header>
                         <h1>작업 중인 브라우저</h1>
                         {profiles && <span className="count">{profiles.filter((p) => p.running).length}</span>}
-                        <span className="state"><span className={`dot ${connection.dot}`}/>Octo {connection.text}</span>
+                        <span className="state"><span className={`dot ${connection.dot}`}/>Antibrow {connection.text}</span>
                     </header>
 
                     <div className="toolbar">
@@ -148,7 +149,7 @@ function App() {
                         {batch && (
                             <span className="batch" role="status">
                                 {batch.done}/{batch.total} 시작
-                                {batch.wait > 0 && ` · Octo 호출 제한, ${batch.wait}초 후 계속`}
+                                {batch.wait > 0 && ` · 동시 실행 한도, ${batch.wait}초 후 계속`}
                             </span>
                         )}
                         <span id="mode-label">시작 방식</span>
@@ -156,19 +157,35 @@ function App() {
                             <button aria-pressed={!headless} onClick={() => chooseMode(false)}>일반</button>
                             <button aria-pressed={headless} onClick={() => chooseMode(true)}>headless</button>
                         </span>
+                        <input
+                            className="add-profile"
+                            placeholder="프로필 이름"
+                            value={newName}
+                            onChange={(e) => setNewName(e.target.value)}
+                            onKeyDown={async (e) => {
+                                if (e.key !== 'Enter' || !newName.trim()) return;
+                                try {
+                                    await AddProfile(newName.trim());
+                                    setNewName('');
+                                    setProfiles(await Profiles());
+                                } catch (err) {
+                                    setError(`프로필 추가 실패: ${err}`);
+                                }
+                            }}
+                        />
                     </div>
                     {error && <p className="error" role="alert">{error}</p>}
 
                     {profiles === null && (
                         <div className="message">
-                            <p>Octo Browser에 연결할 수 없습니다</p>
-                            <p>Octo Browser를 실행하면 자동으로 연결됩니다.</p>
+                            <p>Antibrow에 연결할 수 없습니다</p>
+                            <p>필수 프로그램(Node · Browser SDK) 설치를 확인해 주세요.</p>
                         </div>
                     )}
                     {profiles?.length === 0 && (
                         <div className="message">
-                            <p>아직 기억한 브라우저가 없습니다</p>
-                            <p>Octo Browser에서 프로필을 한 번 켜면 여기에 남습니다.</p>
+                            <p>아직 프로필이 없습니다</p>
+                            <p>위에서 이름을 입력하고 Enter로 추가한 뒤 시작하세요.</p>
                         </div>
                     )}
                     {profiles && profiles.length > 0 && (

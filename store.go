@@ -60,12 +60,7 @@ func (s *store) merge(running []Profile) []Profile {
 	all := make([]Profile, 0, len(running)+len(s.state.Profiles))
 	for _, p := range running {
 		seen[p.UUID] = true
-		known, ok := s.state.Profiles[p.UUID]
-		// a headless browser has no window title, so keep the name seen earlier
-		if ok && p.Name == shortUUID(p.UUID) {
-			p.Name = known
-		}
-		if !p.oneTime && known != p.Name {
+		if s.state.Profiles[p.UUID] != p.Name {
 			s.state.Profiles[p.UUID] = p.Name
 			changed = true
 		}
@@ -101,5 +96,15 @@ func (s *store) setHeadless(v bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Headless = v
+	return s.save()
+}
+
+func (s *store) add(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.state.Profiles[name]; ok {
+		return nil
+	}
+	s.state.Profiles[name] = name
 	return s.save()
 }

@@ -1,5 +1,6 @@
 build/bin
 node_modules
+bridge/node_modules
 frontend/dist
 _scaffold
 .env

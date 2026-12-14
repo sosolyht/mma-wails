@@ -1,6 +1,6 @@
 # 나르 (gnar)
 
-Wails v2 + React(TypeScript) Windows 데스크톱 앱.
+Wails v2 + React(TypeScript) Windows 데스크톱 앱. Antibrow(anti-detect-browser)로 프로필을 제어한다.
 
 ## 환경
 
@@ -30,17 +30,19 @@ wails build
 ## 프로젝트 구조
 
 - `main.go` / `app.go` — Go 백엔드
+- `antibrow.go` / `bridge/` — Antibrow Node 브리지
+- `credentials.go` — API 키 로드·저장
 - `frontend/` — React + Vite (TS)
 - `wails.json` — 앱 이름·빌드 설정
 - `build/appicon.png` — 앱 아이콘 원본
 - `build/windows/icon.ico` — Windows 아이콘
 - `assets/gnar-logo.png` — 브랜딩 로고
 
-## 환경 변수
+## 환경 변수 / 자격 증명
 
-`.env`만 사용. 실행 파일 폴더, 없으면 작업 폴더에서 읽는다.
+`.env`(실행 파일 폴더 또는 작업 폴더) 또는 `%AppData%\gnar\credentials.json`.
 
-- `OCTO_API_TOKEN` (선택): 프로필 이름을 공개 API에서 가져온다. 없으면 Octo 창 제목을 쓴다.
+- `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
 
 ## 배포
 

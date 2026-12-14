@@ -6,6 +6,14 @@ export function Activity() {
   return window['go']['main']['App']['Activity']();
 }
 
+export function AddProfile(arg1) {
+  return window['go']['main']['App']['AddProfile'](arg1);
+}
+
+export function ApiKeyMasked() {
+  return window['go']['main']['App']['ApiKeyMasked']();
+}
+
 export function CancelStartAll() {
   return window['go']['main']['App']['CancelStartAll']();
 }
@@ -32,6 +40,10 @@ export function Profiles() {
 
 export function Screenshot(arg1) {
   return window['go']['main']['App']['Screenshot'](arg1);
+}
+
+export function SetApiKey(arg1) {
+  return window['go']['main']['App']['SetApiKey'](arg1);
 }
 
 export function SetHeadless(arg1) {

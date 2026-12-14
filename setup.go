@@ -3,11 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,14 +15,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/windows/registry"
 )
 
-const (
-	octoInstallerURL = "https://binaries.octobrowser.net/releases/installer/Octo_Browser_latest_win.exe"
-	octoSigner       = "CN=BLACKBIRD SECURE BROWSING LTD, O=BLACKBIRD SECURE BROWSING LTD"
-)
+//go:embed bridge/index.js bridge/package.json
+var bridgeFS embed.FS
 
 // bootstrapWinget installs winget with Microsoft's own PowerShell module.
 const bootstrapWinget = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ` +
@@ -40,30 +36,24 @@ type Dependency struct {
 }
 
 type setup struct {
-	dir          string // where Playwright and the log live
-	installerURL string
-	busy         sync.Mutex
+	dir  string // AppData/gnar — bridge and setup.log live here
+	busy sync.Mutex
 
-	// replaced in tests
-	octoVersion func() string
-	nodePath    func() string
-	wingetPath  func() string
-	run         func(ctx context.Context, log func(string), name string, args ...string) error
-	signer      func(ctx context.Context, path string) (string, error)
-	launch      func(ctx context.Context, log func(string), path string) error
+	nodePath   func() string
+	wingetPath func() string
+	run        func(ctx context.Context, log func(string), name string, args ...string) error
+	writeBridge func(dir string) error
 }
 
 func newSetup(dir string) *setup {
 	return &setup{
-		dir: dir, installerURL: octoInstallerURL,
-		octoVersion: octoVersion, nodePath: nodePath, wingetPath: wingetPath,
-		run: runLogged, signer: signer, launch: launchInstaller,
+		dir: dir, nodePath: nodePath, wingetPath: wingetPath,
+		run: runLogged, writeBridge: writeBridgeFiles,
 	}
 }
 
 // check reports each dependency, in the order the UI lists them.
 func (s *setup) check(ctx context.Context) []Dependency {
-	octo := Dependency{ID: "octo", Name: "Octo Browser", Version: s.octoVersion()}
 	node := Dependency{ID: "node", Name: "Node.js"}
 	if path := s.nodePath(); path != "" {
 		out, err := hidden(exec.CommandContext(ctx, path, "--version")).Output()
@@ -71,16 +61,9 @@ func (s *setup) check(ctx context.Context) []Dependency {
 			node.Version = strings.TrimPrefix(strings.TrimSpace(string(out)), "v")
 		}
 	}
-	playwright := Dependency{ID: "playwright", Name: "Playwright"}
-	var pkg struct {
-		Version string `json:"version"`
-	}
-	data, err := os.ReadFile(filepath.Join(s.dir, "playwright", "node_modules", "playwright", "package.json"))
-	if err == nil && json.Unmarshal(data, &pkg) == nil {
-		playwright.Version = pkg.Version
-	}
+	antibrow := Dependency{ID: "antibrow", Name: "Browser SDK", Version: antibrowVersion(s.dir)}
 
-	all := []Dependency{octo, node, playwright}
+	all := []Dependency{node, antibrow}
 	for i := range all {
 		all[i].Installed = all[i].Version != ""
 	}
@@ -130,18 +113,39 @@ func (s *setup) install(ctx context.Context, id string, show func(string)) (err 
 		}
 		return s.run(ctx, log, winget, "install", "--id", "OpenJS.NodeJS.LTS", "-e",
 			"--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
-	case "playwright":
+	case "antibrow":
 		node := s.nodePath()
 		if node == "" {
 			return errors.New("Node.js를 먼저 설치해 주세요")
 		}
-		// npm is run through node: npm.cmd needs a shell, and PATH is stale right after installing
+		dir := filepath.Join(s.dir, "bridge")
+		if err := s.writeBridge(dir); err != nil {
+			return err
+		}
 		npm := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-		return s.run(ctx, log, node, npm, "install", "playwright", "--prefix", filepath.Join(s.dir, "playwright"))
-	case "octo":
-		return s.installOcto(ctx, log)
+		return s.run(ctx, log, node, npm, "install", "--prefix", dir)
 	}
 	return fmt.Errorf("unknown dependency %q", id)
+}
+
+func writeBridgeFiles(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return fs.WalkDir(bridgeFS, "bridge", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := bridgeFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel("bridge", path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, rel), data, 0o600)
+	})
 }
 
 func (s *setup) openLog() (*os.File, error) {
@@ -163,68 +167,6 @@ func (s *setup) logError(message string) {
 	}
 	defer file.Close()
 	writeLog(file, "화면 오류: "+message[:min(len(message), 4000)])
-}
-
-func (s *setup) installOcto(ctx context.Context, log func(string)) error {
-	// a fresh folder, so nothing else can be picked up beside the installer
-	dir, err := os.MkdirTemp("", "gnar-octo-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "Octo_Browser_setup.exe")
-
-	log("내려받는 곳: " + s.installerURL)
-	if err := download(ctx, s.installerURL, path, log); err != nil {
-		return err
-	}
-	subject, err := s.signer(ctx, path)
-	if err != nil {
-		return fmt.Errorf("서명을 확인할 수 없어 실행하지 않았습니다: %w", err)
-	}
-	if !strings.HasPrefix(subject, octoSigner+",") && subject != octoSigner {
-		return fmt.Errorf("게시자가 달라 실행하지 않았습니다: %s", subject)
-	}
-	log("서명 확인됨. 설치 창에서 설치를 마쳐 주세요.")
-	return s.launch(ctx, log, path)
-}
-
-type progress struct {
-	total, done int64
-	shown       int64 // last percentage logged
-	log         func(string)
-}
-
-func (p *progress) Write(b []byte) (int, error) {
-	p.done += int64(len(b))
-	if p.total > 0 {
-		if pct := p.done * 100 / p.total; pct >= p.shown+10 {
-			p.shown = pct
-			p.log(fmt.Sprintf("내려받는 중 %d%% (%d / %d MB)", pct, p.done>>20, p.total>>20))
-		}
-	}
-	return len(b), nil
-}
-
-func download(ctx context.Context, url, path string, log func(string)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("내려받기 실패: %s", res.Status)
-	}
-	file, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(file, io.TeeReader(res.Body, &progress{total: res.ContentLength, log: log}))
-	return errors.Join(err, file.Close())
 }
 
 // lineWriter turns program output into lines; progress redraws end in \r.
@@ -251,7 +193,6 @@ func (w *lineWriter) flush() {
 }
 
 func (w *lineWriter) send(line []byte) {
-	// skip blank lines and winget's spinner frames
 	if strings.Trim(string(line), " -\\|/") != "" {
 		w.emit(strings.TrimRight(string(line), " "))
 	}
@@ -265,42 +206,11 @@ func hidden(cmd *exec.Cmd) *exec.Cmd {
 func runLogged(ctx context.Context, log func(string), name string, args ...string) error {
 	log("> " + filepath.Base(name) + " " + strings.Join(args, " "))
 	cmd := hidden(exec.CommandContext(ctx, name, args...))
-	// an inherited PowerShell 7 module path breaks Windows PowerShell
 	cmd.Env = append(os.Environ(), "PSModulePath=")
-	// npm's install scripts look for node on PATH
 	if filepath.IsAbs(name) {
 		cmd.Env = append(cmd.Env, "PATH="+filepath.Dir(name)+";"+os.Getenv("PATH"))
 	}
 	w := &lineWriter{emit: log}
-	cmd.Stdout, cmd.Stderr = w, w // one writer for both: exec serialises the calls
-	err := cmd.Run()
-	w.flush()
-	return err
-}
-
-// powershell runs a script; path arrives as $env:GNAR_FILE so it is never parsed.
-func powershell(ctx context.Context, script, path string) *exec.Cmd {
-	cmd := hidden(exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "+script))
-	// an inherited PowerShell 7 module path stops Windows PowerShell from loading its own modules
-	cmd.Env = append(os.Environ(), "GNAR_FILE="+path, "PSModulePath=")
-	return cmd
-}
-
-// signer returns the subject of a valid Authenticode signature.
-func signer(ctx context.Context, path string) (string, error) {
-	out, err := powershell(ctx, `$s = Get-AuthenticodeSignature -LiteralPath $env:GNAR_FILE; `+
-		`if ($s.Status -ne 'Valid') { throw $s.Status }; $s.SignerCertificate.Subject`, path).Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// launchInstaller opens the installer window (with the administrator prompt) and waits.
-func launchInstaller(ctx context.Context, log func(string), path string) error {
-	w := &lineWriter{emit: log}
-	cmd := powershell(ctx, `$p = Start-Process -FilePath $env:GNAR_FILE -PassThru -Wait; exit $p.ExitCode`, path)
 	cmd.Stdout, cmd.Stderr = w, w
 	err := cmd.Run()
 	w.flush()
@@ -327,37 +237,6 @@ func wingetPath() string {
 	path := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "winget.exe")
 	if _, err := os.Lstat(path); err == nil {
 		return path
-	}
-	return ""
-}
-
-// octoVersion reads the installed version from Windows' list of programs.
-func octoVersion() string {
-	const uninstall = `Software\Microsoft\Windows\CurrentVersion\Uninstall`
-	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
-		for _, view := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {
-			list, err := registry.OpenKey(root, uninstall, registry.ENUMERATE_SUB_KEYS|view)
-			if err != nil {
-				continue
-			}
-			names, _ := list.ReadSubKeyNames(-1)
-			list.Close()
-			for _, name := range names {
-				key, err := registry.OpenKey(root, uninstall+`\`+name, registry.QUERY_VALUE|view)
-				if err != nil {
-					continue
-				}
-				display, _, _ := key.GetStringValue("DisplayName")
-				version, _, _ := key.GetStringValue("DisplayVersion")
-				key.Close()
-				if display == "Octo Browser" {
-					if version == "" {
-						return "설치됨"
-					}
-					return version
-				}
-			}
-		}
 	}
 	return ""
 }

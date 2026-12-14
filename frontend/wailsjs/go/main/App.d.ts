@@ -4,6 +4,10 @@ import {main} from '../models';
 
 export function Activity():Promise<Array<main.LogEntry>>;
 
+export function AddProfile(arg1:string):Promise<void>;
+
+export function ApiKeyMasked():Promise<string>;
+
 export function CancelStartAll():Promise<void>;
 
 export function CheckSetup():Promise<Array<main.Dependency>>;
@@ -17,6 +21,8 @@ export function LogError(arg1:string):Promise<void>;
 export function Profiles():Promise<Array<main.Profile>>;
 
 export function Screenshot(arg1:string):Promise<string>;
+
+export function SetApiKey(arg1:string):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
 

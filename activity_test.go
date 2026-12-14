@@ -2,11 +2,10 @@ package main
 
 import (
 	"context"
-	"net/http"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -52,7 +51,6 @@ func TestActivityKeepsOnlyTheNewestAndRotatesTheFile(t *testing.T) {
 
 func TestActivityNotesBrowsersTurningOnAndOff(t *testing.T) {
 	a := openActivity(filepath.Join(t.TempDir(), "activity.log"))
-	// what is already running when 나르 opens is not news
 	a.observe([]Profile{{UUID: "u1"}})
 	a.observe([]Profile{{UUID: "u1"}, {UUID: "u2", IP: "1.2.3.4"}})
 	a.observe([]Profile{{UUID: "u2", IP: "1.2.3.4"}})
@@ -64,15 +62,11 @@ func TestActivityNotesBrowsersTurningOnAndOff(t *testing.T) {
 }
 
 func TestStartAndStopAreNoted(t *testing.T) {
-	local := server(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/stop") {
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"error":"nope"}`))
-		}
-	})
 	var notes []string
-	c := newOctoClient(local, "", "")
+	c := newAntibrowClient("", func() string { return "" })
 	c.note = func(uuid, message string) { notes = append(notes, uuid+" "+message) }
+	c.startFn = func(context.Context, string, bool) error { return nil }
+	c.stopFn = func(context.Context, string) error { return errors.New("nope") }
 	c.Start(context.Background(), "u1", false)
 	c.Stop(context.Background(), "u1")
 

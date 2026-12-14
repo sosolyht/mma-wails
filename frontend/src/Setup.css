@@ -2,13 +2,15 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    gap: 10px;
     height: 100vh;
     padding: 16px;
 }
 
 .setup header {
+    flex: none;
     justify-content: space-between;
-    padding: 0 0 12px;
+    padding: 0;
 }
 
 .setup button {
@@ -21,6 +23,7 @@
 }
 
 .setup ul {
+    flex: none;
     margin: 0;
     padding: 0 14px;
     list-style: none;
@@ -41,15 +44,27 @@
 }
 
 .hint {
+    flex: none;
+    margin: 0;
     color: var(--muted);
     font-size: 11px;
 }
 
+.setup input[type='password'] {
+    margin: 8px 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: inherit;
+    font: inherit;
+}
+
 .log {
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: 120px;
     overflow: auto;
-    padding: 10px 12px;
+    padding: 8px 10px;
     border-radius: 10px;
     background: #111418;
     color: #d5d9e0;

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -13,55 +14,62 @@ import (
 // App struct
 type App struct {
 	ctx   context.Context
-	octo  *octoClient
+	ab    *antibrowClient
 	store *store
 	usage usageMeter
 	setup *setup
 	log   *activity
 
-	listMu sync.Mutex // lists are compared in the order they were asked for
+	listMu sync.Mutex
 
 	batchMu     sync.Mutex
-	cancelBatch context.CancelFunc // set while StartAll runs
+	cancelBatch context.CancelFunc
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
+	root := filepath.Dir(statePath())
 	a := &App{
-		octo:  newOctoClient(octoLocalURL, octoPublicURL, loadToken(envDirs()...)),
 		store: openStore(statePath()),
-		setup: newSetup(filepath.Dir(statePath())),
-		log:   openActivity(filepath.Join(filepath.Dir(statePath()), "activity.log")),
+		setup: newSetup(root),
+		log:   openActivity(filepath.Join(root, "activity.log")),
 	}
-	a.octo.note = a.log.add
+	a.ab = newAntibrowClient(root, loadAPIKey)
+	a.ab.note = a.log.add
 	return a
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.log.sink = func(e LogEntry) { runtime.EventsEmit(ctx, "activity", e) }
 }
 
-// Profiles returns the running profiles, then the remembered stopped ones
+func (a *App) shutdown(ctx context.Context) {
+	a.ab.Close()
+}
+
+// Profiles returns running profiles, then remembered / disk ones
 func (a *App) Profiles() ([]Profile, error) {
 	a.listMu.Lock()
 	defer a.listMu.Unlock()
-	running, err := a.octo.ActiveProfiles(a.ctx)
+	listed, err := a.ab.ActiveProfiles(a.ctx)
 	if err != nil {
 		return nil, err
 	}
-	a.log.observe(running)
-	return a.store.merge(running), nil
+	var on []Profile
+	for _, p := range listed {
+		if p.Running {
+			on = append(on, p)
+		}
+	}
+	a.log.observe(on)
+	return a.store.merge(listed), nil
 }
 
-// StartProfile starts a profile in the chosen start mode
 func (a *App) StartProfile(uuid string) error {
-	return a.octo.Start(a.ctx, uuid, a.store.headless())
+	return a.ab.Start(a.ctx, uuid, a.store.headless())
 }
 
-// StartAll starts the profiles in order, sending "start:progress" events
 func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 	a.batchMu.Lock()
 	if a.cancelBatch != nil {
@@ -80,9 +88,9 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 
 	a.log.add("", fmt.Sprintf("전체 시작 %d개", len(uuids)))
 	waiting := false
-	failed := a.octo.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+	failed := a.ab.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
 		if p.Wait > 0 && !waiting {
-			a.log.add("", fmt.Sprintf("호출 제한, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
+			a.log.add("", fmt.Sprintf("동시 실행 한도, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
 		}
 		waiting = p.Wait > 0
 		runtime.EventsEmit(a.ctx, "start:progress", p)
@@ -95,7 +103,6 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 	return failed, nil
 }
 
-// CancelStartAll stops StartAll before its next profile
 func (a *App) CancelStartAll() {
 	a.batchMu.Lock()
 	defer a.batchMu.Unlock()
@@ -104,49 +111,59 @@ func (a *App) CancelStartAll() {
 	}
 }
 
-// Activity returns the log lines to show, oldest first
 func (a *App) Activity() []LogEntry {
 	return a.log.entries()
 }
 
-// StopProfile closes a running profile
 func (a *App) StopProfile(uuid string) error {
-	return a.octo.Stop(a.ctx, uuid)
+	return a.ab.Stop(a.ctx, uuid)
 }
 
-// Screenshot returns what a running profile is showing, as a data URL
 func (a *App) Screenshot(uuid string) (string, error) {
-	return a.octo.Screenshot(a.ctx, uuid)
+	return a.ab.Screenshot(a.ctx, uuid)
 }
 
-// Headless reports whether profiles start headless
 func (a *App) Headless() bool {
 	return a.store.headless()
 }
 
-// SetHeadless saves the start mode
 func (a *App) SetHeadless(v bool) error {
 	return a.store.setHeadless(v)
 }
 
-// CheckSetup reports which of the needed programs are installed
+// AddProfile remembers a new profile name so it can be started.
+func (a *App) AddProfile(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("이름을 입력해 주세요")
+	}
+	return a.store.add(name)
+}
+
+// ApiKeyMasked returns a masked key for the settings UI.
+func (a *App) ApiKeyMasked() string {
+	return maskKey(loadAPIKey())
+}
+
+// SetApiKey stores the key in AppData (not in the binary).
+func (a *App) SetApiKey(key string) error {
+	return saveAPIKey(key)
+}
+
 func (a *App) CheckSetup() []Dependency {
 	return a.setup.check(a.ctx)
 }
 
-// Install installs one of them, sending output lines as "setup:log" events
 func (a *App) Install(id string) error {
 	return a.setup.install(a.ctx, id, func(line string) {
 		runtime.EventsEmit(a.ctx, "setup:log", line)
 	})
 }
 
-// LogError saves an error raised on the screen
 func (a *App) LogError(message string) {
 	a.setup.logError(message)
 }
 
-// SystemUsage returns the CPU and memory load of this computer
 func (a *App) SystemUsage() Usage {
 	return a.usage.read()
 }

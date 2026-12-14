@@ -1,0 +1,9 @@
+{
+  "name": "gnar-antibrow-bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "anti-detect-browser": "^3.4.0",
+    "playwright-core": "^1.60.0"
+  }
+}
