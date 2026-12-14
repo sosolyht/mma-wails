@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 
@@ -16,6 +17,9 @@ type App struct {
 	store *store
 	usage usageMeter
 	setup *setup
+	log   *activity
+
+	listMu sync.Mutex // lists are compared in the order they were asked for
 
 	batchMu     sync.Mutex
 	cancelBatch context.CancelFunc // set while StartAll runs
@@ -23,25 +27,32 @@ type App struct {
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{
+	a := &App{
 		octo:  newOctoClient(octoLocalURL, octoPublicURL, loadToken(envDirs()...)),
 		store: openStore(statePath()),
 		setup: newSetup(filepath.Dir(statePath())),
+		log:   openActivity(filepath.Join(filepath.Dir(statePath()), "activity.log")),
 	}
+	a.octo.note = a.log.add
+	return a
 }
 
 // startup is called when the app starts. The context is saved
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.log.sink = func(e LogEntry) { runtime.EventsEmit(ctx, "activity", e) }
 }
 
 // Profiles returns the running profiles, then the remembered stopped ones
 func (a *App) Profiles() ([]Profile, error) {
+	a.listMu.Lock()
+	defer a.listMu.Unlock()
 	running, err := a.octo.ActiveProfiles(a.ctx)
 	if err != nil {
 		return nil, err
 	}
+	a.log.observe(running)
 	return a.store.merge(running), nil
 }
 
@@ -67,9 +78,21 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 		cancel()
 	}()
 
-	return a.octo.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+	a.log.add("", fmt.Sprintf("전체 시작 %d개", len(uuids)))
+	waiting := false
+	failed := a.octo.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+		if p.Wait > 0 && !waiting {
+			a.log.add("", fmt.Sprintf("호출 제한, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
+		}
+		waiting = p.Wait > 0
 		runtime.EventsEmit(a.ctx, "start:progress", p)
-	}, sleep), nil
+	}, sleep)
+	if ctx.Err() != nil {
+		a.log.add("", "전체 시작 중지")
+	} else {
+		a.log.add("", fmt.Sprintf("전체 시작 끝, 실패 %d개", len(failed)))
+	}
+	return failed, nil
 }
 
 // CancelStartAll stops StartAll before its next profile
@@ -79,6 +102,11 @@ func (a *App) CancelStartAll() {
 	if a.cancelBatch != nil {
 		a.cancelBatch()
 	}
+}
+
+// Activity returns the log lines to show, oldest first
+func (a *App) Activity() []LogEntry {
+	return a.log.entries()
 }
 
 // StopProfile closes a running profile

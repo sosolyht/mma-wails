@@ -18,6 +18,22 @@ export namespace main {
 	        this.version = source["version"];
 	    }
 	}
+	export class LogEntry {
+	    time: number;
+	    uuid: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.uuid = source["uuid"];
+	        this.message = source["message"];
+	    }
+	}
 	export class Profile {
 	    uuid: string;
 	    name: string;

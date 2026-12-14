@@ -45,6 +45,8 @@ type octoClient struct {
 	retryAt     map[string]time.Time
 	pausedUntil time.Time
 
+	note func(uuid, message string) // activity log, may be nil
+
 	portMu sync.Mutex
 	ports  map[string]string // uuid → debug port of running profiles
 }

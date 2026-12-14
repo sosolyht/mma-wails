@@ -15,7 +15,9 @@ main {
 
 /* as tall as its rows, scrolls once they no longer fit */
 .card {
-    min-height: 0;
+    flex: 0 1 auto;
+    min-height: 120px;
+    max-height: 58%;
     overflow-y: auto;
     background: var(--card);
     border: 1px solid var(--line);
@@ -169,6 +171,78 @@ tbody tr:last-child td {
     display: block;
     font-size: 11px;
     line-height: 18px;
+}
+
+tbody tr {
+    cursor: pointer;
+}
+
+tbody tr[aria-selected='true'] td {
+    background: var(--bg);
+}
+
+tbody tr[aria-selected='true'] .name {
+    color: var(--accent);
+}
+
+/* takes whatever the list leaves */
+.logbox {
+    flex: 1;
+    min-height: 150px;
+    display: flex;
+    flex-direction: column;
+    margin-top: 12px;
+    padding: 0 18px 8px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+
+.logbox header {
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+}
+
+.logbox ol {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0;
+    padding: 6px 0 0;
+    list-style: none;
+    font-size: 11px;
+    line-height: 19px;
+    font-variant-numeric: tabular-nums;
+    user-select: text;
+}
+
+.logbox li {
+    display: flex;
+    gap: 12px;
+}
+
+.logbox time {
+    flex: none;
+    color: var(--muted);
+}
+
+.logbox .who {
+    flex: none;
+    width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.logbox .bad {
+    color: var(--bad);
+}
+
+.empty {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 11px;
 }
 
 footer {

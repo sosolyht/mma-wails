@@ -1,9 +1,10 @@
 import {useEffect, useRef, useState} from 'react';
-import {CancelStartAll, Headless, Profiles, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Activity, CancelStartAll, Headless, Profiles, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import koreaFlag from 'flag-icons/flags/4x3/kr.svg';
 import Preview, {Hover} from './Preview';
+import Log from './Log';
 import './App.css';
 
 const REFRESH_MS = 3000;
@@ -40,6 +41,19 @@ function App() {
     const [hover, setHover] = useState<Hover>();
     const hoverTimer = useRef<number>(undefined);
 
+    const [entries, setEntries] = useState<main.LogEntry[]>([]);
+    const [selected, setSelected] = useState('');
+    const select = (uuid: string) => setSelected((s) => (s === uuid ? '' : uuid));
+    const nameOf = (uuid: string) => profiles?.find((p) => p.uuid === uuid)?.name ?? uuid.slice(0, 8);
+
+    useEffect(() => {
+        const off = EventsOn('activity', (e: main.LogEntry) => setEntries((list) => [...list.slice(-2999), e]));
+        Activity().then(setEntries).catch(() => {});
+        return () => {
+            off();
+        };
+    }, []);
+
     const openPreview = (uuid: string, element: HTMLElement) => {
         window.clearTimeout(hoverTimer.current);
         hoverTimer.current = window.setTimeout(
@@ -66,8 +80,7 @@ function App() {
         try {
             const failed = await StartAll(stoppedIds);
             if (failed.length) {
-                const name = (uuid: string) => profiles?.find((p) => p.uuid === uuid)?.name ?? uuid.slice(0, 8);
-                setError(`${failed.length}개 시작 실패: ${failed.map((f) => `${name(f.uuid)} (${f.message})`).join(', ')}`);
+                setError(`${failed.length}개 시작 실패: ${failed.map((f) => `${nameOf(f.uuid)} (${f.message})`).join(', ')}`);
             }
             setProfiles(await Profiles());
         } catch (e) {
@@ -170,7 +183,12 @@ function App() {
                             </thead>
                             <tbody>
                                 {profiles.map((p) => (
-                                    <tr key={p.uuid} tabIndex={0}
+                                    <tr key={p.uuid} tabIndex={0} aria-selected={selected === p.uuid}
+                                        onClick={() => {
+                                            closePreview(); // the log is what was asked for
+                                            select(p.uuid);
+                                        }}
+                                        onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && select(p.uuid)}
                                         onMouseEnter={(e) => openPreview(p.uuid, e.currentTarget)}
                                         onMouseLeave={closePreview}
                                         onFocus={(e) => e.target === e.currentTarget && openPreview(p.uuid, e.currentTarget)}
@@ -190,7 +208,10 @@ function App() {
                                         <td className="time">{startedAt(p.startTime)}</td>
                                         <td className="action">
                                             <button className={p.running ? 'act' : 'act start'} disabled={busy[p.uuid] || (!!batch && !p.running)}
-                                                    onMouseEnter={closePreview} onClick={() => toggle(p)}>
+                                                    onMouseEnter={closePreview} onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        toggle(p);
+                                                    }}>
                                                 {busy[p.uuid] ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작'}
                                             </button>
                                         </td>
@@ -200,6 +221,7 @@ function App() {
                         </table>
                     )}
                 </section>
+                <Log entries={entries} name={nameOf} selected={selected} onAll={() => setSelected('')}/>
                 {hover && hovered && <Preview key={hovered.uuid} profile={hovered} row={hover.row}/>}
             </main>
             <footer>

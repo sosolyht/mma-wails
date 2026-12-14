@@ -19,15 +19,32 @@ const (
 
 // Start launches a profile with a debug port so that it can be previewed.
 func (c *octoClient) Start(ctx context.Context, uuid string, headless bool) error {
-	return c.post(ctx, "/api/profiles/start", map[string]any{
-		"uuid": uuid, "headless": headless, "debug_port": true,
-		"timeout": int(startTimeout.Seconds()),
+	return c.noted(uuid, "시작", func() error {
+		return c.post(ctx, "/api/profiles/start", map[string]any{
+			"uuid": uuid, "headless": headless, "debug_port": true,
+			"timeout": int(startTimeout.Seconds()),
+		})
 	})
 }
 
 // Stop closes a running profile.
 func (c *octoClient) Stop(ctx context.Context, uuid string) error {
-	return c.post(ctx, "/api/profiles/stop", map[string]any{"uuid": uuid})
+	return c.noted(uuid, "정지", func() error {
+		return c.post(ctx, "/api/profiles/stop", map[string]any{"uuid": uuid})
+	})
+}
+
+// noted logs a request and, if it did not work, why.
+func (c *octoClient) noted(uuid, action string, run func() error) error {
+	if c.note == nil {
+		return run()
+	}
+	c.note(uuid, action+" 요청")
+	err := run()
+	if err != nil {
+		c.note(uuid, action+" 실패: "+err.Error())
+	}
+	return err
 }
 
 func (c *octoClient) post(ctx context.Context, path string, body any) error {
