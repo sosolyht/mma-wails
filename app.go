@@ -1,18 +1,17 @@
 package main
 
-import (
-	"context"
-	"fmt"
-)
+import "context"
 
 // App struct
 type App struct {
-	ctx context.Context
+	ctx   context.Context
+	octo  *octoClient
+	usage usageMeter
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return &App{octo: newOctoClient(octoLocalURL, octoPublicURL, loadToken(envDirs()...))}
 }
 
 // startup is called when the app starts. The context is saved
@@ -21,7 +20,12 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 }
 
-// Greet returns a greeting for the given name
-func (a *App) Greet(name string) string {
-	return fmt.Sprintf("Hello %s, It's show time!", name)
+// ActiveProfiles returns the Octo Browser profiles that are running now
+func (a *App) ActiveProfiles() ([]Profile, error) {
+	return a.octo.ActiveProfiles(a.ctx)
+}
+
+// SystemUsage returns the CPU and memory load of this computer
+func (a *App) SystemUsage() Usage {
+	return a.usage.read()
 }

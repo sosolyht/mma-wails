@@ -1,47 +1,211 @@
 #App {
-    min-height: 100vh;
+    box-sizing: border-box;
+    height: 100vh;
     display: flex;
     flex-direction: column;
+}
+
+main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+}
+
+/* as tall as its rows, scrolls once they no longer fit */
+.card {
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0 18px 6px;
+}
+
+header {
+    display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    padding: 2rem;
+    gap: 8px;
+    padding: 16px 0 14px;
 }
 
-#logo {
-    width: min(42vmin, 280px);
-    height: auto;
-    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.45));
-    animation: float-in 700ms ease-out both;
-}
-
-.brand {
+h1 {
     margin: 0;
-    font-family: "Nunito", "Segoe UI", sans-serif;
-    font-size: clamp(2.5rem, 8vw, 4rem);
+    font-size: 17px;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    color: #fff6e8;
-    text-shadow: 0 2px 18px rgba(232, 93, 4, 0.35);
-    animation: float-in 700ms ease-out 80ms both;
 }
 
-.tagline {
-    margin: 0;
-    font-family: "Nunito", sans-serif;
-    font-size: 1rem;
-    letter-spacing: 0.22em;
-    color: rgba(255, 246, 232, 0.55);
-    animation: float-in 700ms ease-out 160ms both;
+.count {
+    color: var(--accent);
+    font-size: 17px;
+    font-weight: 700;
 }
 
-@keyframes float-in {
-    from {
-        opacity: 0;
-        transform: translateY(12px) scale(0.98);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
+.state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    color: var(--muted);
+}
+
+.dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #b6bcc6;
+}
+
+.dot.on {
+    background: var(--ok);
+}
+
+.dot.off {
+    background: var(--bad);
+}
+
+.message {
+    padding: 40px 0 44px;
+    border-top: 1px solid var(--line);
+    text-align: center;
+    color: var(--muted);
+}
+
+.message p {
+    margin: 4px 0;
+}
+
+.message p:first-child {
+    color: var(--text);
+    font-weight: 600;
+}
+
+table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+th {
+    padding: 8px 0;
+    border-block: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}
+
+th:nth-child(2) {
+    width: 180px;
+}
+
+th:last-child {
+    width: 52px;
+}
+
+th:last-child,
+.time {
+    text-align: right;
+}
+
+td {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    line-height: 22px;
+}
+
+tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.name {
+    overflow: hidden;
+    padding-right: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    user-select: text;
+}
+
+.name .dot {
+    display: inline-block;
+    margin-right: 10px;
+    vertical-align: 1px;
+}
+
+.address {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ip {
+    color: var(--accent);
+    font-weight: 600;
+    user-select: text;
+}
+
+.flag {
+    width: 20px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px var(--line);
+}
+
+.country,
+.time {
+    color: var(--muted);
+}
+
+.country {
+    display: block;
+    font-size: 12px;
+    line-height: 18px;
+}
+
+footer {
+    display: flex;
+    gap: 28px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.meter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.meter-label {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.track {
+    width: 110px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--line);
+}
+
+.fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.3s;
+}
+
+.fill.high {
+    background: var(--bad);
+}
+
+.meter-value {
+    min-width: 36px;
 }
