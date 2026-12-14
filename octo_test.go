@@ -36,7 +36,7 @@ func TestActiveProfilesWithoutToken(t *testing.T) {
 	public := server(t, func(http.ResponseWriter, *http.Request) { t.Error("public API called without token") })
 	got := list(t, newOctoClient(server(t, reply(oneActive)), public, ""))
 	want := Profile{UUID: "be51f1da93c44c74a52e0987b196c747", Name: "be51f1da", State: "STARTED",
-		IP: "1.2.3.4", Country: "South Korea", StartTime: 1797241054}
+		IP: "1.2.3.4", Country: "South Korea", StartTime: 1797241054, Running: true}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("got %+v", got)
 	}

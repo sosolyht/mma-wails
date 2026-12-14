@@ -20,8 +20,8 @@ const (
 	retryDelay    = time.Minute
 )
 
-// Profile is a running Octo Browser profile as shown in the UI.
-// ws_endpoint is deliberately not carried over.
+// Profile is an Octo Browser profile as shown in the UI.
+// ws_endpoint and debug_port are deliberately not carried over.
 type Profile struct {
 	UUID      string `json:"uuid"`
 	Name      string `json:"name"`
@@ -29,6 +29,9 @@ type Profile struct {
 	IP        string `json:"ip"`
 	Country   string `json:"country"`
 	StartTime int64  `json:"startTime"`
+	Running   bool   `json:"running"`
+	Preview   bool   `json:"preview"` // started with a debug port
+	oneTime   bool
 }
 
 type octoClient struct {
@@ -41,6 +44,9 @@ type octoClient struct {
 	names       map[string]string
 	retryAt     map[string]time.Time
 	pausedUntil time.Time
+
+	portMu sync.Mutex
+	ports  map[string]string // uuid → debug port of running profiles
 }
 
 func newOctoClient(localURL, publicURL, token string) *octoClient {
@@ -76,6 +82,8 @@ func (c *octoClient) ActiveProfiles(ctx context.Context) ([]Profile, error) {
 		State     string `json:"state"`
 		StartTime int64  `json:"start_time"`
 		PID       int    `json:"browser_pid"`
+		DebugPort string `json:"debug_port"`
+		OneTime   bool   `json:"one_time"`
 		Conn      struct {
 			IP      string `json:"ip"`
 			Country string `json:"country"`
@@ -86,12 +94,21 @@ func (c *octoClient) ActiveProfiles(ctx context.Context) ([]Profile, error) {
 	}
 
 	profiles := make([]Profile, 0, len(active))
+	ports := map[string]string{}
 	for _, a := range active {
+		// digits only: the value becomes part of a URL
+		if _, err := strconv.ParseUint(a.DebugPort, 10, 16); err == nil {
+			ports[a.UUID] = a.DebugPort
+		}
 		profiles = append(profiles, Profile{
 			UUID: a.UUID, Name: c.name(ctx, a.UUID, a.PID), State: a.State,
 			IP: a.Conn.IP, Country: a.Conn.Country, StartTime: a.StartTime,
+			Running: true, Preview: ports[a.UUID] != "", oneTime: a.OneTime,
 		})
 	}
+	c.portMu.Lock()
+	c.ports = ports
+	c.portMu.Unlock()
 	sort.SliceStable(profiles, func(i, j int) bool { return profiles[i].StartTime < profiles[j].StartTime })
 	return profiles, nil
 }
@@ -106,8 +123,10 @@ func (c *octoClient) name(ctx context.Context, uuid string, pid int) string {
 	if name, ok := strings.CutSuffix(c.title(pid), " - Octium"); ok && name != "" {
 		return name
 	}
-	return uuid[:min(8, len(uuid))]
+	return shortUUID(uuid)
 }
+
+func shortUUID(uuid string) string { return uuid[:min(8, len(uuid))] }
 
 // apiName returns the title from the public API, or "" when it cannot be had.
 func (c *octoClient) apiName(ctx context.Context, uuid string) string {

@@ -1,10 +1,12 @@
-import {useEffect, useState} from 'react';
-import {ActiveProfiles, SystemUsage} from '../wailsjs/go/main/App';
+import {useEffect, useRef, useState} from 'react';
+import {Headless, Profiles, SetHeadless, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import koreaFlag from 'flag-icons/flags/4x3/kr.svg';
+import Preview, {Hover} from './Preview';
 import './App.css';
 
 const REFRESH_MS = 3000;
+const HOVER_MS = 350; // a passing pointer opens nothing
 
 function startedAt(seconds: number) {
     if (!seconds) return '';
@@ -28,14 +30,48 @@ function App() {
     // undefined: not loaded yet, null: Octo Browser unreachable
     const [profiles, setProfiles] = useState<main.Profile[] | null>();
 
+    const [headless, setHeadless] = useState(false);
+    const [busy, setBusy] = useState<Record<string, boolean>>({});
+    const [error, setError] = useState('');
+    const [hover, setHover] = useState<Hover>();
+    const hoverTimer = useRef<number>(undefined);
+
+    const openPreview = (uuid: string, element: HTMLElement) => {
+        window.clearTimeout(hoverTimer.current);
+        hoverTimer.current = window.setTimeout(
+            () => setHover({uuid, row: element.getBoundingClientRect()}), HOVER_MS);
+    };
+    const closePreview = () => {
+        window.clearTimeout(hoverTimer.current);
+        setHover(undefined);
+    };
+
+    const chooseMode = (next: boolean) => {
+        SetHeadless(next).then(() => setHeadless(next)).catch((e) => setError(`시작 방식을 저장하지 못했습니다: ${e}`));
+    };
+
+    const toggle = async (p: main.Profile) => {
+        closePreview();
+        setError('');
+        setBusy((b) => ({...b, [p.uuid]: true}));
+        try {
+            await (p.running ? StopProfile(p.uuid) : StartProfile(p.uuid));
+            setProfiles(await Profiles());
+        } catch (e) {
+            setError(`${p.name} ${p.running ? '정지' : '시작'} 실패: ${e}`);
+        }
+        setBusy((b) => ({...b, [p.uuid]: false}));
+    };
+
     useEffect(() => {
+        Headless().then(setHeadless).catch(() => {});
         let stopped = false;
         let timer: number;
         const refresh = async () => {
             SystemUsage().then((u) => !stopped && setUsage(u)).catch(() => {});
             let next: main.Profile[] | null;
             try {
-                next = await ActiveProfiles();
+                next = await Profiles();
             } catch {
                 next = null;
             }
@@ -54,16 +90,26 @@ function App() {
     const connection = profiles === undefined ? {dot: '', text: '확인 중'}
         : profiles === null ? {dot: 'off', text: '연결 안 됨'}
         : {dot: 'on', text: '연결됨'};
+    const hovered = profiles?.find((p) => p.uuid === hover?.uuid);
 
     return (
         <div id="App">
             <main>
-                <section className="card">
+                <section className="card" onScroll={closePreview}>
                     <header>
                         <h1>작업 중인 브라우저</h1>
-                        {profiles && <span className="count">{profiles.length}</span>}
+                        {profiles && <span className="count">{profiles.filter((p) => p.running).length}</span>}
                         <span className="state"><span className={`dot ${connection.dot}`}/>Octo {connection.text}</span>
                     </header>
+
+                    <div className="toolbar">
+                        <span id="mode-label">시작 방식</span>
+                        <span className="segmented" role="group" aria-labelledby="mode-label">
+                            <button aria-pressed={!headless} onClick={() => chooseMode(false)}>일반</button>
+                            <button aria-pressed={headless} onClick={() => chooseMode(true)}>headless</button>
+                        </span>
+                    </div>
+                    {error && <p className="error" role="alert">{error}</p>}
 
                     {profiles === null && (
                         <div className="message">
@@ -73,8 +119,8 @@ function App() {
                     )}
                     {profiles?.length === 0 && (
                         <div className="message">
-                            <p>작업 중인 브라우저가 없습니다</p>
-                            <p>Octo Browser에서 프로필을 켜면 여기에 나타납니다.</p>
+                            <p>아직 기억한 브라우저가 없습니다</p>
+                            <p>Octo Browser에서 프로필을 한 번 켜면 여기에 남습니다.</p>
                         </div>
                     )}
                     {profiles && profiles.length > 0 && (
@@ -84,30 +130,42 @@ function App() {
                                     <th>브라우저</th>
                                     <th>접속 IP</th>
                                     <th>시작</th>
+                                    <th aria-label="시작 또는 정지"/>
                                 </tr>
                             </thead>
                             <tbody>
                                 {profiles.map((p) => (
-                                    <tr key={p.uuid}>
-                                        <td className="name" title={p.name}>
-                                            <span className={p.state === 'STARTED' ? 'dot on' : 'dot'} title={p.state}/>
+                                    <tr key={p.uuid} tabIndex={0}
+                                        onMouseEnter={(e) => openPreview(p.uuid, e.currentTarget)}
+                                        onMouseLeave={closePreview}
+                                        onFocus={(e) => e.target === e.currentTarget && openPreview(p.uuid, e.currentTarget)}
+                                        onBlur={closePreview}>
+                                        <td className="name">
+                                            <span className={p.running ? 'dot on' : 'dot'} title={p.running ? '켜짐' : '꺼짐'}/>
                                             {p.name}
                                         </td>
                                         <td>
                                             <span className="address">
                                                 {p.country === 'South Korea' &&
                                                     <img className="flag" src={koreaFlag} alt="한국" title="한국"/>}
-                                                <span className="ip">{p.ip || '-'}</span>
+                                                <span className={p.ip ? 'ip' : 'country'}>{p.ip || '-'}</span>
                                             </span>
                                             {p.country !== 'South Korea' && <span className="country">{p.country}</span>}
                                         </td>
                                         <td className="time">{startedAt(p.startTime)}</td>
+                                        <td className="action">
+                                            <button className={p.running ? 'act' : 'act start'} disabled={busy[p.uuid]}
+                                                    onMouseEnter={closePreview} onClick={() => toggle(p)}>
+                                                {busy[p.uuid] ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작'}
+                                            </button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     )}
                 </section>
+                {hover && hovered && <Preview key={hovered.uuid} profile={hovered} row={hover.row}/>}
             </main>
             <footer>
                 <Meter label="CPU" percent={Math.max(usage?.cpu ?? 0, 0)}

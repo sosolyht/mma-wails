@@ -7,6 +7,8 @@ export namespace main {
 	    ip: string;
 	    country: string;
 	    startTime: number;
+	    running: boolean;
+	    preview: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -20,6 +22,8 @@ export namespace main {
 	        this.ip = source["ip"];
 	        this.country = source["country"];
 	        this.startTime = source["startTime"];
+	        this.running = source["running"];
+	        this.preview = source["preview"];
 	    }
 	}
 	export class Usage {
