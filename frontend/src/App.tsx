@@ -129,7 +129,11 @@ function App() {
 
     // the row whose name is being edited, and the text in its box
     const [renaming, setRenaming] = useState<{uuid: string, text: string}>();
+    const renamingRef = useRef(renaming);
+    renamingRef.current = renaming;
     const rename = async (p: main.Profile, to: string) => {
+        if (renamingRef.current?.uuid !== p.uuid) return; // already saved or cancelled
+        renamingRef.current = undefined;
         setRenaming(undefined);
         if (!to.trim() || to.trim() === p.name) return;
         await run(p, '이름 변경', async () => {
@@ -138,10 +142,12 @@ function App() {
         });
     };
 
+    const [creating, setCreating] = useState(false);
     const create = async () => {
         const name = newName.trim();
-        if (!name) return;
+        if (!name || creating) return;
         setError('');
+        setCreating(true);
         try {
             await CreateProfile(name);
             setNewName('');
@@ -149,11 +155,21 @@ function App() {
         } catch (e) {
             setError(`프로필 만들기 실패: ${e}`);
         }
+        setCreating(false);
     };
 
-    const remove = async (p: main.Profile) => {
+    // the row whose 삭제 was pressed once; a second press deletes
+    const [confirming, setConfirming] = useState('');
+    const confirmTimer = useRef<number>(undefined);
+    const askDelete = (p: main.Profile) => {
         closePreview();
-        if (!window.confirm(`'${p.name}' 프로필을 삭제할까요?\n쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다.`)) return;
+        window.clearTimeout(confirmTimer.current);
+        setConfirming(p.uuid);
+        confirmTimer.current = window.setTimeout(() => setConfirming(''), 4000);
+    };
+    const remove = async (p: main.Profile) => {
+        window.clearTimeout(confirmTimer.current);
+        setConfirming('');
         setError('');
         setBusy((b) => ({...b, [p.uuid]: true}));
         try {
@@ -198,38 +214,50 @@ function App() {
     return (
         <div id="App">
             <main>
-                <section className="card" onScroll={closePreview}>
+                <section className="card">
                     <header>
-                        <h1>작업 중인 브라우저</h1>
-                        {profiles && <span className="count">{profiles.filter((p) => p.running).length}</span>}
+                        <h1>프로필</h1>
+                        {profiles && profiles.length > 0 && (
+                            <span className="count">켜짐 {profiles.filter((p) => p.running).length} / {profiles.length}</span>
+                        )}
                         <span className="state"><span className={`dot ${connection.dot}`}/>Antibrow {connection.text}</span>
                     </header>
 
                     <div className="toolbar">
-                        <button className="act" onClick={() => setShowProxies(true)}>프록시 {proxies.length > 0 && proxies.length}</button>
-                        {batch ? <button className="act" onClick={() => CancelStartAll()}>중지</button>
-                            : <button className="act start" disabled={!stoppedIds.length} onClick={startAll}>전체 시작</button>}
-                        {batch && (
-                            <span className="batch" role="status">
-                                {batch.done}/{batch.total} 시작
-                                {batch.wait > 0 && ` · 동시 실행 한도, ${batch.wait}초 후 계속`}
-                            </span>
-                        )}
-                        <span id="mode-label">시작 방식</span>
-                        <span className="segmented" role="group" aria-labelledby="mode-label">
-                            <button aria-pressed={!headless} onClick={() => chooseMode(false)}>일반</button>
-                            <button aria-pressed={headless} onClick={() => chooseMode(true)}>headless</button>
-                        </span>
                         <span className="add-profile">
                             <input
                                 placeholder="새 프로필 이름"
                                 aria-label="새 프로필 이름"
                                 value={newName}
+                                disabled={creating}
                                 onChange={(e) => setNewName(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && create()}
                             />
-                            <button className="act" disabled={!newName.trim()} onClick={create}>만들기</button>
+                            <button className="act" disabled={!newName.trim() || creating} onClick={create}>
+                                {creating ? '만드는 중' : '만들기'}
+                            </button>
                         </span>
+                        <span id="mode-label">시작 방식</span>
+                        <span className="segmented" role="group" aria-labelledby="mode-label">
+                            <button aria-pressed={!headless} onClick={() => chooseMode(false)}>창 보기</button>
+                            <button aria-pressed={headless} onClick={() => chooseMode(true)}>창 없이</button>
+                        </span>
+                        <button className="act" onClick={() => setShowProxies(true)}>
+                            프록시{proxies.length > 0 && ` ${proxies.length}개`}
+                        </button>
+                        {batch ? (
+                            <>
+                                <span className="batch" role="status">
+                                    {batch.done}/{batch.total} 시작
+                                    {batch.wait > 0 && ` · 동시 실행 한도, ${batch.wait}초 후 계속`}
+                                </span>
+                                <button className="act" onClick={() => CancelStartAll()}>전체 시작 중지</button>
+                            </>
+                        ) : (
+                            <button className="act start" disabled={!stoppedIds.length} onClick={startAll}>
+                                전체 시작{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
+                            </button>
+                        )}
                     </div>
                     {error && <p className="error" role="alert">{error}</p>}
 
@@ -246,13 +274,14 @@ function App() {
                         </div>
                     )}
                     {profiles && profiles.length > 0 && (
+                        <div className="rows" onScroll={closePreview}>
                         <table>
                             <thead>
                                 <tr>
                                     <th>브라우저</th>
                                     <th>프록시</th>
                                     <th>시작</th>
-                                    <th aria-label="시작 또는 정지"/>
+                                    <th><span className="sr">동작</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -264,37 +293,61 @@ function App() {
                                         }}
                                         onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && select(p.uuid)}
                                         onMouseEnter={(e) => openPreview(p.uuid, e.currentTarget)}
-                                        onMouseLeave={closePreview}
+                                        onMouseLeave={() => {
+                                            closePreview();
+                                            if (confirming === p.uuid) setConfirming('');
+                                        }}
                                         onFocus={(e) => e.target === e.currentTarget && openPreview(p.uuid, e.currentTarget)}
                                         onBlur={closePreview}>
                                         <td className="name">
-                                            <span className={p.paused ? 'dot paused' : p.running ? 'dot on' : 'dot'}
-                                                  title={p.paused ? '일시정지' : p.running ? '켜짐' : '꺼짐'}/>
-                                            {renaming?.uuid === p.uuid ? (
-                                                <input className="rename" autoFocus aria-label={`${p.name} 새 이름`} value={renaming.text}
-                                                       onClick={(e) => e.stopPropagation()}
-                                                       onChange={(e) => setRenaming({uuid: p.uuid, text: e.target.value})}
-                                                       onKeyDown={(e) => {
-                                                           e.stopPropagation();
-                                                           if (e.key === 'Enter') rename(p, renaming.text);
-                                                           if (e.key === 'Escape') setRenaming(undefined);
-                                                       }}
-                                                       onBlur={() => rename(p, renaming.text)}/>
-                                            ) : (
-                                                <>
-                                                    {p.name}
-                                                    {p.paused && <span className="tag">일시정지</span>}
-                                                    {!p.running && (
-                                                        <button className="edit" aria-label={`${p.name} 이름 변경`} title="이름 변경"
-                                                                disabled={busy[p.uuid]}
-                                                                onMouseEnter={closePreview}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setRenaming({uuid: p.uuid, text: p.name});
-                                                                }}>✎</button>
-                                                    )}
-                                                </>
-                                            )}
+                                            <div className="name-in">
+                                                <span className={p.paused ? 'dot paused' : p.running ? 'dot on' : 'dot'}
+                                                      title={p.paused ? '일시정지' : p.running ? '켜짐' : '꺼짐'}/>
+                                                {renaming?.uuid === p.uuid ? (
+                                                    <input className="rename" autoFocus aria-label={`${p.name} 새 이름`} value={renaming.text}
+                                                           onClick={(e) => e.stopPropagation()}
+                                                           onChange={(e) => setRenaming({uuid: p.uuid, text: e.target.value})}
+                                                           onKeyDown={(e) => {
+                                                               e.stopPropagation();
+                                                               if (e.key === 'Enter') rename(p, renaming.text);
+                                                               if (e.key === 'Escape') {
+                                                                   renamingRef.current = undefined;
+                                                                   setRenaming(undefined);
+                                                               }
+                                                           }}
+                                                           onBlur={() => rename(p, renaming.text)}/>
+                                                ) : (
+                                                    <>
+                                                        <span className="label" title={p.name}>{p.name}</span>
+                                                        {p.paused && <span className="tag">일시정지</span>}
+                                                        {!p.running && (
+                                                            <span className="tools" onMouseEnter={closePreview}>
+                                                                <button className="edit" aria-label={`${p.name} 이름 변경`} title="이름 변경"
+                                                                        disabled={busy[p.uuid]}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setRenaming({uuid: p.uuid, text: p.name});
+                                                                        }}>✎</button>
+                                                                {confirming === p.uuid ? (
+                                                                    <button className="remove sure" autoFocus
+                                                                            title="쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                remove(p);
+                                                                            }}>삭제 확인</button>
+                                                                ) : (
+                                                                    <button className="remove" aria-label={`${p.name} 삭제`}
+                                                                            disabled={busy[p.uuid] || !!batch}
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                askDelete(p);
+                                                                            }}>삭제</button>
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                    </>
+                                                )}
+                                            </div>
                                         </td>
                                         <td>
                                             {p.running ? <span className="proxy-on" title="다음 시작부터 바꿀 수 있습니다">{p.proxy || '없음'}</span> : (
@@ -326,13 +379,6 @@ function App() {
                                                                 () => p.paused ? ResumeProfile(p.uuid) : PauseProfile(p.uuid));
                                                         }}>{p.paused ? '계속' : '일시정지'}</button>
                                             )}
-                                            {!p.running && (
-                                                <button className="act ghost danger" disabled={busy[p.uuid] || !!batch}
-                                                        onMouseEnter={closePreview} onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            remove(p);
-                                                        }}>삭제</button>
-                                            )}
                                             <button className={p.running ? 'act' : 'act start'} disabled={busy[p.uuid] || (!!batch && !p.running)}
                                                     onMouseEnter={closePreview} onClick={(e) => {
                                                         e.stopPropagation();
@@ -345,6 +391,7 @@ function App() {
                                 ))}
                             </tbody>
                         </table>
+                        </div>
                     )}
                 </section>
                 <Log entries={entries} name={nameOf} selected={selected} onAll={() => setSelected('')}/>

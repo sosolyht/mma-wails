@@ -13,16 +13,39 @@ main {
     padding: 16px;
 }
 
-/* as tall as its rows, scrolls once they no longer fit */
+/* as tall as its rows; once they no longer fit, only the rows scroll and the
+   title, tools and errors stay in sight */
 .card {
     flex: 0 1 auto;
-    min-height: 120px;
-    max-height: 58%;
-    overflow-y: auto;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 12px;
     padding: 0 18px 6px;
+}
+
+.rows {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+}
+
+.sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 
 header {
@@ -39,9 +62,8 @@ h1 {
 }
 
 .count {
-    color: var(--accent);
-    font-size: 13px;
-    font-weight: 600;
+    color: var(--muted);
+    font-size: 12px;
 }
 
 .state {
@@ -109,7 +131,7 @@ th:nth-child(3) {
 }
 
 th:last-child {
-    width: 200px;
+    width: 170px;
 }
 
 th:nth-child(3),
@@ -130,18 +152,30 @@ tbody tr:last-child td {
 }
 
 .name {
-    overflow: hidden;
     padding-right: 12px;
+    font-weight: 600;
+}
+
+/* a long name is cut, never the tools after it */
+.name-in {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.name .label {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 600;
     user-select: text;
 }
 
-.name .dot {
-    display: inline-block;
-    margin-right: 10px;
-    vertical-align: 1px;
+.tools {
+    flex: none;
+    display: flex;
+    gap: 2px;
 }
 
 .address {
@@ -185,10 +219,10 @@ tbody tr[aria-selected='true'] .name {
     color: var(--accent);
 }
 
-/* takes whatever the list leaves */
+/* takes whatever the list leaves, and at least a few lines */
 .logbox {
-    flex: 1;
-    min-height: 150px;
+    flex: 1 1 0;
+    min-height: 170px;
     display: flex;
     flex-direction: column;
     margin-top: 12px;
@@ -292,7 +326,7 @@ footer {
 .toolbar .add-profile {
     display: flex;
     gap: 6px;
-    margin-left: 12px;
+    margin-right: auto;
 }
 
 .toolbar .add-profile input {
@@ -308,6 +342,7 @@ footer {
 
 .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding-bottom: 10px;
@@ -329,10 +364,6 @@ button:focus-visible,
 tbody tr:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
-}
-
-#mode-label {
-    margin-left: auto;
 }
 
 .segmented {
@@ -376,6 +407,10 @@ tbody tr:hover td {
     margin-left: 6px;
 }
 
+tbody tr:focus-within td {
+    background: var(--bg);
+}
+
 /* secondary row actions stay quiet until the row is hovered */
 .act.ghost {
     border-color: transparent;
@@ -386,10 +421,6 @@ tbody tr:hover .act.ghost {
     border-color: var(--line);
 }
 
-.act.ghost.danger:hover:not(:disabled) {
-    border-color: var(--bad);
-    color: var(--bad);
-}
 
 .act.start {
     border-color: var(--accent);
@@ -473,7 +504,7 @@ tbody tr:hover .act.ghost {
 }
 
 .tag {
-    margin-left: 8px;
+    flex: none;
     padding: 0 6px;
     border-radius: 4px;
     background: #fef3c7;
@@ -482,29 +513,55 @@ tbody tr:hover .act.ghost {
     font-weight: 600;
 }
 
-/* the pencil shows on the hovered or focused row only */
-.edit {
-    margin-left: 6px;
-    padding: 0 4px;
-    border: 0;
+/* rename and delete show on the hovered or focused row only */
+.edit,
+.remove {
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
     background: none;
     color: var(--muted);
-    font: inherit;
-    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
     opacity: 0;
 }
 
-tbody tr:hover .edit,
-tbody tr:focus-within .edit {
+.edit {
+    font-size: 12px;
+}
+
+tbody tr:hover :is(.edit, .remove),
+tbody tr:focus-within :is(.edit, .remove),
+.remove.sure {
     opacity: 1;
 }
 
-.edit:hover {
+.edit:hover:not(:disabled) {
     color: var(--accent);
 }
 
+.remove:hover:not(:disabled) {
+    border-color: var(--bad);
+    color: var(--bad);
+}
+
+.remove.sure {
+    border-color: var(--bad);
+    background: var(--bad);
+    color: #fff;
+    font-weight: 600;
+}
+
+.edit:focus-visible,
+.remove:focus-visible {
+    opacity: 1;
+}
+
 .rename {
-    width: 160px;
+    flex: 1;
+    min-width: 0;
+    max-width: 260px;
     padding: 0 6px;
     border: 1px solid var(--accent);
     border-radius: 4px;
@@ -578,6 +635,8 @@ select.proxy:focus {
 }
 
 .sheet footer {
+    border-top: 0;
+    background: none;
     display: flex;
     align-items: center;
     gap: 8px;
