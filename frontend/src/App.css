@@ -109,7 +109,7 @@ th:nth-child(3) {
 }
 
 th:last-child {
-    width: 72px;
+    width: 200px;
 }
 
 th:nth-child(3),
@@ -290,9 +290,13 @@ footer {
 }
 
 .toolbar .add-profile {
-    margin-left: auto;
-    min-width: 120px;
-    max-width: 180px;
+    display: flex;
+    gap: 6px;
+    margin-left: 12px;
+}
+
+.toolbar .add-profile input {
+    width: 150px;
     padding: 2px 8px;
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -366,6 +370,25 @@ tbody tr:hover td {
     min-width: 56px;
     padding: 0 8px;
     line-height: 20px;
+}
+
+.action .act + .act {
+    margin-left: 6px;
+}
+
+/* secondary row actions stay quiet until the row is hovered */
+.act.ghost {
+    border-color: transparent;
+    color: var(--muted);
+}
+
+tbody tr:hover .act.ghost {
+    border-color: var(--line);
+}
+
+.act.ghost.danger:hover:not(:disabled) {
+    border-color: var(--bad);
+    color: var(--bad);
 }
 
 .act.start {
@@ -443,4 +466,130 @@ tbody tr:hover td {
     overflow: hidden;
     color: var(--text);
     text-overflow: ellipsis;
+}
+
+.dot.paused {
+    background: #f59e0b;
+}
+
+.tag {
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* the pencil shows on the hovered or focused row only */
+.edit {
+    margin-left: 6px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+    opacity: 0;
+}
+
+tbody tr:hover .edit,
+tbody tr:focus-within .edit {
+    opacity: 1;
+}
+
+.edit:hover {
+    color: var(--accent);
+}
+
+.rename {
+    width: 160px;
+    padding: 0 6px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    background: var(--card);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+}
+
+select.proxy {
+    max-width: 170px;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+tbody tr:hover select.proxy,
+select.proxy:focus {
+    border-color: var(--line);
+    background: var(--card);
+}
+
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    background: rgb(15 23 42 / 0.28);
+}
+
+.sheet {
+    width: min(520px, calc(100vw - 48px));
+    padding: 0 18px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: 0 20px 50px rgb(15 23 42 / 0.3);
+}
+
+.sheet header {
+    border-bottom: 1px solid var(--line);
+}
+
+.sheet .close {
+    margin-left: auto;
+}
+
+.sheet .hint {
+    margin: 10px 0 6px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.sheet textarea {
+    box-sizing: border-box;
+    width: 100%;
+    height: 260px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    color: inherit;
+    font: 12px/1.6 ui-monospace, Consolas, monospace;
+    resize: vertical;
+}
+
+.sheet footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0 0;
+}
+
+.sheet .note {
+    margin-right: auto;
+    color: var(--muted);
+}
+
+.proxy-on {
+    padding-left: 5px;
+    font-variant-numeric: tabular-nums;
 }

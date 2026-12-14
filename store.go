@@ -4,18 +4,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 )
 
-// store remembers the profiles 나르 has seen running and the chosen start mode.
+// store remembers the chosen start mode. Profiles come from the Antibrow SDK.
 type store struct {
 	path string
 
 	mu    sync.Mutex
 	state struct {
-		Headless bool              `json:"headless"`
-		Profiles map[string]string `json:"profiles"` // uuid → name
+		Headless bool `json:"headless"`
 	}
 }
 
@@ -24,9 +22,6 @@ func openStore(path string) *store {
 	s := &store{path: path}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &s.state)
-	}
-	if s.state.Profiles == nil {
-		s.state.Profiles = map[string]string{}
 	}
 	return s
 }
@@ -50,42 +45,6 @@ func (s *store) save() error {
 	return os.WriteFile(s.path, data, 0o600)
 }
 
-// merge remembers the running profiles and appends the stopped ones by name.
-func (s *store) merge(running []Profile) []Profile {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	changed := false
-	seen := map[string]bool{}
-	all := make([]Profile, 0, len(running)+len(s.state.Profiles))
-	for _, p := range running {
-		seen[p.UUID] = true
-		if s.state.Profiles[p.UUID] != p.Name {
-			s.state.Profiles[p.UUID] = p.Name
-			changed = true
-		}
-		all = append(all, p)
-	}
-	if changed {
-		_ = s.save() // retried the next time something changes
-	}
-
-	first := len(all)
-	for uuid, name := range s.state.Profiles {
-		if !seen[uuid] {
-			all = append(all, Profile{UUID: uuid, Name: name})
-		}
-	}
-	stopped := all[first:]
-	sort.Slice(stopped, func(i, j int) bool {
-		if stopped[i].Name != stopped[j].Name {
-			return stopped[i].Name < stopped[j].Name
-		}
-		return stopped[i].UUID < stopped[j].UUID
-	})
-	return all
-}
-
 func (s *store) headless() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,15 +55,5 @@ func (s *store) setHeadless(v bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Headless = v
-	return s.save()
-}
-
-func (s *store) add(name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.state.Profiles[name]; ok {
-		return nil
-	}
-	s.state.Profiles[name] = name
 	return s.save()
 }

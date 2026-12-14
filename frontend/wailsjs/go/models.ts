@@ -37,12 +37,13 @@ export namespace main {
 	export class Profile {
 	    uuid: string;
 	    name: string;
-	    state: string;
 	    ip: string;
 	    country: string;
 	    startTime: number;
 	    running: boolean;
-	    preview: boolean;
+	    paused: boolean;
+	    proxy: string;
+	    viewUrl: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -52,12 +53,27 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.uuid = source["uuid"];
 	        this.name = source["name"];
-	        this.state = source["state"];
 	        this.ip = source["ip"];
 	        this.country = source["country"];
 	        this.startTime = source["startTime"];
 	        this.running = source["running"];
-	        this.preview = source["preview"];
+	        this.paused = source["paused"];
+	        this.proxy = source["proxy"];
+	        this.viewUrl = source["viewUrl"];
+	    }
+	}
+	export class ProxySave {
+	    count: number;
+	    bad: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxySave(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.count = source["count"];
+	        this.bad = source["bad"];
 	    }
 	}
 	export class StartFailure {

@@ -4,13 +4,17 @@ import {main} from '../models';
 
 export function Activity():Promise<Array<main.LogEntry>>;
 
-export function AddProfile(arg1:string):Promise<void>;
-
 export function ApiKeyMasked():Promise<string>;
+
+export function AssignProxies():Promise<number>;
 
 export function CancelStartAll():Promise<void>;
 
 export function CheckSetup():Promise<Array<main.Dependency>>;
+
+export function CreateProfile(arg1:string):Promise<void>;
+
+export function DeleteProfile(arg1:string):Promise<void>;
 
 export function Headless():Promise<boolean>;
 
@@ -18,13 +22,27 @@ export function Install(arg1:string):Promise<void>;
 
 export function LogError(arg1:string):Promise<void>;
 
+export function OpenLiveView(arg1:string):Promise<void>;
+
+export function PauseProfile(arg1:string):Promise<void>;
+
 export function Profiles():Promise<Array<main.Profile>>;
 
-export function Screenshot(arg1:string):Promise<string>;
+export function ProxyLabels():Promise<Array<string>>;
+
+export function ProxyText():Promise<string>;
+
+export function RenameProfile(arg1:string,arg2:string):Promise<void>;
+
+export function ResumeProfile(arg1:string):Promise<void>;
 
 export function SetApiKey(arg1:string):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
+
+export function SetProfileProxy(arg1:string,arg2:string):Promise<void>;
+
+export function SetProxyText(arg1:string):Promise<main.ProxySave>;
 
 export function StartAll(arg1:Array<string>):Promise<Array<main.StartFailure>>;
 
@@ -33,3 +51,7 @@ export function StartProfile(arg1:string):Promise<void>;
 export function StopProfile(arg1:string):Promise<void>;
 
 export function SystemUsage():Promise<main.Usage>;
+
+export function UnwatchProfile(arg1:string):Promise<void>;
+
+export function WatchProfile(arg1:string):Promise<void>;

@@ -1,0 +1,78 @@
+package main
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestProxyLinesBecomeURLs(t *testing.T) {
+	for _, tc := range []struct{ in, url, label string }{
+		{"203.0.113.10:8080", "http://203.0.113.10:8080", "203.0.113.10:8080"},
+		{" 203.0.113.11:8081 ", "http://203.0.113.11:8081", "203.0.113.11:8081"},
+		{"1.2.3.4:80:user:p:ss", "http://user:p%3Ass@1.2.3.4:80", "1.2.3.4:80"},
+		{"socks5://u:pw@1.2.3.4:1080", "socks5://u:pw@1.2.3.4:1080", "1.2.3.4:1080"},
+	} {
+		url, label, err := parseProxy(tc.in)
+		if err != nil || url != tc.url || label != tc.label {
+			t.Errorf("%q → %q %q %v", tc.in, url, label, err)
+		}
+	}
+	for _, bad := range []string{"1.2.3.4", "1.2.3.4:port", "ftp://1.2.3.4:21", "1.2.3.4:0"} {
+		if _, _, err := parseProxy(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestProxyListSkipsBlanksAndRepeatsAndReportsBadLines(t *testing.T) {
+	list, bad := parseProxyList("203.0.113.10:8080\r\n\n# note\n203.0.113.10:8080\nnope\n203.0.113.11:8081\n")
+	labels := []string{}
+	for _, p := range list {
+		labels = append(labels, p.Label)
+	}
+	if !slices.Equal(labels, []string{"203.0.113.10:8080", "203.0.113.11:8081"}) {
+		t.Fatal(labels)
+	}
+	if !slices.Equal(bad, []string{"nope"}) {
+		t.Fatal(bad)
+	}
+}
+
+func TestProxyListIsKeptBetweenRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxies.txt")
+	if err := saveProxies(path, "1.1.1.1:80\n2.2.2.2:81"); err != nil {
+		t.Fatal(err)
+	}
+	list := loadProxies(path)
+	if len(list) != 2 || list[1].URL != "http://2.2.2.2:81" {
+		t.Fatal(list)
+	}
+}
+
+func TestAssignGivesProfilesWithoutAProxyTheLeastUsedOne(t *testing.T) {
+	pool := []string{"a:1", "b:1", "c:1"}
+	profiles := []Profile{
+		{Name: "p1", Proxy: "a:1"},
+		{Name: "p2"},
+		{Name: "p3"},
+		{Name: "p4", Proxy: "gone:1"}, // no longer in the list: gets a new one
+		{Name: "p5"},
+	}
+	got := assignProxies(profiles, pool)
+	want := map[string]string{"p2": "b:1", "p3": "c:1", "p4": "a:1", "p5": "b:1"}
+	if len(got) != len(want) {
+		t.Fatal(got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("%s got %s, all %v", k, got[k], got)
+		}
+	}
+}
+
+func TestAssignWithNoProxiesChangesNothing(t *testing.T) {
+	if got := assignProxies([]Profile{{Name: "p"}}, nil); len(got) != 0 {
+		t.Fatal(got)
+	}
+}

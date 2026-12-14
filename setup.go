@@ -39,9 +39,9 @@ type setup struct {
 	dir  string // AppData/gnar — bridge and setup.log live here
 	busy sync.Mutex
 
-	nodePath   func() string
-	wingetPath func() string
-	run        func(ctx context.Context, log func(string), name string, args ...string) error
+	nodePath    func() string
+	wingetPath  func() string
+	run         func(ctx context.Context, log func(string), name string, args ...string) error
 	writeBridge func(dir string) error
 }
 

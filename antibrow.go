@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,8 +16,10 @@ import (
 )
 
 const (
-	startTimeout      = 120 * time.Second
-	screenshotTimeout = 8 * time.Second
+	// The first start downloads the browser engine (hundreds of MB). Giving up
+	// sooner left the launch running in the bridge while the screen said it
+	// failed, and starting again then opened the profile twice.
+	startTimeout      = 15 * time.Minute
 	bridgeCallTimeout = 30 * time.Second
 )
 
@@ -24,34 +28,153 @@ const (
 type Profile struct {
 	UUID      string `json:"uuid"`
 	Name      string `json:"name"`
-	State     string `json:"state"`
 	IP        string `json:"ip"`
 	Country   string `json:"country"`
 	StartTime int64  `json:"startTime"`
 	Running   bool   `json:"running"`
-	Preview   bool   `json:"preview"`
+	Paused    bool   `json:"paused"`
+	Proxy     string `json:"proxy"`   // host:port only; the bridge's URL may carry a password
+	ViewURL   string `json:"viewUrl"` // the SDK's Live View page, paid plans only
+}
+
+// bridgeEvent is a line the bridge sends on its own, such as a live view frame.
+type bridgeEvent struct {
+	Event   string `json:"event"`
+	Profile string `json:"profile"`
+	Data    string `json:"data"`
+}
+
+type bridgeReply struct {
+	ID     int             `json:"id"`
+	OK     bool            `json:"ok"`
+	Error  string          `json:"error"`
+	Code   string          `json:"code"`
+	Result json.RawMessage `json:"result"`
+}
+
+// bridgeConn speaks line-delimited JSON with the Node bridge. One reader
+// hands each reply to the call waiting for its id, and events to onEvent.
+type bridgeConn struct {
+	onEvent func(bridgeEvent)
+
+	writeMu sync.Mutex
+	enc     *json.Encoder
+
+	mu      sync.Mutex
+	nextID  int
+	pending map[int]chan bridgeReply
+	done    chan struct{}
+}
+
+func newBridgeConn(r io.Reader, w io.Writer, onEvent func(bridgeEvent)) *bridgeConn {
+	b := &bridgeConn{onEvent: onEvent, enc: json.NewEncoder(w),
+		pending: map[int]chan bridgeReply{}, done: make(chan struct{})}
+	go b.read(r)
+	return b
+}
+
+func (b *bridgeConn) read(r io.Reader) {
+	defer close(b.done)
+	lines := bufio.NewScanner(r)
+	lines.Buffer(make([]byte, 0, 64*1024), 16<<20) // frames are large
+	for lines.Scan() {
+		var head struct {
+			Event string `json:"event"`
+		}
+		if json.Unmarshal(lines.Bytes(), &head) != nil {
+			continue
+		}
+		if head.Event != "" {
+			var e bridgeEvent
+			if json.Unmarshal(lines.Bytes(), &e) == nil && b.onEvent != nil {
+				b.onEvent(e)
+			}
+			continue
+		}
+		var rep bridgeReply
+		if json.Unmarshal(lines.Bytes(), &rep) != nil {
+			continue
+		}
+		b.mu.Lock()
+		ch := b.pending[rep.ID]
+		delete(b.pending, rep.ID)
+		b.mu.Unlock()
+		if ch != nil {
+			ch <- rep
+		}
+	}
+}
+
+func (b *bridgeConn) closed() bool {
+	select {
+	case <-b.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (b *bridgeConn) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	ch := make(chan bridgeReply, 1)
+	b.mu.Lock()
+	b.nextID++
+	id := b.nextID
+	b.pending[id] = ch
+	b.mu.Unlock()
+	forget := func() {
+		b.mu.Lock()
+		delete(b.pending, id)
+		b.mu.Unlock()
+	}
+
+	req := map[string]any{"id": id, "method": method}
+	if params != nil {
+		req["params"] = params
+	}
+	b.writeMu.Lock()
+	err := b.enc.Encode(req)
+	b.writeMu.Unlock()
+	if err != nil {
+		forget()
+		return nil, err
+	}
+
+	select {
+	case rep := <-ch:
+		if rep.OK {
+			return rep.Result, nil
+		}
+		if rep.Code == "concurrency" {
+			return nil, concurrencyError{wait: time.Minute}
+		}
+		return nil, errors.New(rep.Error)
+	case <-b.done:
+		forget()
+		return nil, errors.New("Antibrow 브리지가 종료되었습니다")
+	case <-ctx.Done():
+		forget()
+		return nil, ctx.Err()
+	}
 }
 
 type antibrowClient struct {
 	dir string
 	key func() string
-	now func() time.Time
 
-	note func(uuid, message string)
+	note    func(uuid, message string)
+	onEvent func(bridgeEvent)
 
 	// startFn/stopFn override the bridge for tests
 	startFn func(ctx context.Context, name string, headless bool) error
 	stopFn  func(ctx context.Context, name string) error
 
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	stdin  *json.Encoder
-	stdout *bufio.Scanner
-	nextID int
+	mu   sync.Mutex
+	cmd  *exec.Cmd
+	conn *bridgeConn
 }
 
 func newAntibrowClient(dir string, key func() string) *antibrowClient {
-	return &antibrowClient{dir: dir, key: key, now: time.Now}
+	return &antibrowClient{dir: dir, key: key}
 }
 
 func (c *antibrowClient) noted(uuid, action string, run func() error) error {
@@ -66,122 +189,95 @@ func (c *antibrowClient) noted(uuid, action string, run func() error) error {
 	return err
 }
 
-type bridgeReply struct {
-	ID     int             `json:"id"`
-	OK     bool            `json:"ok"`
-	Error  string          `json:"error"`
-	Code   string          `json:"code"`
-	Result json.RawMessage `json:"result"`
+func (c *antibrowClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	conn, err := c.connect()
+	if err != nil {
+		return nil, err
+	}
+	return conn.call(ctx, method, params)
 }
 
-func (c *antibrowClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+// connect starts the bridge, or starts it again after it exited.
+func (c *antibrowClient) connect() (*bridgeConn, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.ensureLocked(); err != nil {
-		return nil, err
+	if c.conn != nil && !c.conn.closed() {
+		return c.conn, nil
 	}
-
-	c.nextID++
-	id := c.nextID
-	req := map[string]any{"id": id, "method": method}
-	if params != nil {
-		req["params"] = params
-	}
-	if err := c.stdin.Encode(req); err != nil {
-		c.resetLocked()
-		return nil, err
-	}
-
-	type done struct {
-		raw json.RawMessage
-		err error
-	}
-	ch := make(chan done, 1)
-	go func(sc *bufio.Scanner) {
-		for sc.Scan() {
-			var rep bridgeReply
-			if json.Unmarshal(sc.Bytes(), &rep) != nil || rep.ID != id {
-				continue
-			}
-			if !rep.OK {
-				if rep.Code == "concurrency" {
-					ch <- done{err: concurrencyError{wait: time.Minute}}
-					return
-				}
-				ch <- done{err: errors.New(rep.Error)}
-				return
-			}
-			ch <- done{raw: rep.Result}
-			return
-		}
-		err := sc.Err()
-		if err == nil {
-			err = errors.New("antibrow bridge closed")
-		}
-		ch <- done{err: err}
-	}(c.stdout)
-
-	select {
-	case <-ctx.Done():
-		c.resetLocked()
-		return nil, ctx.Err()
-	case r := <-ch:
-		if r.err != nil && r.err.Error() == "antibrow bridge closed" {
-			c.resetLocked()
-		}
-		return r.raw, r.err
-	}
-}
-
-func (c *antibrowClient) ensureLocked() error {
-	if c.cmd != nil && c.cmd.Process != nil {
-		return nil
-	}
+	c.stopLocked()
 	node := nodePath()
 	if node == "" {
-		return errors.New("Node.js가 없습니다")
+		return nil, errors.New("Node.js가 없습니다")
 	}
 	script := filepath.Join(c.dir, "bridge", "index.js")
 	if _, err := os.Stat(script); err != nil {
-		return errors.New("Antibrow 브리지가 설치되어 있지 않습니다")
+		return nil, errors.New("Antibrow 브리지가 설치되어 있지 않습니다")
+	}
+	if err := refreshBridge(c.dir); err != nil {
+		return nil, err
 	}
 	cmd := hidden(exec.Command(node, script))
 	cmd.Dir = filepath.Join(c.dir, "bridge")
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"), "ANTIBROW_TELEMETRY=0")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		return err
+	release, err := underShell(cmd, isElevated())
+	if err != nil {
+		return nil, fmt.Errorf("브라우저를 일반 권한으로 띄울 수 없습니다: %w", err)
+	}
+	err = cmd.Start()
+	release()
+	if err != nil {
+		return nil, err
 	}
 	c.cmd = cmd
-	c.stdin = json.NewEncoder(stdin)
-	c.stdout = bufio.NewScanner(stdout)
-	c.stdout.Buffer(make([]byte, 0, 64*1024), 8<<20)
-	return nil
+	c.conn = newBridgeConn(stdout, stdin, func(e bridgeEvent) {
+		if c.onEvent != nil {
+			c.onEvent(e)
+		}
+	})
+	return c.conn, nil
 }
 
-func (c *antibrowClient) resetLocked() {
+func (c *antibrowClient) stopLocked() {
 	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
 		_, _ = c.cmd.Process.Wait()
 	}
-	c.cmd, c.stdin, c.stdout = nil, nil, nil
+	c.cmd, c.conn = nil, nil
 }
 
+// Close closes the browsers the bridge started, then the bridge. On Windows a
+// browser outlives a killed parent, so they are asked to close first.
 func (c *antibrowClient) Close() {
 	c.mu.Lock()
+	conn := c.conn
+	c.mu.Unlock()
+	if conn != nil && !conn.closed() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		_, _ = conn.call(ctx, "stopAll", nil)
+		cancel()
+	}
+	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.resetLocked()
+	c.stopLocked()
 }
 
-// ActiveProfiles lists disk profiles and which ones this bridge has running.
+func (c *antibrowClient) simple(ctx context.Context, timeout time.Duration, method, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, err := c.call(ctx, method, map[string]any{"profile": name, "key": c.key()})
+	return err
+}
+
+// ActiveProfiles lists the SDK's profiles, running ones first.
 func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
 	defer cancel()
@@ -190,29 +286,21 @@ func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) 
 		return nil, err
 	}
 	var body struct {
-		Profiles []struct {
-			Name      string `json:"name"`
-			Running   bool   `json:"running"`
-			StartTime int64  `json:"startTime"`
-			IP        string `json:"ip"`
-			Country   string `json:"country"`
-			Preview   bool   `json:"preview"`
-		} `json:"profiles"`
+		Profiles []Profile `json:"profiles"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil, err
 	}
-	out := make([]Profile, 0, len(body.Profiles))
-	for _, p := range body.Profiles {
-		state := ""
-		if p.Running {
-			state = "STARTED"
+	out := body.Profiles
+	for i := range out {
+		out[i].UUID = out[i].Name
+		if out[i].Proxy != "" {
+			if _, label, err := parseProxy(out[i].Proxy); err == nil {
+				out[i].Proxy = label
+			} else {
+				out[i].Proxy = "?"
+			}
 		}
-		out = append(out, Profile{
-			UUID: p.Name, Name: p.Name, State: state,
-			IP: p.IP, Country: p.Country, StartTime: p.StartTime,
-			Running: p.Running, Preview: p.Preview,
-		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Running != out[j].Running {
@@ -231,11 +319,9 @@ func (c *antibrowClient) Start(ctx context.Context, name string, headless bool) 
 		if c.startFn != nil {
 			return c.startFn(ctx, name, headless)
 		}
-		ctx, cancel := context.WithTimeout(ctx, startTimeout+10*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, startTimeout)
 		defer cancel()
-		_, err := c.call(ctx, "start", map[string]any{
-			"profile": name, "headless": headless, "key": c.key(),
-		})
+		_, err := c.call(ctx, "start", map[string]any{"profile": name, "headless": headless, "key": c.key()})
 		return err
 	})
 }
@@ -245,30 +331,65 @@ func (c *antibrowClient) Stop(ctx context.Context, name string) error {
 		if c.stopFn != nil {
 			return c.stopFn(ctx, name)
 		}
-		ctx, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
-		defer cancel()
-		_, err := c.call(ctx, "stop", map[string]any{"profile": name})
-		return err
+		return c.simple(ctx, bridgeCallTimeout, "stop", name)
 	})
 }
 
-func (c *antibrowClient) Screenshot(ctx context.Context, name string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, screenshotTimeout)
+// Create makes a new local profile with its own fingerprint.
+func (c *antibrowClient) Create(ctx context.Context, name string) error {
+	return c.noted(name, "생성", func() error { return c.simple(ctx, bridgeCallTimeout, "create", name) })
+}
+
+// Delete removes a stopped profile and its browser data.
+func (c *antibrowClient) Delete(ctx context.Context, name string) error {
+	return c.noted(name, "삭제", func() error { return c.simple(ctx, bridgeCallTimeout, "delete", name) })
+}
+
+// Rename gives a stopped profile a new name.
+func (c *antibrowClient) Rename(ctx context.Context, name, to string) error {
+	return c.noted(name, "이름 변경("+to+")", func() error {
+		return c.send(ctx, "rename", map[string]any{"profile": name, "name": to, "key": c.key()})
+	})
+}
+
+// Pause freezes every page of a running profile; Resume lets them run again.
+func (c *antibrowClient) Pause(ctx context.Context, name string) error {
+	return c.noted(name, "일시정지", func() error { return c.simple(ctx, bridgeCallTimeout, "pause", name) })
+}
+
+func (c *antibrowClient) Resume(ctx context.Context, name string) error {
+	return c.noted(name, "다시 시작", func() error { return c.simple(ctx, bridgeCallTimeout, "resume", name) })
+}
+
+// SetProxy binds a proxy URL ("" for none) to a profile, used from its next start.
+func (c *antibrowClient) SetProxy(ctx context.Context, name, proxyURL string) error {
+	return c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL})
+}
+
+func (c *antibrowClient) send(ctx context.Context, method string, params map[string]any) error {
+	ctx, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
 	defer cancel()
-	raw, err := c.call(ctx, "screenshot", map[string]any{"profile": name})
-	if err != nil {
-		return "", err
+	_, err := c.call(ctx, method, params)
+	return err
+}
+
+// Watch starts sending live view frames of a running profile as events.
+func (c *antibrowClient) Watch(ctx context.Context, name string) error {
+	return c.simple(ctx, bridgeCallTimeout, "watch", name)
+}
+
+func (c *antibrowClient) Unwatch(ctx context.Context, name string) error {
+	return c.simple(ctx, bridgeCallTimeout, "unwatch", name)
+}
+
+// refreshBridge puts this build's bridge script over an installed one, so an
+// update of 나르 never runs an older bridge. Without an install it does nothing.
+func refreshBridge(root string) error {
+	dir := filepath.Join(root, "bridge")
+	if _, err := os.Stat(dir); err != nil {
+		return nil
 	}
-	var body struct {
-		DataURL string `json:"dataUrl"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return "", err
-	}
-	if body.DataURL == "" {
-		return "", errors.New("screenshot failed")
-	}
-	return body.DataURL, nil
+	return writeBridgeFiles(dir)
 }
 
 func antibrowVersion(root string) string {

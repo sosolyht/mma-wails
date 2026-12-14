@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -36,6 +37,11 @@ func NewApp() *App {
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.ab.note = a.log.add
+	a.ab.onEvent = func(e bridgeEvent) {
+		if e.Event == "frame" && a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "frame:"+e.Profile, e.Data)
+		}
+	}
 	return a
 }
 
@@ -44,11 +50,33 @@ func (a *App) startup(ctx context.Context) {
 	a.log.sink = func(e LogEntry) { runtime.EventsEmit(ctx, "activity", e) }
 }
 
+// beforeClose asks before 나르 closes, since closing it also closes its browsers.
+func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	return keepOpen(func() (string, error) {
+		return runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:          runtime.QuestionDialog,
+			Title:         "나르 종료",
+			Message:       "정말로 종료하시겠습니까?\n켜져 있는 브라우저도 모두 닫힙니다.",
+			DefaultButton: "No",
+		})
+	})
+}
+
+// keepOpen is true unless the answer was yes. A dialog that cannot be shown
+// lets the app close rather than trapping the user in it.
+func keepOpen(ask func() (string, error)) bool {
+	answer, err := ask()
+	if err != nil {
+		return false
+	}
+	return answer != "Yes"
+}
+
 func (a *App) shutdown(ctx context.Context) {
 	a.ab.Close()
 }
 
-// Profiles returns running profiles, then remembered / disk ones
+// Profiles returns the SDK's profiles, running ones first
 func (a *App) Profiles() ([]Profile, error) {
 	a.listMu.Lock()
 	defer a.listMu.Unlock()
@@ -63,7 +91,7 @@ func (a *App) Profiles() ([]Profile, error) {
 		}
 	}
 	a.log.observe(on)
-	return a.store.merge(listed), nil
+	return listed, nil
 }
 
 func (a *App) StartProfile(uuid string) error {
@@ -119,8 +147,20 @@ func (a *App) StopProfile(uuid string) error {
 	return a.ab.Stop(a.ctx, uuid)
 }
 
-func (a *App) Screenshot(uuid string) (string, error) {
-	return a.ab.Screenshot(a.ctx, uuid)
+// WatchProfile streams the profile's screen as "frame:<name>" events.
+func (a *App) WatchProfile(uuid string) error {
+	return a.ab.Watch(a.ctx, uuid)
+}
+
+func (a *App) UnwatchProfile(uuid string) error {
+	return a.ab.Unwatch(a.ctx, uuid)
+}
+
+// OpenLiveView opens the SDK's Live View page in the default browser.
+func (a *App) OpenLiveView(url string) {
+	if strings.HasPrefix(url, "https://") {
+		runtime.BrowserOpenURL(a.ctx, url)
+	}
 }
 
 func (a *App) Headless() bool {
@@ -131,13 +171,110 @@ func (a *App) SetHeadless(v bool) error {
 	return a.store.setHeadless(v)
 }
 
-// AddProfile remembers a new profile name so it can be started.
-func (a *App) AddProfile(name string) error {
+// CreateProfile makes a new profile with the SDK.
+func (a *App) CreateProfile(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return errors.New("이름을 입력해 주세요")
 	}
-	return a.store.add(name)
+	return a.ab.Create(a.ctx, name)
+}
+
+// RenameProfile gives a stopped profile a new name with the SDK.
+func (a *App) RenameProfile(name, to string) error {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return errors.New("새 이름을 입력해 주세요")
+	}
+	return a.ab.Rename(a.ctx, name, to)
+}
+
+func (a *App) PauseProfile(name string) error {
+	return a.ab.Pause(a.ctx, name)
+}
+
+func (a *App) ResumeProfile(name string) error {
+	return a.ab.Resume(a.ctx, name)
+}
+
+// ProxySave is what the proxy list editor shows after saving.
+type ProxySave struct {
+	Count int      `json:"count"`
+	Bad   []string `json:"bad"`
+}
+
+func (a *App) proxiesPath() string {
+	return filepath.Join(filepath.Dir(statePath()), "proxies.txt")
+}
+
+// ProxyText is the saved proxy list, as typed.
+func (a *App) ProxyText() string {
+	data, _ := os.ReadFile(a.proxiesPath())
+	return string(data)
+}
+
+// SetProxyText saves the proxy list. Lines that cannot be read are reported, not saved.
+func (a *App) SetProxyText(text string) (ProxySave, error) {
+	list, bad := parseProxyList(text)
+	good := make([]string, 0, len(list))
+	for _, p := range list {
+		good = append(good, p.URL)
+	}
+	if err := saveProxies(a.proxiesPath(), strings.Join(good, "\n")+"\n"); err != nil {
+		return ProxySave{}, err
+	}
+	return ProxySave{Count: len(list), Bad: bad}, nil
+}
+
+// ProxyLabels lists the saved proxies as host:port.
+func (a *App) ProxyLabels() []string {
+	labels := []string{}
+	for _, p := range loadProxies(a.proxiesPath()) {
+		labels = append(labels, p.Label)
+	}
+	return labels
+}
+
+// SetProfileProxy binds a saved proxy (by host:port, "" for none) to a profile.
+func (a *App) SetProfileProxy(name, label string) error {
+	if label == "" {
+		return a.ab.SetProxy(a.ctx, name, "")
+	}
+	for _, p := range loadProxies(a.proxiesPath()) {
+		if p.Label == label {
+			return a.ab.SetProxy(a.ctx, name, p.URL)
+		}
+	}
+	return errors.New("프록시 목록에 없는 주소입니다")
+}
+
+// AssignProxies gives every profile without a proxy the least used one.
+// It returns how many profiles got one.
+func (a *App) AssignProxies() (int, error) {
+	profiles, err := a.ab.ActiveProfiles(a.ctx)
+	if err != nil {
+		return 0, err
+	}
+	labels := a.ProxyLabels()
+	if len(labels) == 0 {
+		return 0, errors.New("먼저 프록시 목록을 저장해 주세요")
+	}
+	done := 0
+	for name, label := range assignProxies(profiles, labels) {
+		if err := a.SetProfileProxy(name, label); err != nil {
+			return done, err
+		}
+		done++
+	}
+	if done > 0 {
+		a.log.add("", fmt.Sprintf("프록시 자동 배정 %d개", done))
+	}
+	return done, nil
+}
+
+// DeleteProfile removes a stopped profile and its data with the SDK.
+func (a *App) DeleteProfile(name string) error {
+	return a.ab.Delete(a.ctx, name)
 }
 
 // ApiKeyMasked returns a masked key for the settings UI.

@@ -6,12 +6,12 @@ export function Activity() {
   return window['go']['main']['App']['Activity']();
 }
 
-export function AddProfile(arg1) {
-  return window['go']['main']['App']['AddProfile'](arg1);
-}
-
 export function ApiKeyMasked() {
   return window['go']['main']['App']['ApiKeyMasked']();
+}
+
+export function AssignProxies() {
+  return window['go']['main']['App']['AssignProxies']();
 }
 
 export function CancelStartAll() {
@@ -20,6 +20,14 @@ export function CancelStartAll() {
 
 export function CheckSetup() {
   return window['go']['main']['App']['CheckSetup']();
+}
+
+export function CreateProfile(arg1) {
+  return window['go']['main']['App']['CreateProfile'](arg1);
+}
+
+export function DeleteProfile(arg1) {
+  return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
 export function Headless() {
@@ -34,12 +42,32 @@ export function LogError(arg1) {
   return window['go']['main']['App']['LogError'](arg1);
 }
 
+export function OpenLiveView(arg1) {
+  return window['go']['main']['App']['OpenLiveView'](arg1);
+}
+
+export function PauseProfile(arg1) {
+  return window['go']['main']['App']['PauseProfile'](arg1);
+}
+
 export function Profiles() {
   return window['go']['main']['App']['Profiles']();
 }
 
-export function Screenshot(arg1) {
-  return window['go']['main']['App']['Screenshot'](arg1);
+export function ProxyLabels() {
+  return window['go']['main']['App']['ProxyLabels']();
+}
+
+export function ProxyText() {
+  return window['go']['main']['App']['ProxyText']();
+}
+
+export function RenameProfile(arg1, arg2) {
+  return window['go']['main']['App']['RenameProfile'](arg1, arg2);
+}
+
+export function ResumeProfile(arg1) {
+  return window['go']['main']['App']['ResumeProfile'](arg1);
 }
 
 export function SetApiKey(arg1) {
@@ -48,6 +76,14 @@ export function SetApiKey(arg1) {
 
 export function SetHeadless(arg1) {
   return window['go']['main']['App']['SetHeadless'](arg1);
+}
+
+export function SetProfileProxy(arg1, arg2) {
+  return window['go']['main']['App']['SetProfileProxy'](arg1, arg2);
+}
+
+export function SetProxyText(arg1) {
+  return window['go']['main']['App']['SetProxyText'](arg1);
 }
 
 export function StartAll(arg1) {
@@ -64,4 +100,12 @@ export function StopProfile(arg1) {
 
 export function SystemUsage() {
   return window['go']['main']['App']['SystemUsage']();
+}
+
+export function UnwatchProfile(arg1) {
+  return window['go']['main']['App']['UnwatchProfile'](arg1);
+}
+
+export function WatchProfile(arg1) {
+  return window['go']['main']['App']['WatchProfile'](arg1);
 }

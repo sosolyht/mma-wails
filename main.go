@@ -26,8 +26,9 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 245, G: 246, B: 248, A: 255},
 		Windows:          &windows.Options{Theme: windows.Light},
-		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
+		OnStartup:        app.startup,
+		OnBeforeClose:    app.beforeClose,
+		OnShutdown:       app.shutdown,
 		Bind: []interface{}{
 			app,
 		},
