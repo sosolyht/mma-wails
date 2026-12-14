@@ -49,6 +49,9 @@ func (c *octoClient) post(ctx context.Context, path string, body any) error {
 	if res.StatusCode == http.StatusOK {
 		return nil
 	}
+	if res.StatusCode == http.StatusTooManyRequests {
+		return rateLimit(res)
+	}
 
 	var answer struct {
 		Msg   string `json:"msg"`

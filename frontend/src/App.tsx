@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
-import {Headless, Profiles, SetHeadless, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {CancelStartAll, Headless, Profiles, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import koreaFlag from 'flag-icons/flags/4x3/kr.svg';
 import Preview, {Hover} from './Preview';
@@ -7,6 +8,9 @@ import './App.css';
 
 const REFRESH_MS = 3000;
 const HOVER_MS = 350; // a passing pointer opens nothing
+
+// the "start:progress" event; wails generates no type for events
+type StartProgress = {done: number, total: number, wait: number};
 
 function startedAt(seconds: number) {
     if (!seconds) return '';
@@ -48,6 +52,29 @@ function App() {
 
     const chooseMode = (next: boolean) => {
         SetHeadless(next).then(() => setHeadless(next)).catch((e) => setError(`시작 방식을 저장하지 못했습니다: ${e}`));
+    };
+
+    // set while '전체 시작' runs
+    const [batch, setBatch] = useState<StartProgress>();
+    const stoppedIds = profiles?.filter((p) => !p.running).map((p) => p.uuid) ?? [];
+
+    const startAll = async () => {
+        closePreview();
+        setError('');
+        setBatch({done: 0, total: stoppedIds.length, wait: 0});
+        const off = EventsOn('start:progress', (progress: StartProgress) => setBatch(progress));
+        try {
+            const failed = await StartAll(stoppedIds);
+            if (failed.length) {
+                const name = (uuid: string) => profiles?.find((p) => p.uuid === uuid)?.name ?? uuid.slice(0, 8);
+                setError(`${failed.length}개 시작 실패: ${failed.map((f) => `${name(f.uuid)} (${f.message})`).join(', ')}`);
+            }
+            setProfiles(await Profiles());
+        } catch (e) {
+            setError(`전체 시작 실패: ${e}`);
+        }
+        off();
+        setBatch(undefined);
     };
 
     const toggle = async (p: main.Profile) => {
@@ -103,6 +130,14 @@ function App() {
                     </header>
 
                     <div className="toolbar">
+                        {batch ? <button className="act" onClick={() => CancelStartAll()}>중지</button>
+                            : <button className="act start" disabled={!stoppedIds.length} onClick={startAll}>전체 시작</button>}
+                        {batch && (
+                            <span className="batch" role="status">
+                                {batch.done}/{batch.total} 시작
+                                {batch.wait > 0 && ` · Octo 호출 제한, ${batch.wait}초 후 계속`}
+                            </span>
+                        )}
                         <span id="mode-label">시작 방식</span>
                         <span className="segmented" role="group" aria-labelledby="mode-label">
                             <button aria-pressed={!headless} onClick={() => chooseMode(false)}>일반</button>
@@ -154,7 +189,7 @@ function App() {
                                         </td>
                                         <td className="time">{startedAt(p.startTime)}</td>
                                         <td className="action">
-                                            <button className={p.running ? 'act' : 'act start'} disabled={busy[p.uuid]}
+                                            <button className={p.running ? 'act' : 'act start'} disabled={busy[p.uuid] || (!!batch && !p.running)}
                                                     onMouseEnter={closePreview} onClick={() => toggle(p)}>
                                                 {busy[p.uuid] ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작'}
                                             </button>

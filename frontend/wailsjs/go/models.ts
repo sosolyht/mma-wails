@@ -44,6 +44,20 @@ export namespace main {
 	        this.preview = source["preview"];
 	    }
 	}
+	export class StartFailure {
+	    uuid: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StartFailure(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uuid = source["uuid"];
+	        this.message = source["message"];
+	    }
+	}
 	export class Usage {
 	    cpu: number;
 	    memUsed: number;

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -14,6 +16,9 @@ type App struct {
 	store *store
 	usage usageMeter
 	setup *setup
+
+	batchMu     sync.Mutex
+	cancelBatch context.CancelFunc // set while StartAll runs
 }
 
 // NewApp creates a new App application struct
@@ -43,6 +48,37 @@ func (a *App) Profiles() ([]Profile, error) {
 // StartProfile starts a profile in the chosen start mode
 func (a *App) StartProfile(uuid string) error {
 	return a.octo.Start(a.ctx, uuid, a.store.headless())
+}
+
+// StartAll starts the profiles in order, sending "start:progress" events
+func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
+	a.batchMu.Lock()
+	if a.cancelBatch != nil {
+		a.batchMu.Unlock()
+		return nil, errors.New("이미 전체 시작 중입니다")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.cancelBatch = cancel
+	a.batchMu.Unlock()
+	defer func() {
+		a.batchMu.Lock()
+		a.cancelBatch = nil
+		a.batchMu.Unlock()
+		cancel()
+	}()
+
+	return a.octo.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+		runtime.EventsEmit(a.ctx, "start:progress", p)
+	}, sleep), nil
+}
+
+// CancelStartAll stops StartAll before its next profile
+func (a *App) CancelStartAll() {
+	a.batchMu.Lock()
+	defer a.batchMu.Unlock()
+	if a.cancelBatch != nil {
+		a.cancelBatch()
+	}
 }
 
 // StopProfile closes a running profile
