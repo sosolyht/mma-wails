@@ -1,5 +1,23 @@
 export namespace main {
 	
+	export class Dependency {
+	    id: string;
+	    name: string;
+	    installed: boolean;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Dependency(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.installed = source["installed"];
+	        this.version = source["version"];
+	    }
+	}
 	export class Profile {
 	    uuid: string;
 	    name: string;

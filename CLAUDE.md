@@ -25,6 +25,8 @@ wails build
 
 산출물: `build/bin/나르.exe`
 
+나르는 항상 관리자 권한으로 실행된다 (`build/windows/wails.exe.manifest`). `wails dev`는 관리자 터미널에서 실행한다.
+
 ## 프로젝트 구조
 
 - `main.go` / `app.go` — Go 백엔드
