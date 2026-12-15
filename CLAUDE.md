@@ -1,4 +1,4 @@
-# 나르 (gnar)
+# 병무청 (mma-wails)
 
 Wails v2 + React(TypeScript) Windows 데스크톱 앱. Antibrow(anti-detect-browser)로 프로필을 제어한다.
 
@@ -23,9 +23,9 @@ wails dev
 wails build
 ```
 
-산출물: `build/bin/나르.exe`
+산출물: `build/bin/병무청.exe`
 
-나르는 항상 관리자 권한으로 실행된다 (`build/windows/wails.exe.manifest`). `wails dev`는 관리자 터미널에서 실행한다.
+병무청은 항상 관리자 권한으로 실행된다 (`build/windows/wails.exe.manifest`). `wails dev`는 관리자 터미널에서 실행한다.
 
 ## 프로젝트 구조
 
@@ -36,11 +36,11 @@ wails build
 - `wails.json` — 앱 이름·빌드 설정
 - `build/appicon.png` — 앱 아이콘 원본
 - `build/windows/icon.ico` — Windows 아이콘
-- `assets/gnar-logo.png` — 브랜딩 로고
+- `assets/logo.png` — 브랜딩 로고
 
 ## 환경 변수 / 자격 증명
 
-`.env`(실행 파일 폴더 또는 작업 폴더) 또는 `%AppData%\gnar\credentials.json`.
+`.env`(실행 파일 폴더 또는 작업 폴더) 또는 `%AppData%\mma\credentials.json`.
 
 - `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
 

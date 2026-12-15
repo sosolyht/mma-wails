@@ -319,7 +319,7 @@ function App() {
         <div id="App">
             <nav className="rail" aria-label="메뉴">
                 <span className="brand" title={`Antibrow ${connection.text}`}>
-                    <img src={logo} alt="나르"/><span className={`dot ${connection.dot}`}/>
+                    <img src={logo} alt="병무청"/><span className={`dot ${connection.dot}`}/>
                 </span>
                 {PAGES.map(([id, icon, label]) => (
                     <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>

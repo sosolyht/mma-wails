@@ -1,4 +1,4 @@
-# 나르
+# 병무청
 
 Wails v2 + React(TypeScript) Windows 앱.
 
@@ -14,4 +14,4 @@ wails dev
 wails build
 ```
 
-산출물: `build/bin/나르.exe`
+산출물: `build/bin/병무청.exe`

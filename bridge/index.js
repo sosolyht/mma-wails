@@ -1,4 +1,4 @@
-// 나르 ↔ Antibrow SDK. One JSON request per stdin line, one reply per stdout line.
+// 병무청 ↔ Antibrow SDK. One JSON request per stdin line, one reply per stdout line.
 // Lines with an "event" field (live view frames) are sent on their own.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
@@ -137,7 +137,7 @@ async function launch({ profile, headless, key }) {
   dirOf(profile) // gives a folder of an old SDK its record
   const entry = entryOf(profile)
   if (openElsewhere(entry)) {
-    throw new Error('이 프로필은 이미 다른 창에서 열려 있습니다 (Antibrow 앱이나 나르를 다시 켜기 전에 띄운 창). 그 창을 닫고 다시 시작해 주세요')
+    throw new Error('이 프로필은 이미 다른 창에서 열려 있습니다 (Antibrow 앱이나 병무청을 다시 켜기 전에 띄운 창). 그 창을 닫고 다시 시작해 주세요')
   }
   const proxy = proxyOf(entry)
   const settings = entry ? readSettings(entry.dir) : {}
@@ -343,7 +343,7 @@ async function create({ profile, persona, fingerprint, key, ...form }) {
   return {}
 }
 
-// Everything the edit form shows. The proxy goes back to 나르 whole and leaves
+// Everything the edit form shows. The proxy goes back to 병무청 whole and leaves
 // it as host:port only.
 function info({ profile }) {
   const entry = entryOf(profile)
@@ -448,7 +448,7 @@ async function duplicate({ profile, name, key }) {
 }
 
 // One .fpprofile file: fingerprint, cookies, logins, bookmarks, passkeys, plus
-// 나르's settings for the profile.
+// 병무청's settings for the profile.
 async function exportProfile({ profile, path, key }) {
   if (isRunning(profile)) throw new Error('켜져 있는 프로필은 내보낼 수 없습니다. 먼저 정지해 주세요')
   const entry = entryOf(profile)
@@ -465,7 +465,7 @@ async function exportProfile({ profile, path, key }) {
     canvasNoise: from.canvasNoise,
     deviceType: p?.deviceType ?? 'desktop',
     extra: {
-      gnar: {
+      mma: {
         group: from.group,
         tags: from.tags,
         note: from.note,
@@ -486,7 +486,7 @@ function importProfile({ path }) {
   const dir = getProfileDir(name)
   try {
     const meta = importProfileArchive(buf, dir)
-    const extra = meta.extra?.gnar ?? {}
+    const extra = meta.extra?.mma ?? meta.extra?.gnar ?? {}
     if (meta.realFingerprint) writeSettings(dir, { real: true })
     applySettings(dir, {
       group: extra.group,
@@ -515,7 +515,7 @@ async function remove({ profile, key }) {
   return {}
 }
 
-// Live view inside 나르: the browser's own screencast over the SDK's CDP connection.
+// Live view inside 병무청: the browser's own screencast over the SDK's CDP connection.
 async function watch({ profile }) {
   const s = sessions.get(profile)
   if (!s) throw new Error('꺼져 있습니다')
@@ -550,7 +550,7 @@ async function unwatch({ profile }) {
   return {}
 }
 
-// 나르 is closing: close every browser it started, so none is left open behind it.
+// 병무청 is closing: close every browser it started, so none is left open behind it.
 async function stopAll() {
   await Promise.all([...sessions.keys()].map((profile) => stop({ profile }).catch(() => {})))
   return {}

@@ -33,7 +33,7 @@
         "-gcflags",
         "all=-N -l",
         "-o",
-        "build/bin/gnar.exe"
+        "build/bin/병무청.exe"
       ]
     },
     {
@@ -68,7 +68,7 @@
         "-gcflags",
         "all=-N -l",
         "-o",
-        "build/bin/gnar.exe"
+        "build/bin/병무청.exe"
       ]
     },
     {
@@ -103,7 +103,7 @@
         "-gcflags",
         "all=-N -l",
         "-o",
-        "build/bin/gnar.exe"
+        "build/bin/병무청.exe"
       ]
     }
   ]

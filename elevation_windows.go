@@ -8,13 +8,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// isElevated reports whether 나르 runs as administrator (it asks to, by its manifest).
+// isElevated reports whether 병무청 runs as administrator (it asks to, by its manifest).
 func isElevated() bool {
 	return windows.GetCurrentProcessToken().IsElevated()
 }
 
 // underShell makes cmd start as a child of the Windows shell, so it runs with
-// the signed-in user's normal rights instead of 나르's administrator rights.
+// the signed-in user's normal rights instead of 병무청's administrator rights.
 //
 // Chromium started as administrator relaunches itself as a normal user and the
 // first process exits. The SDK takes that exit for a crash and launches again,

@@ -60,7 +60,7 @@ async function answer(req, res) {
 
 // One computer: its own home and temp folder, and a bridge running in it.
 function computer() {
-  const home = mkdtempSync(join(tmpdir(), 'gnar-paid-'))
+  const home = mkdtempSync(join(tmpdir(), 'mma-paid-'))
   mkdirSync(join(home, 'tmp'))
   const child = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'index.js')], {
     env: { ...process.env, USERPROFILE: home, HOME: home, TEMP: join(home, 'tmp'), TMP: join(home, 'tmp'), TMPDIR: join(home, 'tmp'), ANTI_DETECT_BROWSER_SERVER: url, ANTIBROW_TELEMETRY: '0' },
@@ -223,4 +223,18 @@ test('a proxy that does not answer is named with the reason', async () => {
   assert.equal(check.host, '127.0.0.1:1')
   assert.ok(check.error && !check.error.includes('pw'))
   assert.equal((await c.row('p')).check.ok, false)
+})
+
+test('profile settings are read from mma.json, and from gnar.json of older versions', async () => {
+  const { readSettings, writeSettings } = await import('./files.js')
+  const dir = mkdtempSync(join(tmpdir(), 'mma-settings-'))
+  try {
+    writeFileSync(join(dir, 'gnar.json'), JSON.stringify({ note: 'old' }))
+    assert.equal(readSettings(dir).note, 'old')
+    writeSettings(dir, { note: 'new' })
+    assert.equal(existsSync(join(dir, 'mma.json')), true)
+    assert.equal(readSettings(dir).note, 'new')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

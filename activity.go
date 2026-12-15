@@ -146,7 +146,7 @@ func (a *activity) entries() []LogEntry {
 }
 
 // observe notes which browsers turned on or off since the last list,
-// whether 나르 or somebody else did it.
+// whether 병무청 or somebody else did it.
 func (a *activity) observe(running []Profile) {
 	now := map[string]bool{}
 	for _, p := range running {

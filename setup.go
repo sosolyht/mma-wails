@@ -27,7 +27,7 @@ const bootstrapWinget = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $Error
 	`Write-Output 'Microsoft.WinGet.Client 모듈 설치'; Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force; ` +
 	`Write-Output 'winget 설치'; Repair-WinGetPackageManager -AllUsers; Write-Output 'winget 설치 완료'`
 
-// Dependency is a program 나르 needs on this computer.
+// Dependency is a program 병무청 needs on this computer.
 type Dependency struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -36,7 +36,7 @@ type Dependency struct {
 }
 
 type setup struct {
-	dir  string // AppData/gnar — bridge and setup.log live here
+	dir  string // AppData/mma — bridge and setup.log live here
 	busy sync.Mutex
 
 	nodePath    func() string

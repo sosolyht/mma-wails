@@ -76,7 +76,7 @@ type bridgeConn struct {
 	nextID  int
 	pending map[int]chan bridgeReply
 	done    chan struct{}
-	quit    atomic.Bool // 나르 is ending it, so its end is no failure
+	quit    atomic.Bool // 병무청 is ending it, so its end is no failure
 }
 
 func newBridgeConn(r io.Reader, w io.Writer, onEvent func(bridgeEvent)) *bridgeConn {
@@ -543,7 +543,7 @@ func (c *antibrowClient) Unwatch(ctx context.Context, name string) error {
 }
 
 // refreshBridge puts this build's bridge script over an installed one, so an
-// update of 나르 never runs an older bridge. Without an install it does nothing.
+// update of 병무청 never runs an older bridge. Without an install it does nothing.
 func refreshBridge(root string) error {
 	dir := filepath.Join(root, "bridge")
 	if _, err := os.Stat(dir); err != nil {

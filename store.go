@@ -27,11 +27,7 @@ func openStore(path string) *store {
 }
 
 func statePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	return filepath.Join(dir, "gnar", "state.json")
+	return filepath.Join(appDir(), "state.json")
 }
 
 func (s *store) save() error {

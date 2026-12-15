@@ -1,4 +1,4 @@
-// What 나르 keeps of a profile on this computer, beside and inside the SDK's files.
+// What 병무청 keeps of a profile on this computer, beside and inside the SDK's files.
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultCacheDir, getProfileDir, listProfileEntries, readProfileMeta } from 'anti-detect-browser'
@@ -13,7 +13,7 @@ export function dirOf(name) {
   return entry.origin === 'legacy' ? getProfileDir(name) : entry.dir
 }
 
-// A proxy is written as one string everywhere in 나르: a proxy URL, or
+// A proxy is written as one string everywhere in 병무청: a proxy URL, or
 // managed://<id> for one of Antibrow's own proxies.
 const MANAGED = 'managed://'
 
@@ -40,16 +40,20 @@ export function proxyToBinding(proxy) {
 
 export const proxyOf = (entry) => (entry ? bindingToProxy(readProfileMeta(entry.dir)?.proxy) : '')
 
-// 나르's own settings for a profile, beside the SDK's files in its folder: the
+// 병무청's own settings for a profile, beside the SDK's files in its folder: the
 // launch switches the SDK takes per launch, a note, and the last proxy check.
-const SETTINGS_FILE = 'gnar.json'
+const SETTINGS_FILE = 'mma.json'
+const OLD_SETTINGS_FILE = 'gnar.json' // written by earlier versions
 
 export function readSettings(dir) {
-  try {
-    return JSON.parse(readFileSync(join(dir, SETTINGS_FILE), 'utf8')) ?? {}
-  } catch {
-    return {}
+  for (const file of [SETTINGS_FILE, OLD_SETTINGS_FILE]) {
+    try {
+      return JSON.parse(readFileSync(join(dir, file), 'utf8')) ?? {}
+    } catch {
+      // not there, or not readable: try the older name
+    }
   }
+  return {}
 }
 
 export function writeSettings(dir, settings) {

@@ -43,11 +43,7 @@ func envDirs() []string {
 }
 
 func credentialsPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	return filepath.Join(dir, "gnar", "credentials.json")
+	return filepath.Join(appDir(), "credentials.json")
 }
 
 func loadCredentialsFile(path string) string {

@@ -84,12 +84,12 @@ func (a *App) tellTelegram(e LogEntry) {
 	}
 }
 
-// beforeClose asks before 나르 closes, since closing it also closes its browsers.
+// beforeClose asks before 병무청 closes, since closing it also closes its browsers.
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	return keepOpen(func() (string, error) {
 		return runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type:          runtime.QuestionDialog,
-			Title:         "나르 종료",
+			Title:         "병무청 종료",
 			Message:       "정말로 종료하시겠습니까?\n켜져 있는 브라우저도 모두 닫힙니다.",
 			DefaultButton: "No",
 		})

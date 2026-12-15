@@ -16,7 +16,7 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "나르",
+		Title:     "병무청",
 		Width:     1240,
 		Height:    820,
 		MinWidth:  1000,
@@ -24,7 +24,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 245, G: 246, B: 248, A: 255},
+		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
 		Windows:          &windows.Options{Theme: windows.Light},
 		OnStartup:        app.startup,
 		OnBeforeClose:    app.beforeClose,

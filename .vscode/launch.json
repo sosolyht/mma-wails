@@ -2,29 +2,29 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Wails: Production gnar",
+      "name": "Wails: Production 병무청",
       "type": "go",
       "request": "launch",
       "mode": "exec",
-      "program": "${workspaceFolder}/build/bin/gnar.exe",
+      "program": "${workspaceFolder}/build/bin/병무청.exe",
       "preLaunchTask": "build",
       "cwd": "${workspaceFolder}"
     },
     {
-      "name": "Wails: Debug gnar",
+      "name": "Wails: Debug 병무청",
       "type": "go",
       "request": "launch",
       "mode": "exec",
-      "program": "${workspaceFolder}/build/bin/gnar.exe",
+      "program": "${workspaceFolder}/build/bin/병무청.exe",
       "preLaunchTask": "build debug",
       "cwd": "${workspaceFolder}"
     },
     {
-      "name": "Wails: Dev gnar",
+      "name": "Wails: Dev 병무청",
       "type": "go",
       "request": "launch",
       "mode": "exec",
-      "program": "${workspaceFolder}/build/bin/gnar.exe",
+      "program": "${workspaceFolder}/build/bin/병무청.exe",
       "preLaunchTask": "build dev",
       "cwd": "${workspaceFolder}"
     }

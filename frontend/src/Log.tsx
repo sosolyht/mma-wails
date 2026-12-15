@@ -44,7 +44,7 @@ export default function Log({entries, name, selected, children}: Props) {
                 {lines.map((e, i) => (
                     <li key={`${e.time}-${i}`}>
                         <time>[{clock(e.time)}]</time>{' '}
-                        {!only && <><span className="who">{e.uuid ? name(e.uuid) : '나르'}</span>{' > '}</>}
+                        {!only && <><span className="who">{e.uuid ? name(e.uuid) : '병무청'}</span>{' > '}</>}
                         <span className={e.error ? 'bad' : e.message === '켜짐' ? 'good' : undefined}>{e.message}</span>
                     </li>
                 ))}

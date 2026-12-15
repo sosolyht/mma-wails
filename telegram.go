@@ -70,7 +70,7 @@ func (t *telegram) notify(e LogEntry, label string) error {
 	}
 	t.mu.Unlock()
 
-	text := "🔴 나르"
+	text := "🔴 병무청"
 	if label != "" {
 		text += " · " + label
 	}

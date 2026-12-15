@@ -4,6 +4,7 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './style.css'
 import App from './App'
 import Setup from './Setup'
+import Splash from './Splash'
 import {LogError} from '../wailsjs/go/main/App'
 
 // screen errors go to setup.log
@@ -20,6 +21,6 @@ const root = createRoot(container!)
 
 root.render(
     <React.StrictMode>
-        <Setup><App/></Setup>
+        <Splash><Setup><App/></Setup></Splash>
     </React.StrictMode>
 )

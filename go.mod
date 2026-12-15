@@ -1,4 +1,4 @@
-module gnar
+module mma-wails
 
 go 1.26.0
 
