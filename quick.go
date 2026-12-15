@@ -78,6 +78,7 @@ func (c *antibrowClient) QuickCreate(ctx context.Context, plan QuickPlan, pool [
 	out := QuickResult{Names: []string{}}
 	fail := func(err error) QuickResult {
 		out.Error = err.Error()
+		_ = c.failed("", "빠른 생성", err)
 		return out
 	}
 	if err := plan.check(); err != nil {
@@ -108,7 +109,8 @@ func (c *antibrowClient) QuickCreate(ctx context.Context, plan QuickPlan, pool [
 		}
 		params["fingerprint"] = Fingerprint{Device: device, Hardware: "real", Real: true}
 		if err := c.CreateWith(ctx, params); err != nil {
-			return fail(err)
+			out.Error = err.Error() // CreateWith noted it
+			return out
 		}
 		out.Names = append(out.Names, form.Name)
 		if progress != nil {

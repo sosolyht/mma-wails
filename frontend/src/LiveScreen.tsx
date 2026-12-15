@@ -25,7 +25,7 @@ export default function LiveScreen({profile}: {profile: main.Profile}) {
         : '화면을 가져오는 중';
 
     return (
-        <div className="screen">
+        <div className={profile.device === 'android' ? 'screen phone' : 'screen'}>
             {profile.running && image ? <img src={image} alt={`${profile.name} 화면`}/> : <p>{note}</p>}
         </div>
     );

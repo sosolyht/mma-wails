@@ -167,8 +167,13 @@ async function launch({ profile, headless, key }) {
   result.context.on('close', () => {
     if (sessions.get(profile) === s) sessions.delete(profile)
   })
-  // a proxy never checked gets its flag and IP now, without holding up the start
-  if (proxy && entry && settings.geo?.host !== hostOf(proxy)) checkProfile({ profile, key }).catch(() => {})
+  // the proxy is tried now, without holding up the start, so a dead one is said.
+  // An Antibrow one takes a ticket for that, so it is tried only while unknown.
+  if (proxy && entry && (!managedId(proxy) || settings.geo?.host !== hostOf(proxy))) {
+    checkProfile({ profile, key })
+      .catch((e) => ({ ok: false, host: hostOf(proxy), error: String(e?.message ?? e) }))
+      .then((check) => send({ event: 'check', profile, check }))
+  }
   return {}
 }
 
@@ -406,9 +411,9 @@ async function checkProfile({ profile, key }) {
   if (!entry) throw new Error('프로필이 없습니다')
   const proxy = proxyOf(entry)
   if (!proxy) throw new Error('프록시가 없는 프로필입니다')
-  const result = await checkProxy({ proxy, key })
+  const result = { ...(await checkProxy({ proxy, key })), host: hostOf(proxy) }
   const settings = readSettings(entry.dir)
-  settings.geo = { ...result, host: hostOf(proxy), at: Math.floor(Date.now() / 1000) }
+  settings.geo = { ...result, at: Math.floor(Date.now() / 1000) }
   writeSettings(entry.dir, settings)
   return result
 }
@@ -522,7 +527,7 @@ async function watch({ profile }) {
     send({ event: 'frame', profile, data: frame.data })
     cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {})
   })
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 760, maxHeight: 480, everyNthFrame: 2 })
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 760, maxHeight: 800, everyNthFrame: 2 })
   s.watch = cdp
   // a still page sends no frames, so show what is there now
   page

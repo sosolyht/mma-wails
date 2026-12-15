@@ -71,6 +71,7 @@ type KernelList struct {
 
 // ProxyCheck is the answer of a request sent through a proxy.
 type ProxyCheck struct {
+	Host        string `json:"host"` // host:port of the proxy, where known
 	OK          bool   `json:"ok"`
 	LatencyMs   int    `json:"latencyMs"`
 	IP          string `json:"ip"`

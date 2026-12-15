@@ -53,13 +53,13 @@ func managedURL(label string) (string, bool) {
 func (c *antibrowClient) Account(ctx context.Context) (Account, error) {
 	var out Account
 	err := c.ask(ctx, time.Minute, "account", map[string]any{"key": c.key()}, &out)
-	return out, err
+	return out, c.failed("", "요금제 읽기", err)
 }
 
 func (c *antibrowClient) ManagedProxies(ctx context.Context) (ManagedProxies, error) {
 	var out ManagedProxies
 	err := c.ask(ctx, time.Minute, "managedProxies", map[string]any{"key": c.key()}, &out)
-	return out, err
+	return out, c.failed("", "Antibrow 프록시 목록 받기", err)
 }
 
 func (c *antibrowClient) ClaimProxy(ctx context.Context) error {

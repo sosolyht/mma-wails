@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,9 +50,10 @@ type Profile struct {
 
 // bridgeEvent is a line the bridge sends on its own, such as a live view frame.
 type bridgeEvent struct {
-	Event   string `json:"event"`
-	Profile string `json:"profile"`
-	Data    string `json:"data"`
+	Event   string      `json:"event"`
+	Profile string      `json:"profile"`
+	Data    string      `json:"data"`
+	Check   *ProxyCheck `json:"check"`
 }
 
 type bridgeReply struct {
@@ -73,6 +76,7 @@ type bridgeConn struct {
 	nextID  int
 	pending map[int]chan bridgeReply
 	done    chan struct{}
+	quit    atomic.Bool // 나르 is ending it, so its end is no failure
 }
 
 func newBridgeConn(r io.Reader, w io.Writer, onEvent func(bridgeEvent)) *bridgeConn {
@@ -170,7 +174,7 @@ type antibrowClient struct {
 	dir string
 	key func() string
 
-	note    func(uuid, message string)
+	note    func(uuid, message string, failed bool)
 	onEvent func(bridgeEvent)
 
 	// startFn/stopFn override the bridge for tests
@@ -190,10 +194,18 @@ func (c *antibrowClient) noted(uuid, action string, run func() error) error {
 	if c.note == nil {
 		return run()
 	}
-	c.note(uuid, action+" 요청")
+	c.note(uuid, action+" 요청", false)
 	err := run()
 	if err != nil {
-		c.note(uuid, action+" 실패: "+err.Error())
+		c.failed(uuid, action, err)
+	}
+	return err
+}
+
+// failed notes err, if there is one, and hands it back.
+func (c *antibrowClient) failed(uuid, action string, err error) error {
+	if err != nil && c.note != nil {
+		c.note(uuid, action+" 실패: "+err.Error(), true)
 	}
 	return err
 }
@@ -236,7 +248,11 @@ func (c *antibrowClient) connect() (*bridgeConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = &lineWriter{emit: func(line string) {
+		if c.note != nil {
+			c.note("", "브리지: "+line, false)
+		}
+	}}
 	release, err := underShell(cmd, isElevated())
 	if err != nil {
 		return nil, fmt.Errorf("브라우저를 일반 권한으로 띄울 수 없습니다: %w", err)
@@ -252,10 +268,19 @@ func (c *antibrowClient) connect() (*bridgeConn, error) {
 			c.onEvent(e)
 		}
 	})
+	go func(conn *bridgeConn) {
+		<-conn.done
+		if !conn.quit.Load() {
+			c.failed("", "Antibrow 브리지", errors.New("갑자기 꺼졌습니다. 켜져 있던 프로필도 닫혔을 수 있습니다"))
+		}
+	}(c.conn)
 	return c.conn, nil
 }
 
 func (c *antibrowClient) stopLocked() {
+	if c.conn != nil && !c.conn.closed() {
+		c.conn.quit.Store(true)
+	}
 	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
 		_, _ = c.cmd.Process.Wait()
@@ -367,7 +392,7 @@ func (c *antibrowClient) Resume(ctx context.Context, name string) error {
 
 // SetProxy binds a proxy URL ("" for none) to a profile, used from its next start.
 func (c *antibrowClient) SetProxy(ctx context.Context, name, proxyURL string) error {
-	return c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL, "key": c.key()})
+	return c.failed(name, "프록시 배정", c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL, "key": c.key()}))
 }
 
 // ask calls the bridge and reads its answer into out.
@@ -385,14 +410,14 @@ func (c *antibrowClient) ask(ctx context.Context, timeout time.Duration, method 
 func (c *antibrowClient) Kernels(ctx context.Context) (KernelList, error) {
 	var out KernelList
 	err := c.ask(ctx, time.Minute, "kernels", map[string]any{}, &out)
-	return out, err
+	return out, c.failed("", "크롬 버전 목록 받기", err)
 }
 
 // Draft makes a new identity without saving it.
 func (c *antibrowClient) Draft(ctx context.Context, fp Fingerprint) (Draft, error) {
 	var out Draft
 	err := c.ask(ctx, time.Minute, "draft", map[string]any{"fingerprint": fp, "key": c.key()}, &out)
-	return out, err
+	return out, c.failed("", "지문 만들기", err)
 }
 
 // CreateWith makes a new profile from the create form's checked values.
@@ -409,7 +434,7 @@ func (c *antibrowClient) CreateWith(ctx context.Context, params map[string]any) 
 func (c *antibrowClient) Detail(ctx context.Context, name string) (ProfileDetail, error) {
 	var out bridgeDetail
 	if err := c.ask(ctx, bridgeCallTimeout, "info", map[string]any{"profile": name}, &out); err != nil {
-		return ProfileDetail{}, err
+		return ProfileDetail{}, c.failed(name, "프로필 읽기", err)
 	}
 	return detailFromBridge(out), nil
 }
@@ -428,21 +453,52 @@ func (c *antibrowClient) Update(ctx context.Context, name string, params map[str
 func (c *antibrowClient) CheckProxy(ctx context.Context, proxyURL string) (ProxyCheck, error) {
 	var out ProxyCheck
 	err := c.ask(ctx, proxyCheckTimeout, "checkProxy", map[string]any{"proxy": proxyURL, "key": c.key()}, &out)
-	return out, err
+	if err == nil {
+		out.Host = proxyLabel(proxyURL)
+		c.noteCheck("", out)
+	}
+	return out, c.failed("", "프록시 확인", err)
 }
 
 // CheckProfile checks a profile's proxy and remembers the answer for the list.
 func (c *antibrowClient) CheckProfile(ctx context.Context, name string) (ProxyCheck, error) {
 	var out ProxyCheck
 	err := c.ask(ctx, proxyCheckTimeout, "checkProfile", map[string]any{"profile": name, "key": c.key()}, &out)
-	if err == nil && c.note != nil {
-		if out.OK {
-			c.note(name, fmt.Sprintf("프록시 확인: %s %s, %dms", out.IP, out.CountryCode, out.LatencyMs))
-		} else {
-			c.note(name, "프록시 확인 실패: "+out.Error)
+	if err == nil {
+		c.noteCheck(name, out)
+	}
+	return out, c.failed(name, "프록시 확인", err)
+}
+
+// noteCheck notes how a proxy answered.
+func (c *antibrowClient) noteCheck(name string, check ProxyCheck) {
+	if c.note == nil {
+		return
+	}
+	host := strings.TrimPrefix(check.Host+" · ", " · ")
+	if check.OK {
+		c.note(name, fmt.Sprintf("프록시 연결됨: %s%s %s, %dms", host, check.IP, check.CountryCode, check.LatencyMs), false)
+		return
+	}
+	c.note(name, "프록시 연결 실패: "+host+proxyTrouble(check.Error), true)
+}
+
+// proxyTrouble says in words why a proxy did not answer, with the raw reason behind it.
+func proxyTrouble(raw string) string {
+	for _, t := range []struct{ sign, words string }{
+		{"ECONNRESET", "프록시가 연결을 끊었습니다"},
+		{"ETIMEDOUT", "응답이 없습니다"},
+		{"timeout", "응답이 없습니다"},
+		{"timed out", "응답이 없습니다"},
+		{"ECONNREFUSED", "프록시가 연결을 받지 않습니다"},
+		{"ENOTFOUND", "프록시 주소를 찾을 수 없습니다"},
+		{"407", "아이디나 비밀번호가 맞지 않습니다"},
+	} {
+		if strings.Contains(raw, t.sign) {
+			return t.words + " (" + raw + ")"
 		}
 	}
-	return out, err
+	return raw
 }
 
 // Duplicate makes a new profile with the same settings and its own fingerprint.
@@ -465,9 +521,9 @@ func (c *antibrowClient) Import(ctx context.Context, path string) (string, error
 	}
 	err := c.ask(ctx, 5*time.Minute, "import", map[string]any{"path": path}, &out)
 	if err == nil && c.note != nil {
-		c.note(out.Name, "가져오기")
+		c.note(out.Name, "가져오기", false)
 	}
-	return out.Name, err
+	return out.Name, c.failed("", "가져오기", err)
 }
 
 func (c *antibrowClient) send(ctx context.Context, method string, params map[string]any) error {
@@ -479,7 +535,7 @@ func (c *antibrowClient) send(ctx context.Context, method string, params map[str
 
 // Watch starts sending live view frames of a running profile as events.
 func (c *antibrowClient) Watch(ctx context.Context, name string) error {
-	return c.simple(ctx, bridgeCallTimeout, "watch", name)
+	return c.failed(name, "화면 보기", c.simple(ctx, bridgeCallTimeout, "watch", name))
 }
 
 func (c *antibrowClient) Unwatch(ctx context.Context, name string) error {

@@ -179,6 +179,7 @@ export namespace main {
 	    time: number;
 	    uuid: string;
 	    message: string;
+	    error?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new LogEntry(source);
@@ -189,6 +190,7 @@ export namespace main {
 	        this.time = source["time"];
 	        this.uuid = source["uuid"];
 	        this.message = source["message"];
+	        this.error = source["error"];
 	    }
 	}
 	export class ProxyQuota {
@@ -263,6 +265,7 @@ export namespace main {
 	}
 	
 	export class ProxyCheck {
+	    host: string;
 	    ok: boolean;
 	    latencyMs: number;
 	    ip: string;
@@ -279,6 +282,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
 	        this.ok = source["ok"];
 	        this.latencyMs = source["latencyMs"];
 	        this.ip = source["ip"];

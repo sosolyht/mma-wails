@@ -214,3 +214,13 @@ test('a profile is never synced with the cloud', () => {
   const launch = source.slice(source.indexOf('.launch({'), source.indexOf('const s = {', source.indexOf('.launch({')))
   assert.match(launch, /userDataDir: entry\?\.dir,\s+sync: false,/)
 })
+
+test('a proxy that does not answer is named with the reason', async () => {
+  const c = computer()
+  await c.call('create', { profile: 'p', proxy: 'http://kim:pw@127.0.0.1:1', fingerprint: { device: 'desktop', hardware: 'host' } })
+  const check = await c.call('checkProfile', { profile: 'p' })
+  assert.equal(check.ok, false)
+  assert.equal(check.host, '127.0.0.1:1')
+  assert.ok(check.error && !check.error.includes('pw'))
+  assert.equal((await c.row('p')).check.ok, false)
+})

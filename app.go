@@ -22,7 +22,8 @@ type App struct {
 	setup *setup
 	log   *activity
 
-	listMu sync.Mutex
+	listMu  sync.Mutex
+	listErr string // why the last list failed, so it is noted once and not every 3 seconds
 
 	batchMu     sync.Mutex
 	cancelBatch context.CancelFunc
@@ -40,10 +41,14 @@ func NewApp() *App {
 		log:   openActivity(filepath.Join(root, "activity.log")),
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
-	a.ab.note = a.log.add
+	a.log.secret = loadAPIKey
+	a.ab.note = a.log.note
 	a.ab.onEvent = func(e bridgeEvent) {
-		if e.Event == "frame" && a.ctx != nil {
+		switch {
+		case e.Event == "frame" && a.ctx != nil:
 			runtime.EventsEmit(a.ctx, "frame:"+e.Profile, e.Data)
+		case e.Event == "check" && e.Check != nil:
+			a.ab.noteCheck(e.Profile, *e.Check)
 		}
 	}
 	return a
@@ -86,7 +91,15 @@ func (a *App) Profiles() ([]Profile, error) {
 	defer a.listMu.Unlock()
 	listed, err := a.ab.ActiveProfiles(a.ctx)
 	if err != nil {
+		if err.Error() != a.listErr {
+			a.listErr = err.Error()
+			_ = a.log.failed("", "Antibrow 연결", err)
+		}
 		return nil, err
+	}
+	if a.listErr != "" {
+		a.listErr = ""
+		a.log.add("", "Antibrow 다시 연결됨")
 	}
 	var on []Profile
 	for _, p := range listed {
@@ -106,7 +119,7 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 	a.batchMu.Lock()
 	if a.cancelBatch != nil {
 		a.batchMu.Unlock()
-		return nil, errors.New("이미 전체 시작 중입니다")
+		return nil, a.log.failed("", "전체 시작", errors.New("이미 전체 시작 중입니다"))
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.cancelBatch = cancel
@@ -165,7 +178,7 @@ func (a *App) Headless() bool {
 }
 
 func (a *App) SetHeadless(v bool) error {
-	return a.store.setHeadless(v)
+	return a.log.failed("", "시작 방식 저장", a.store.setHeadless(v))
 }
 
 // Kernels lists the Chrome versions a profile can run on.
@@ -182,7 +195,7 @@ func (a *App) DraftIdentity(fp Fingerprint) (Draft, error) {
 func (a *App) CreateProfile(form ProfileForm) error {
 	params, err := formParams(form, loadProxies(a.proxiesPath()))
 	if err != nil {
-		return err
+		return a.log.failed(form.Name, "생성", err)
 	}
 	params["fingerprint"] = form.Fingerprint
 	if form.Persona != nil {
@@ -194,7 +207,7 @@ func (a *App) CreateProfile(form ProfileForm) error {
 // QuickCreate makes the planned profiles and reports each as "quick:progress".
 func (a *App) QuickCreate(plan QuickPlan) (QuickResult, error) {
 	if !a.quickBusy.CompareAndSwap(false, true) {
-		return QuickResult{}, errors.New("이미 만드는 중입니다")
+		return QuickResult{}, a.log.failed("", "빠른 생성", errors.New("이미 만드는 중입니다"))
 	}
 	defer a.quickBusy.Store(false)
 	a.quickStop.Store(false)
@@ -218,7 +231,7 @@ func (a *App) ProfileDetail(name string) (ProfileDetail, error) {
 func (a *App) UpdateProfile(name string, form ProfileForm) error {
 	params, err := formParams(form, loadProxies(a.proxiesPath()))
 	if err != nil {
-		return err
+		return a.log.failed(name, "설정 저장", err)
 	}
 	if form.Kernel != "" {
 		params["kernel"] = form.Kernel
@@ -230,7 +243,7 @@ func (a *App) UpdateProfile(name string, form ProfileForm) error {
 func (a *App) CheckProxy(text string) (ProxyCheck, error) {
 	u, err := resolveProxy(text, loadProxies(a.proxiesPath()))
 	if err != nil {
-		return ProxyCheck{}, err
+		return ProxyCheck{}, a.log.failed("", "프록시 확인", err)
 	}
 	if u == "" {
 		return ProxyCheck{}, errors.New("프록시 주소를 넣어 주세요")
@@ -263,7 +276,7 @@ func (a *App) ExportProfile(name string) (string, error) {
 		Filters:         []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
 	})
 	if err != nil || path == "" {
-		return "", err
+		return "", a.log.failed(name, "내보내기", err)
 	}
 	if !strings.EqualFold(filepath.Ext(path), ".fpprofile") {
 		path += ".fpprofile"
@@ -279,7 +292,7 @@ func (a *App) ImportProfile() (string, error) {
 		Filters: []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
 	})
 	if err != nil || path == "" {
-		return "", err
+		return "", a.log.failed("", "가져오기", err)
 	}
 	return a.ab.Import(a.ctx, path)
 }
@@ -316,7 +329,11 @@ func (a *App) SetProxyText(text string) (ProxySave, error) {
 		good = append(good, p.URL)
 	}
 	if err := saveProxies(a.proxiesPath(), strings.Join(good, "\n")+"\n"); err != nil {
-		return ProxySave{}, err
+		return ProxySave{}, a.log.failed("", "프록시 목록 저장", err)
+	}
+	a.log.add("", fmt.Sprintf("프록시 목록 저장 %d개", len(list)))
+	if len(bad) > 0 {
+		a.log.fail("", fmt.Sprintf("프록시 목록에서 읽지 못한 줄 %d개", len(bad)))
 	}
 	return ProxySave{Count: len(list), Bad: bad}, nil
 }
@@ -340,7 +357,7 @@ func (a *App) SetProfileProxy(name, label string) error {
 			return a.ab.SetProxy(a.ctx, name, p.URL)
 		}
 	}
-	return errors.New("프록시 목록에 없는 주소입니다")
+	return a.log.failed(name, "프록시 배정", errors.New("프록시 목록에 없는 주소입니다"))
 }
 
 // AssignProxies gives every profile without a proxy the least used one.
@@ -348,11 +365,11 @@ func (a *App) SetProfileProxy(name, label string) error {
 func (a *App) AssignProxies() (int, error) {
 	profiles, err := a.ab.ActiveProfiles(a.ctx)
 	if err != nil {
-		return 0, err
+		return 0, a.log.failed("", "프록시 자동 배정", err)
 	}
 	labels := a.ProxyLabels()
 	if len(labels) == 0 {
-		return 0, errors.New("먼저 프록시 목록을 저장해 주세요")
+		return 0, a.log.failed("", "프록시 자동 배정", errors.New("먼저 프록시 목록을 저장해 주세요"))
 	}
 	done := 0
 	for name, label := range assignProxies(profiles, labels) {
@@ -379,7 +396,7 @@ func (a *App) ApiKeyMasked() string {
 
 // SetApiKey stores the key in AppData (not in the binary).
 func (a *App) SetApiKey(key string) error {
-	return saveAPIKey(key)
+	return a.log.failed("", "API 키 저장", saveAPIKey(key))
 }
 
 func (a *App) CheckSetup() []Dependency {
@@ -387,13 +404,14 @@ func (a *App) CheckSetup() []Dependency {
 }
 
 func (a *App) Install(id string) error {
-	return a.setup.install(a.ctx, id, func(line string) {
+	return a.log.failed("", id+" 설치", a.setup.install(a.ctx, id, func(line string) {
 		runtime.EventsEmit(a.ctx, "setup:log", line)
-	})
+	}))
 }
 
 func (a *App) LogError(message string) {
 	a.setup.logError(message)
+	a.log.fail("", "화면 오류: "+message)
 }
 
 func (a *App) SystemUsage() Usage {

@@ -773,10 +773,26 @@ textarea:focus,
     color: #c4c9d2;
 }
 
+/* out of the flow, so a tall picture is fitted in instead of stretching the box */
+.screen {
+    position: relative;
+}
+
 .screen img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;
+}
+
+/* a phone stands upright */
+.screen.phone {
+    align-self: center;
+    height: 360px;
+    aspect-ratio: 9 / 20;
+    border-radius: 14px;
+    text-align: center;
 }
 
 .exit {
