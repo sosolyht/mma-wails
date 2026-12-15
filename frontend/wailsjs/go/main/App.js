@@ -46,6 +46,10 @@ export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
+export function DeleteRegion(arg1) {
+  return window['go']['main']['App']['DeleteRegion'](arg1);
+}
+
 export function DraftIdentity(arg1) {
   return window['go']['main']['App']['DraftIdentity'](arg1);
 }
@@ -106,12 +110,20 @@ export function QuickCreate(arg1) {
   return window['go']['main']['App']['QuickCreate'](arg1);
 }
 
+export function Regions() {
+  return window['go']['main']['App']['Regions']();
+}
+
 export function ReleaseProxy(arg1) {
   return window['go']['main']['App']['ReleaseProxy'](arg1);
 }
 
 export function ResumeProfile(arg1) {
   return window['go']['main']['App']['ResumeProfile'](arg1);
+}
+
+export function SaveRegion(arg1) {
+  return window['go']['main']['App']['SaveRegion'](arg1);
 }
 
 export function SetApiKey(arg1) {
@@ -130,6 +142,10 @@ export function SetProxyText(arg1) {
   return window['go']['main']['App']['SetProxyText'](arg1);
 }
 
+export function SetWarmConcurrency(arg1) {
+  return window['go']['main']['App']['SetWarmConcurrency'](arg1);
+}
+
 export function StartAll(arg1) {
   return window['go']['main']['App']['StartAll'](arg1);
 }
@@ -138,12 +154,20 @@ export function StartProfile(arg1) {
   return window['go']['main']['App']['StartProfile'](arg1);
 }
 
+export function StartWarmup(arg1, arg2) {
+  return window['go']['main']['App']['StartWarmup'](arg1, arg2);
+}
+
 export function StopProfile(arg1) {
   return window['go']['main']['App']['StopProfile'](arg1);
 }
 
 export function StopQuickCreate() {
   return window['go']['main']['App']['StopQuickCreate']();
+}
+
+export function StopWarmup() {
+  return window['go']['main']['App']['StopWarmup']();
 }
 
 export function SwapProxy(arg1) {
@@ -160,6 +184,10 @@ export function UnwatchProfile(arg1) {
 
 export function UpdateProfile(arg1, arg2) {
   return window['go']['main']['App']['UpdateProfile'](arg1, arg2);
+}
+
+export function WarmConcurrency() {
+  return window['go']['main']['App']['WarmConcurrency']();
 }
 
 export function WatchProfile(arg1) {

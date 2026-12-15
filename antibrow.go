@@ -364,6 +364,35 @@ func (c *antibrowClient) Stop(ctx context.Context, name string) error {
 	})
 }
 
+// Warm runs one cookie-bot session on a profile and returns the work report.
+func (c *antibrowClient) Warm(ctx context.Context, name string, region Region, headless bool) (WarmReport, error) {
+	var report WarmReport
+	err := c.noted(name, "쿠키 쌓기", func() error {
+		timeout := time.Duration(region.Warm.MinutesMax+3) * time.Minute
+		if timeout < 5*time.Minute {
+			timeout = 12 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		raw, err := c.call(ctx, "warm", map[string]any{
+			"profile": name,
+			"key":     c.key(),
+			"headless": headless,
+			"region": map[string]any{
+				"name":        region.Name,
+				"keywords":    region.Keywords,
+				"targetGdids": region.TargetGdids,
+				"warm":        region.Warm,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &report)
+	})
+	return report, err
+}
+
 // Create makes a new local profile with its own fingerprint.
 func (c *antibrowClient) Create(ctx context.Context, name string) error {
 	return c.noted(name, "생성", func() error { return c.simple(ctx, bridgeCallTimeout, "create", name) })

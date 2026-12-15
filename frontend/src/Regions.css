@@ -1,0 +1,88 @@
+.regions {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 0;
+}
+
+.regions-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+    padding: 0 12px 12px;
+}
+
+.regions-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: auto;
+}
+
+.regions-list li button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.regions-list li button.on,
+.regions-list li button:hover {
+    background: var(--bg, #f0f2f5);
+}
+
+.regions-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 16px 16px;
+}
+
+.regions-edit label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.regions-edit input,
+.regions-edit textarea {
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: inherit;
+    font: inherit;
+    font-weight: 400;
+}
+
+.regions-edit textarea {
+    resize: vertical;
+    font-family: var(--mono, Consolas, monospace);
+    font-size: 12px;
+}
+
+.regions-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+}
+
+.regions-row label {
+    min-width: 100px;
+}

@@ -9,6 +9,7 @@ import Log from './Log';
 import ProfileForm, {FormTab} from './ProfileForm';
 import Proxies from './Proxies';
 import QuickCreate from './QuickCreate';
+import Regions from './Regions';
 import Settings from './Settings';
 import {proxyName} from './managed';
 import logo from './assets/logo.png';
@@ -20,9 +21,10 @@ const GB = 1024 ** 3;
 // the "start:progress" event; wails generates no type for events
 type StartProgress = {done: number, total: number, wait: number};
 
-type Page = 'profiles' | 'proxies' | 'settings';
-const PAGES: [Page, 'profiles' | 'proxy' | 'settings', string][] = [
-    ['profiles', 'profiles', '프로필'], ['proxies', 'proxy', '프록시'], ['settings', 'settings', '설정'],
+type Page = 'profiles' | 'regions' | 'proxies' | 'settings';
+const PAGES: [Page, 'profiles' | 'map' | 'proxy' | 'settings', string][] = [
+    ['profiles', 'profiles', '프로필'], ['regions', 'map', '지역'],
+    ['proxies', 'proxy', '프록시'], ['settings', 'settings', '설정'],
 ];
 
 function startedAt(seconds: number) {
@@ -410,6 +412,9 @@ function App() {
                                                  onClick={() => remove(current)}>{confirming ? '삭제 확인' : '삭제'}</button>
                                      </div>
                                  )}/>
+                </div>
+                <div className="page" hidden={page !== 'regions'}>
+                    <Regions profiles={profiles ?? []}/>
                 </div>
                 <div className="page" hidden={page !== 'proxies'}>
                     <Proxies onChanged={() => {

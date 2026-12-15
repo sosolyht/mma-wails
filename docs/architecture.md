@@ -29,23 +29,26 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
 | `credentials.go` | API 키 (.env 우선, 없으면 AppData) |
 | `setup.go` | Node.js · Browser SDK 설치 |
+| `regions.go` | 지역그룹 `%AppData%\mma\regions.json` |
+| `warmup.go` | 쿠키봇 대기열·동시 실행·`warm-logs/` |
+| `bridge/warm.js` | 둘러보기 → 목표 gdid 세션 |
 | `frontend/` | React UI |
 | `build/` | 아이콘·플랫폼 번들 자산 |
 
 ## 화면
 
-- 왼쪽 메뉴: 프로필, 프록시(`Proxies.tsx`), 설정(`Settings.tsx`). 로고의 점은 Antibrow 연결 상태, 아래에는 요금제.
+- 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 설정(`Settings.tsx`). 로고의 점은 Antibrow 연결 상태, 아래에는 요금제.
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보와 실시간 화면(`LiveScreen.tsx`).
+- 프로필 폼의 **지역**은 SDK `group`과 같다. 지역 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
 - 로그(`Log.tsx`)는 모든 화면 아래에 있다. 터미널 모양이고 글꼴은 D2Coding(npm `d2coding`, OFL)이다.
-- 그룹과 태그는 화면에 없다. 이미 있던 값은 수정해도 그대로 저장한다.
 - 입력칸에는 예시 글자(placeholder)를 넣지 않는다. 설명이 필요하면 라벨이나 칸 아래에 쓴다.
 
 ## 프로필 설정이 저장되는 곳
 
 - 지문: SDK의 `persona.json`. 만들 때 정하고 바꾸지 않는다. 만들기 폼은 `draft`로 미리 만든 지문을 보여 주고, 만들기를 누르면 그 지문을 그대로 저장한다.
 - 그룹·태그·프록시: SDK의 `profile.json` (`group`, `tags`, `proxy`). Antibrow 앱과 같은 자리다.
-- 병무청만 쓰는 값: 프로필 폴더의 `mma.json`. 메모, 캔버스 노이즈, 언어 따라가기, 마지막 프록시 확인 결과(`geo`)가 들어간다. 시작할 때 `launch()` 옵션으로 넘긴다.
+- 병무청만 쓰는 값: 프로필 폴더의 `mma.json`. 메모, 캔버스 노이즈, 언어 따라가기, 마지막 프록시 확인 결과(`geo`), 쿠키봇 요약(`warm`)이 들어간다. 시작할 때 `launch()` 옵션으로 넘긴다.
 - 프록시 확인은 SDK `probeProxyExit`로 실제로 프록시를 거쳐 접속해 본다. 결과는 확인한 프록시의 host:port와 함께 저장한다. 프록시가 바뀌면 지난 결과는 보이지 않는다.
 - 내보내기(`.fpprofile`)에는 지문, 쿠키, 로그인 정보, 프록시 주소, `mma.json` 설정이 함께 들어간다.
 - 탭 다시 열기는 넣지 않았다. SDK `launch()`가 `saveTabs`를 넘기지 않아서, 병무청에서 연 탭은 저장되지 않는다.
@@ -87,6 +90,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프로필을 켤 때마다 프록시를 확인해 안 되면 "프록시 연결 실패"를 남긴다 (Antibrow 프록시는 확인한 적 없을 때만)
 - 실행 때 Node.js·Browser SDK 설치 확인, API 키 입력(AppData), 로그 표시 (`setup.go`, `Setup.tsx`)
 - 자격 증명은 바이너리에 넣지 않는다. 이후 서버 로그인 시 `loadAPIKey`를 토큰 조회로 교체 예정
+- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): 지역별 키워드·목표 gdid를 `%AppData%\mma\regions.json`에 두고, 프로필 `group`=지역 이름으로 묶는다. 쿠키 쌓기는 해당 지역 프로필 전부 대기열에 올리고 `state.json`의 `warmConcurrency`(기본 2)만큼 동시에 돌린다. 한 세션은 구글·네이버 둘러보기 뒤 목표 플레이스(PC `map.naver.com` / 모바일 `m.place.naver.com`)로 들어가, 화면에 있는 탭만 무작위로 본다. 상세는 `%AppData%\mma\warm-logs/`, 요약은 `mma.json`의 `warm`. 진행은 `warm:progress` 이벤트. 설계: `docs/cookie-bot.md`
 
 ## 브랜딩
 

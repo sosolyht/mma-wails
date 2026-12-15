@@ -13,7 +13,8 @@ type store struct {
 
 	mu    sync.Mutex
 	state struct {
-		Headless bool `json:"headless"`
+		Headless         bool `json:"headless"`
+		WarmConcurrency  int  `json:"warmConcurrency"`
 	}
 }
 
@@ -51,5 +52,27 @@ func (s *store) setHeadless(v bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Headless = v
+	return s.save()
+}
+
+func (s *store) warmConcurrency() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.WarmConcurrency < 1 {
+		return 2
+	}
+	return s.state.WarmConcurrency
+}
+
+func (s *store) setWarmConcurrency(n int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n < 1 {
+		n = 1
+	}
+	if n > 10 {
+		n = 10
+	}
+	s.state.WarmConcurrency = n
 	return s.save()
 }

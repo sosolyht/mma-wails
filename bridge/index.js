@@ -37,6 +37,7 @@ import {
   withTicket,
 } from './paid.js'
 import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
+import { warm as runWarm } from './warm.js'
 
 /** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, pausers?: any[], watch?: any}>} */
 const sessions = new Map()
@@ -556,12 +557,17 @@ async function stopAll() {
   return {}
 }
 
+async function warm(params) {
+  return runWarm(params, { sessions, start, stop })
+}
+
 const methods = {
   stopAll,
   ping: () => ({ ok: true }),
   list,
   start,
   stop,
+  warm,
   create,
   delete: remove,
   rename,

@@ -24,6 +24,8 @@ export function CreateProfile(arg1:main.ProfileForm):Promise<void>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
+export function DeleteRegion(arg1:string):Promise<void>;
+
 export function DraftIdentity(arg1:main.Fingerprint):Promise<main.Draft>;
 
 export function DuplicateProfile(arg1:string,arg2:string):Promise<void>;
@@ -54,9 +56,13 @@ export function ProxyText():Promise<string>;
 
 export function QuickCreate(arg1:main.QuickPlan):Promise<main.QuickResult>;
 
+export function Regions():Promise<Array<main.Region>>;
+
 export function ReleaseProxy(arg1:string):Promise<void>;
 
 export function ResumeProfile(arg1:string):Promise<void>;
+
+export function SaveRegion(arg1:main.Region):Promise<main.Region>;
 
 export function SetApiKey(arg1:string):Promise<void>;
 
@@ -66,13 +72,19 @@ export function SetProfileProxy(arg1:string,arg2:string):Promise<void>;
 
 export function SetProxyText(arg1:string):Promise<main.ProxySave>;
 
+export function SetWarmConcurrency(arg1:number):Promise<void>;
+
 export function StartAll(arg1:Array<string>):Promise<Array<main.StartFailure>>;
 
 export function StartProfile(arg1:string):Promise<void>;
 
+export function StartWarmup(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function StopProfile(arg1:string):Promise<void>;
 
 export function StopQuickCreate():Promise<void>;
+
+export function StopWarmup():Promise<void>;
 
 export function SwapProxy(arg1:string):Promise<void>;
 
@@ -81,5 +93,7 @@ export function SystemUsage():Promise<main.Usage>;
 export function UnwatchProfile(arg1:string):Promise<void>;
 
 export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
+
+export function WarmConcurrency():Promise<number>;
 
 export function WatchProfile(arg1:string):Promise<void>;

@@ -21,6 +21,8 @@ type App struct {
 	usage usageMeter
 	setup *setup
 	log   *activity
+	regions *regionStore
+	warm    warmJob
 
 	listMu  sync.Mutex
 	listErr string // why the last list failed, so it is noted once and not every 3 seconds
@@ -40,10 +42,11 @@ type App struct {
 func NewApp() *App {
 	root := filepath.Dir(statePath())
 	a := &App{
-		store: openStore(statePath()),
-		setup: newSetup(root),
-		log:   openActivity(filepath.Join(root, "activity.log")),
-		tg:    openTelegram(filepath.Join(root, "telegram.json")),
+		store:   openStore(statePath()),
+		setup:   newSetup(root),
+		log:     openActivity(filepath.Join(root, "activity.log")),
+		tg:      openTelegram(filepath.Join(root, "telegram.json")),
+		regions: openRegions(regionsPath()),
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.log.secret = loadAPIKey
@@ -444,4 +447,29 @@ func (a *App) LogError(message string) {
 
 func (a *App) SystemUsage() Usage {
 	return a.usage.read()
+}
+
+// Regions returns every local region group.
+func (a *App) Regions() ([]Region, error) {
+	return a.regions.list()
+}
+
+// SaveRegion creates or updates a region.
+func (a *App) SaveRegion(r Region) (Region, error) {
+	return a.regions.save(r)
+}
+
+// DeleteRegion removes a region (profiles stay).
+func (a *App) DeleteRegion(id string) error {
+	return a.regions.delete(id)
+}
+
+// WarmConcurrency is how many cookie-bot profiles may run at once.
+func (a *App) WarmConcurrency() int {
+	return a.store.warmConcurrency()
+}
+
+// SetWarmConcurrency saves the cookie-bot concurrency (1~10).
+func (a *App) SetWarmConcurrency(n int) error {
+	return a.store.setWarmConcurrency(n)
 }

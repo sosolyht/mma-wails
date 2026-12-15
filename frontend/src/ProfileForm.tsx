@@ -1,5 +1,5 @@
 import {ReactNode, useEffect, useState} from 'react';
-import {CheckProfileProxy, CheckProxy, CreateProfile, DraftIdentity, Kernels, ManagedProxies, ProfileDetail, UpdateProfile} from '../wailsjs/go/main/App';
+import {CheckProfileProxy, CheckProxy, CreateProfile, DraftIdentity, Kernels, ManagedProxies, ProfileDetail, Regions, UpdateProfile} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import Flag from './Flag';
 import Icon from './Icon';
@@ -107,8 +107,8 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
     const [loaded, setLoaded] = useState(creating);
     const running = !!profile?.running;
     const [name, setName] = useState('');
-    // not on the screen any more; saved back as they were
     const [group, setGroup] = useState('');
+    const [regionNames, setRegionNames] = useState<string[]>([]);
     const [tags, setTags] = useState<string[]>([]);
     const [note, setNote] = useState('');
     const [proxy, setProxy] = useState('');
@@ -122,6 +122,9 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
     useEffect(() => {
         if (paid) ManagedProxies().then((m) => setManaged(m.proxies ?? [])).catch(() => {});
     }, [paid, proxies]);
+    useEffect(() => {
+        Regions().then((list) => setRegionNames((list ?? []).map((r) => r.name))).catch(() => {});
+    }, []);
     const [kernels, setKernels] = useState<main.Kernel[]>([]);
     const [kernel, setKernel] = useState('');
     const [savedKernel, setSavedKernel] = useState('');
@@ -254,6 +257,16 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                         <input id="sheet-name" autoFocus={creating} value={name} disabled={running} autoComplete="off" spellCheck={false}
                                title={running ? '켜져 있는 프로필은 이름을 바꿀 수 없습니다' : undefined}
                                onChange={(e) => setName(e.target.value)}/>
+                    </div>
+                    <div className="field">
+                        <label htmlFor="sheet-region">지역</label>
+                        <select id="sheet-region" value={group} disabled={running}
+                                onChange={(e) => { setGroup(e.target.value); touch(); }}>
+                            <option value="">없음</option>
+                            {group && !regionNames.includes(group) && <option value={group}>{group}</option>}
+                            {regionNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                        <p className="field-hint">지역 화면에서 만든 이름과 같아야 쿠키 쌓기 대상이 됩니다.</p>
                     </div>
                     <div className="tabs" role="tablist" aria-label="설정">
                         {TABS.map(([id, icon, label]) => (
