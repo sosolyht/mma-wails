@@ -1,0 +1,34 @@
+import {useEffect, useState} from 'react';
+import {ApiKeyMasked} from '../wailsjs/go/main/App';
+import {main} from '../wailsjs/go/models';
+
+export default function Settings({account, connection, headless, onMode}: {
+    account?: main.Account, connection: {dot: string, text: string}, headless: boolean, onMode: (headless: boolean) => void,
+}) {
+    const [key, setKey] = useState('');
+    useEffect(() => {
+        ApiKeyMasked().then(setKey).catch(() => {});
+    }, []);
+
+    return (
+        <section className="sheet">
+            <header><h1>설정</h1></header>
+            <div className="setting">
+                <div><h2>시작 방식</h2><p className="hint">다음에 시작하는 프로필부터 적용됩니다</p></div>
+                <span className="segmented" role="group" aria-label="시작 방식">
+                    <button aria-pressed={!headless} onClick={() => onMode(false)}>창 보기</button>
+                    <button aria-pressed={headless} onClick={() => onMode(true)}>창 없이</button>
+                </span>
+            </div>
+            <div className="setting">
+                <div><h2>Antibrow</h2><p className="hint">API 키 {key || '없음'}</p></div>
+                <span className="state"><span className={`dot ${connection.dot}`}/>{connection.text}</span>
+            </div>
+            <dl className="facts">
+                <div><dt>요금제</dt><dd>{account?.plan ? account.plan[0].toUpperCase() + account.plan.slice(1) : '-'}</dd></div>
+                <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
+                <div><dt>만료일</dt><dd>{account?.expiresAt ? new Date(account.expiresAt).toLocaleDateString('ko-KR') : '-'}</dd></div>
+            </dl>
+        </section>
+    );
+}

@@ -99,6 +99,9 @@ func assignProxies(profiles []Profile, pool []string) map[string]string {
 	}
 	var need []string
 	for _, p := range profiles {
+		if strings.HasPrefix(p.Proxy, managedLabel) {
+			continue // one of Antibrow's own proxies, chosen on purpose
+		}
 		if _, ok := uses[p.Proxy]; ok {
 			uses[p.Proxy]++
 		} else {

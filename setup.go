@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-//go:embed bridge/index.js bridge/package.json
+//go:embed bridge/index.js bridge/paid.js bridge/files.js bridge/package.json
 var bridgeFS embed.FS
 
 // bootstrapWinget installs winget with Microsoft's own PowerShell module.

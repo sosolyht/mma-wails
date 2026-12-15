@@ -1,3 +1,17 @@
+/* Only woff2: the package's own stylesheet would ship the ttf and woff too.
+   The full set, so any Hangul in a profile's name is drawn. */
+@font-face {
+    font-family: D2Coding;
+    font-weight: 400;
+    src: url('../node_modules/d2coding/fonts/d2coding-full.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: D2Coding;
+    font-weight: 700;
+    src: url('../node_modules/d2coding/fonts/d2coding-bold-full.woff2') format('woff2');
+}
+
 :root {
     /* muted text keeps 6:1 on the cards; lines and hovers read on a plain monitor */
     --bg: #eceff3;
@@ -9,9 +23,10 @@
     --chosen: #e7f1ff;
     --field: #c5ccd7;
     --accent: #0a84ff;
+    --accent-deep: #0060c7; /* the accent where it is text */
     --ok: #10b981;
     --bad: #ef4444;
-    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --mono: D2Coding, "Cascadia Mono", Consolas, ui-monospace, monospace;
     color-scheme: light;
 }
 

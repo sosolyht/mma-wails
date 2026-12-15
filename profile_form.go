@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -13,6 +12,7 @@ type Fingerprint struct {
 	Hardware    string `json:"hardware"`    // host | generated
 	ScreenScale string `json:"screenScale"` // host | 100 | 125 | 150, generated hardware only
 	Kernel      string `json:"kernel"`      // Chrome major, "" for the newest
+	Real        bool   `json:"real"`        // a real machine from Antibrow's library, paid plans only
 }
 
 // ProfileForm is what the create and edit forms send.
@@ -25,10 +25,6 @@ type ProfileForm struct {
 	KeepProxy          bool           `json:"keepProxy"` // the edit form left the proxy as it was
 	CanvasNoise        bool           `json:"canvasNoise"`
 	FollowExitLanguage bool           `json:"followExitLanguage"`
-	ProxyBypass        []string       `json:"proxyBypass"`
-	SplitProxy         string         `json:"splitProxy"`
-	KeepSplitProxy     bool           `json:"keepSplitProxy"`
-	SplitHosts         []string       `json:"splitHosts"`
 	Kernel             string         `json:"kernel"` // edit form: Chrome major to move to
 	Fingerprint        Fingerprint    `json:"fingerprint"`
 	Persona            map[string]any `json:"persona"` // create form: the identity it showed
@@ -51,6 +47,8 @@ type Identity struct {
 	Model      string   `json:"model"`
 	// AndroidVersion is the Android major an Android identity claims.
 	AndroidVersion int `json:"androidVersion"`
+	// Real is set when the identity was taken from a real machine.
+	Real bool `json:"real"`
 }
 
 // Draft is a new identity the create form shows before it is saved.
@@ -94,9 +92,6 @@ type bridgeDetail struct {
 	Proxy              string    `json:"proxy"`
 	CanvasNoise        bool      `json:"canvasNoise"`
 	FollowExitLanguage bool      `json:"followExitLanguage"`
-	ProxyBypass        []string  `json:"proxyBypass"`
-	SplitProxy         string    `json:"splitProxy"`
-	SplitHosts         []string  `json:"splitHosts"`
 	Identity           *Identity `json:"identity"`
 }
 
@@ -105,13 +100,15 @@ type ProfileDetail bridgeDetail
 
 func detailFromBridge(b bridgeDetail) ProfileDetail {
 	b.Proxy = proxyLabel(b.Proxy)
-	b.SplitProxy = proxyLabel(b.SplitProxy)
 	return ProfileDetail(b)
 }
 
 func proxyLabel(u string) string {
 	if u == "" {
 		return ""
+	}
+	if id, ok := strings.CutPrefix(u, managedScheme); ok {
+		return managedLabel + id
 	}
 	if _, label, err := parseProxy(u); err == nil {
 		return label
@@ -130,6 +127,9 @@ func resolveProxy(text string, pool []proxy) (string, error) {
 		if p.Label == text {
 			return p.URL, nil
 		}
+	}
+	if u, ok := managedURL(text); ok {
+		return u, nil
 	}
 	u, _, err := parseProxy(text)
 	return u, err
@@ -162,8 +162,6 @@ func formParams(f ProfileForm, pool []proxy) (map[string]any, error) {
 		"note":               strings.TrimSpace(f.Note),
 		"canvasNoise":        f.CanvasNoise,
 		"followExitLanguage": f.FollowExitLanguage,
-		"proxyBypass":        cleanList(f.ProxyBypass),
-		"splitHosts":         cleanList(f.SplitHosts),
 	}
 	if !f.KeepProxy {
 		u, err := resolveProxy(f.Proxy, pool)
@@ -171,25 +169,6 @@ func formParams(f ProfileForm, pool []proxy) (map[string]any, error) {
 			return nil, fmt.Errorf("프록시: %w", err)
 		}
 		p["proxy"] = u
-	}
-	hosts := p["splitHosts"].([]string)
-	if !f.KeepSplitProxy {
-		u, err := resolveProxy(f.SplitProxy, pool)
-		if err != nil {
-			return nil, fmt.Errorf("다른 프록시: %w", err)
-		}
-		if u != "" {
-			if parsed, _ := url.Parse(u); parsed.Scheme != "http" && parsed.Scheme != "https" {
-				return nil, errors.New("다른 프록시는 http나 https 프록시만 됩니다")
-			}
-		}
-		if u == "" && len(hosts) > 0 {
-			return nil, errors.New("사이트를 보낼 다른 프록시 주소를 넣어 주세요")
-		}
-		p["splitProxy"] = u
-	}
-	if len(p["proxyBypass"].([]string)) > 0 && len(hosts) > 0 {
-		return nil, errors.New(`"프록시를 거치지 않을 사이트"와 "다른 프록시로 보낼 사이트"는 함께 쓸 수 없습니다`)
 	}
 	return p, nil
 }

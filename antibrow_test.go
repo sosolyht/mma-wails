@@ -122,14 +122,14 @@ func TestProfilesComeOnlyFromTheSDK(t *testing.T) {
 		req := fake.next(t)
 		fake.write(t, map[string]any{"id": req["id"], "ok": true, "result": map[string]any{"profiles": []map[string]any{
 			{"name": "b", "running": false},
-			{"name": "a", "running": true, "startTime": 5, "viewUrl": "https://antibrow.com/live/x"},
+			{"name": "a", "running": true, "startTime": 5},
 		}}})
 	}()
 	got, err := c.ActiveProfiles(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Name != "a" || !got[0].Running || got[0].ViewURL == "" || got[1].Name != "b" {
+	if len(got) != 2 || got[0].Name != "a" || !got[0].Running || got[1].Name != "b" {
 		t.Fatalf("got %+v", got)
 	}
 }

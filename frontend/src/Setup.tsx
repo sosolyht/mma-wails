@@ -83,7 +83,7 @@ function Setup({children}: {children: ReactNode}) {
                 <input
                     type="password"
                     autoComplete="off"
-                    placeholder="ab_live_…"
+                    aria-label="Antibrow API 키"
                     value={keyDraft}
                     onChange={(e) => setKeyDraft(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && keyDraft.trim() && saveKey()}

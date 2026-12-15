@@ -1,5 +1,21 @@
 export namespace main {
 	
+	export class Account {
+	    plan: string;
+	    expiresAt: string;
+	    concurrency: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Account(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.plan = source["plan"];
+	        this.expiresAt = source["expiresAt"];
+	        this.concurrency = source["concurrency"];
+	    }
+	}
 	export class Dependency {
 	    id: string;
 	    name: string;
@@ -33,6 +49,7 @@ export namespace main {
 	    languages: string[];
 	    model: string;
 	    androidVersion: number;
+	    real: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Identity(source);
@@ -54,6 +71,7 @@ export namespace main {
 	        this.languages = source["languages"];
 	        this.model = source["model"];
 	        this.androidVersion = source["androidVersion"];
+	        this.real = source["real"];
 	    }
 	}
 	export class Draft {
@@ -93,6 +111,7 @@ export namespace main {
 	    hardware: string;
 	    screenScale: string;
 	    kernel: string;
+	    real: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Fingerprint(source);
@@ -104,6 +123,7 @@ export namespace main {
 	        this.hardware = source["hardware"];
 	        this.screenScale = source["screenScale"];
 	        this.kernel = source["kernel"];
+	        this.real = source["real"];
 	    }
 	}
 	
@@ -171,6 +191,77 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class ProxyQuota {
+	    limit: number;
+	    used: number;
+	    remaining: number;
+	    held: number;
+	    holdCap: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyQuota(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.limit = source["limit"];
+	        this.used = source["used"];
+	        this.remaining = source["remaining"];
+	        this.held = source["held"];
+	        this.holdCap = source["holdCap"];
+	    }
+	}
+	export class ManagedProxy {
+	    id: string;
+	    protocol: string;
+	    status: string;
+	    usedBy: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ManagedProxy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.protocol = source["protocol"];
+	        this.status = source["status"];
+	        this.usedBy = source["usedBy"];
+	    }
+	}
+	export class ManagedProxies {
+	    proxies: ManagedProxy[];
+	    quota: ProxyQuota;
+	
+	    static createFrom(source: any = {}) {
+	        return new ManagedProxies(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.proxies = this.convertValues(source["proxies"], ManagedProxy);
+	        this.quota = this.convertValues(source["quota"], ProxyQuota);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ProxyCheck {
 	    ok: boolean;
 	    latencyMs: number;
@@ -208,7 +299,6 @@ export namespace main {
 	    running: boolean;
 	    paused: boolean;
 	    proxy: string;
-	    viewUrl: string;
 	    group: string;
 	    tags: string[];
 	    note: string;
@@ -230,7 +320,6 @@ export namespace main {
 	        this.running = source["running"];
 	        this.paused = source["paused"];
 	        this.proxy = source["proxy"];
-	        this.viewUrl = source["viewUrl"];
 	        this.group = source["group"];
 	        this.tags = source["tags"];
 	        this.note = source["note"];
@@ -266,9 +355,6 @@ export namespace main {
 	    proxy: string;
 	    canvasNoise: boolean;
 	    followExitLanguage: boolean;
-	    proxyBypass: string[];
-	    splitProxy: string;
-	    splitHosts: string[];
 	    identity?: Identity;
 	
 	    static createFrom(source: any = {}) {
@@ -285,9 +371,6 @@ export namespace main {
 	        this.proxy = source["proxy"];
 	        this.canvasNoise = source["canvasNoise"];
 	        this.followExitLanguage = source["followExitLanguage"];
-	        this.proxyBypass = source["proxyBypass"];
-	        this.splitProxy = source["splitProxy"];
-	        this.splitHosts = source["splitHosts"];
 	        this.identity = this.convertValues(source["identity"], Identity);
 	    }
 	
@@ -318,10 +401,6 @@ export namespace main {
 	    keepProxy: boolean;
 	    canvasNoise: boolean;
 	    followExitLanguage: boolean;
-	    proxyBypass: string[];
-	    splitProxy: string;
-	    keepSplitProxy: boolean;
-	    splitHosts: string[];
 	    kernel: string;
 	    fingerprint: Fingerprint;
 	    persona: Record<string, any>;
@@ -340,10 +419,6 @@ export namespace main {
 	        this.keepProxy = source["keepProxy"];
 	        this.canvasNoise = source["canvasNoise"];
 	        this.followExitLanguage = source["followExitLanguage"];
-	        this.proxyBypass = source["proxyBypass"];
-	        this.splitProxy = source["splitProxy"];
-	        this.keepSplitProxy = source["keepSplitProxy"];
-	        this.splitHosts = source["splitHosts"];
 	        this.kernel = source["kernel"];
 	        this.fingerprint = this.convertValues(source["fingerprint"], Fingerprint);
 	        this.persona = source["persona"];
@@ -367,6 +442,7 @@ export namespace main {
 		    return a;
 		}
 	}
+	
 	
 	export class ProxySave {
 	    count: number;

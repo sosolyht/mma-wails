@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react';
+import {ReactNode, useEffect, useRef, useState} from 'react';
 import {main} from '../wailsjs/go/models';
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
@@ -6,28 +6,32 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', {hour: '2
 type Props = {
     entries: main.LogEntry[];
     name: (uuid: string) => string;
-    selected: string; // uuid, or '' for every browser
-    onAll: () => void;
+    selected: string; // the profile that is open, or ''
+    children?: ReactNode; // what stands at the right of the title
 };
 
-export default function Log({entries, name, selected, onAll}: Props) {
+// Always at the bottom of the window: every browser, or only the one that is open.
+export default function Log({entries, name, selected, children}: Props) {
     const list = useRef<HTMLOListElement>(null);
     const atBottom = useRef(true);
-    const lines = selected ? entries.filter((e) => e.uuid === selected) : entries;
+    const [mine, setMine] = useState(false);
+    const only = mine && selected;
+    const lines = only ? entries.filter((e) => e.uuid === selected) : entries;
 
     // follow new lines, unless the reader scrolled up
     useEffect(() => {
         if (list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
-    }, [entries, selected]);
+    }, [entries, only]);
 
     return (
         <section className="logbox">
             <header>
                 <h1>로그</h1>
                 <span className="segmented" role="group" aria-label="로그 범위">
-                    <button aria-pressed={!selected} onClick={onAll}>전체</button>
-                    {selected && <button aria-pressed={true} onClick={onAll} title="전체 로그로">{name(selected)} ✕</button>}
+                    <button aria-pressed={!only} onClick={() => setMine(false)}>전체</button>
+                    {selected && <button aria-pressed={!!only} onClick={() => setMine(true)}><span className="cut">{name(selected)}</span></button>}
                 </span>
+                {children}
             </header>
             <ol ref={list} onScroll={(e) => {
                 const el = e.currentTarget;
@@ -35,13 +39,14 @@ export default function Log({entries, name, selected, onAll}: Props) {
             }}>
                 {lines.map((e, i) => (
                     <li key={`${e.time}-${i}`}>
-                        <time>{clock(e.time)}</time>
-                        {!selected && <span className="who">{e.uuid ? name(e.uuid) : '나르'}</span>}
-                        <span className={e.message.includes('실패') ? 'what bad' : 'what'}>{e.message}</span>
+                        <time>[{clock(e.time)}]</time>{' '}
+                        {!only && <><span className="who">{e.uuid ? name(e.uuid) : '나르'}</span>{' > '}</>}
+                        <span className={e.message.includes('실패') ? 'bad' : e.message === '켜짐' ? 'good' : undefined}>{e.message}</span>
                     </li>
                 ))}
+                {!lines.length && <li className="empty">아직 기록이 없습니다</li>}
+                <li className="prompt" aria-hidden="true">&gt;</li>
             </ol>
-            {!lines.length && <p className="empty">아직 기록이 없습니다</p>}
         </section>
     );
 }

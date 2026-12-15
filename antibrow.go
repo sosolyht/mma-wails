@@ -35,8 +35,7 @@ type Profile struct {
 	StartTime int64  `json:"startTime"`
 	Running   bool   `json:"running"`
 	Paused    bool   `json:"paused"`
-	Proxy     string `json:"proxy"`   // host:port only; the bridge's URL may carry a password
-	ViewURL   string `json:"viewUrl"` // the SDK's Live View page, paid plans only
+	Proxy     string `json:"proxy"` // host:port only; the bridge's URL may carry a password
 
 	Group  string      `json:"group"`
 	Tags   []string    `json:"tags"`
@@ -303,13 +302,7 @@ func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) 
 	out := body.Profiles
 	for i := range out {
 		out[i].UUID = out[i].Name
-		if out[i].Proxy != "" {
-			if _, label, err := parseProxy(out[i].Proxy); err == nil {
-				out[i].Proxy = label
-			} else {
-				out[i].Proxy = "?"
-			}
-		}
+		out[i].Proxy = proxyLabel(out[i].Proxy)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Running != out[j].Running {
@@ -318,7 +311,7 @@ func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) 
 		if out[i].StartTime != out[j].StartTime {
 			return out[i].StartTime < out[j].StartTime
 		}
-		return out[i].Name < out[j].Name
+		return nameLess(out[i].Name, out[j].Name)
 	})
 	return out, nil
 }
@@ -372,7 +365,7 @@ func (c *antibrowClient) Resume(ctx context.Context, name string) error {
 
 // SetProxy binds a proxy URL ("" for none) to a profile, used from its next start.
 func (c *antibrowClient) SetProxy(ctx context.Context, name, proxyURL string) error {
-	return c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL})
+	return c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL, "key": c.key()})
 }
 
 // ask calls the bridge and reads its answer into out.
@@ -396,7 +389,7 @@ func (c *antibrowClient) Kernels(ctx context.Context) (KernelList, error) {
 // Draft makes a new identity without saving it.
 func (c *antibrowClient) Draft(ctx context.Context, fp Fingerprint) (Draft, error) {
 	var out Draft
-	err := c.ask(ctx, bridgeCallTimeout, "draft", map[string]any{"fingerprint": fp}, &out)
+	err := c.ask(ctx, time.Minute, "draft", map[string]any{"fingerprint": fp, "key": c.key()}, &out)
 	return out, err
 }
 
@@ -405,8 +398,9 @@ func (c *antibrowClient) CreateWith(ctx context.Context, params map[string]any) 
 	name, _ := params["name"].(string)
 	return c.noted(name, "생성", func() error {
 		params["profile"] = name
+		params["key"] = c.key()
 		delete(params, "name")
-		return c.ask(ctx, bridgeCallTimeout, "create", params, nil)
+		return c.ask(ctx, time.Minute, "create", params, nil)
 	})
 }
 
@@ -431,14 +425,14 @@ func (c *antibrowClient) Update(ctx context.Context, name string, params map[str
 // CheckProxy sends a request through a proxy URL and reports where it came out.
 func (c *antibrowClient) CheckProxy(ctx context.Context, proxyURL string) (ProxyCheck, error) {
 	var out ProxyCheck
-	err := c.ask(ctx, proxyCheckTimeout, "checkProxy", map[string]any{"proxy": proxyURL}, &out)
+	err := c.ask(ctx, proxyCheckTimeout, "checkProxy", map[string]any{"proxy": proxyURL, "key": c.key()}, &out)
 	return out, err
 }
 
 // CheckProfile checks a profile's proxy and remembers the answer for the list.
 func (c *antibrowClient) CheckProfile(ctx context.Context, name string) (ProxyCheck, error) {
 	var out ProxyCheck
-	err := c.ask(ctx, proxyCheckTimeout, "checkProfile", map[string]any{"profile": name}, &out)
+	err := c.ask(ctx, proxyCheckTimeout, "checkProfile", map[string]any{"profile": name, "key": c.key()}, &out)
 	if err == nil && c.note != nil {
 		if out.OK {
 			c.note(name, fmt.Sprintf("프록시 확인: %s %s, %dms", out.IP, out.CountryCode, out.LatencyMs))
@@ -452,13 +446,13 @@ func (c *antibrowClient) CheckProfile(ctx context.Context, name string) (ProxyCh
 // Duplicate makes a new profile with the same settings and its own fingerprint.
 func (c *antibrowClient) Duplicate(ctx context.Context, name, to string) error {
 	return c.noted(name, "복제("+to+")", func() error {
-		return c.ask(ctx, bridgeCallTimeout, "duplicate", map[string]any{"profile": name, "name": to}, nil)
+		return c.ask(ctx, time.Minute, "duplicate", map[string]any{"profile": name, "name": to, "key": c.key()}, nil)
 	})
 }
 
 func (c *antibrowClient) Export(ctx context.Context, name, path string) error {
 	return c.noted(name, "내보내기", func() error {
-		return c.ask(ctx, 5*time.Minute, "export", map[string]any{"profile": name, "path": path}, nil)
+		return c.ask(ctx, 5*time.Minute, "export", map[string]any{"profile": name, "path": path, "key": c.key()}, nil)
 	})
 }
 

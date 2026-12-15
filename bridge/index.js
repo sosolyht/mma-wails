@@ -1,14 +1,15 @@
 // 나르 ↔ Antibrow SDK. One JSON request per stdin line, one reply per stdout line.
 // Lines with an "event" field (live view frames) are sent on their own.
-import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, extname } from 'node:path'
 import { createInterface } from 'node:readline'
 import {
   AntiDetectBrowser,
   defaultCacheDir,
   defaultKernelVersion,
   deleteProfile,
-  exportProfileArchive,
+  exportProfileArchiveAsync,
+  fetchRealDevice,
   generatePersona,
   getProfileDir,
   importProfileArchive,
@@ -17,7 +18,6 @@ import {
   kernelsForPlatform,
   listProfileEntries,
   loadOrGeneratePersona,
-  normalizeRouteEntries,
   probeProxyExit,
   profileExists,
   readPersona,
@@ -28,8 +28,17 @@ import {
   writePersona,
   writeProfileMeta,
 } from 'anti-detect-browser'
+import {
+  account,
+  claimProxy,
+  managedProxies,
+  releaseProxy,
+  swapProxy,
+  withTicket,
+} from './paid.js'
+import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
 
-/** @type {Map<string, {result: any, startTime: number, proxy: string, viewUrl: string, paused: boolean, pausers?: any[], watch?: any}>} */
+/** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, pausers?: any[], watch?: any}>} */
 const sessions = new Map()
 let sdk // one AntiDetectBrowser per API key
 let sdkKey = ''
@@ -45,38 +54,7 @@ function browserFor(key) {
   return sdk
 }
 
-const entryOf = (name) => listProfileEntries(defaultCacheDir()).find((e) => e.name === name)
-
-// The folder of a profile, with its identity record written down. A folder made
-// by an old SDK has none yet; asking for it by name gives it one.
-function dirOf(name) {
-  const entry = entryOf(name)
-  if (!entry) throw new Error('프로필이 없습니다')
-  return entry.origin === 'legacy' ? getProfileDir(name) : entry.dir
-}
-
-// The proxy is kept in the SDK's own record of the profile, the same place the
-// Antibrow desktop app keeps it.
-function proxyOf(entry) {
-  const binding = entry && readProfileMeta(entry.dir)?.proxy
-  return binding?.kind === 'url' ? binding.url : ''
-}
-
-// 나르's own settings for a profile, beside the SDK's files in its folder: the
-// launch switches the SDK takes per launch, a note, and the last proxy check.
-const SETTINGS_FILE = 'gnar.json'
-
-function readSettings(dir) {
-  try {
-    return JSON.parse(readFileSync(join(dir, SETTINGS_FILE), 'utf8')) ?? {}
-  } catch {
-    return {}
-  }
-}
-
-function writeSettings(dir, settings) {
-  writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify(settings, null, 2))
-}
+const isRunning = (name) => sessions.has(name) || starting.has(name)
 
 // host:port of a proxy URL; a check is remembered against this, never the password
 function hostOf(url) {
@@ -89,7 +67,7 @@ function hostOf(url) {
 
 // What the screen shows of an identity. With the host's hardware the kernel
 // reports this computer's own GPU, cores and memory, so those are not listed.
-function identity(p) {
+function identity(p, real) {
   if (!p) return null
   const host = (p.os ?? 'windows') === 'windows' && p.hardware === 'host' && p.deviceType !== 'android'
   return {
@@ -107,6 +85,7 @@ function identity(p) {
     languages: p.languagesPending ? [] : (p.languages ?? []),
     model: p.androidModel ?? '',
     androidVersion: p.androidOsMajor ?? 0,
+    real: !!real,
   }
 }
 
@@ -128,7 +107,6 @@ function list() {
       paused: !!s?.paused,
       startTime: s?.startTime ?? 0,
       proxy,
-      viewUrl: s?.viewUrl ?? '',
       group: meta.group ?? '',
       tags: meta.tags ?? [],
       note: settings.note ?? '',
@@ -138,21 +116,6 @@ function list() {
     }
   })
   return { profiles }
-}
-
-// Chromium on Windows keeps <profile>/user-data/lockfile open while the profile
-// is open. The SDK's own check looks for a Linux-only SingletonLock, so on Windows
-// a second launch is not stopped: Chromium hands it to the browser already open,
-// which opens one more window, and the new process exits.
-function openElsewhere(entry) {
-  const lock = entry && join(entry.dir, 'user-data', 'lockfile')
-  if (!lock || !existsSync(lock)) return false
-  try {
-    closeSync(openSync(lock, 'r+'))
-    return false
-  } catch (e) {
-    return e.code === 'EBUSY' || e.code === 'EPERM'
-  }
 }
 
 /** @type {Map<string, Promise<object>>} launches still under way, by profile */
@@ -170,34 +133,33 @@ function start(params) {
 async function launch({ profile, headless, key }) {
   if (!profile) throw new Error('프로필 이름이 없습니다')
   if (sessions.has(profile)) return {}
+  dirOf(profile) // gives a folder of an old SDK its record
   const entry = entryOf(profile)
   if (openElsewhere(entry)) {
     throw new Error('이 프로필은 이미 다른 창에서 열려 있습니다 (Antibrow 앱이나 나르를 다시 켜기 전에 띄운 창). 그 창을 닫고 다시 시작해 주세요')
   }
   const proxy = proxyOf(entry)
   const settings = entry ? readSettings(entry.dir) : {}
-  // liveView registers the session with the SDK's Live View page (paid plans);
-  // on the free plan the SDK leaves it out and the launch still goes ahead.
   const result = await browserFor(key).launch({
     profile,
     label: profile,
     headless: !!headless,
-    proxy: proxy || undefined,
-    // routes only mean something behind a proxy
-    proxyBypass: proxy && settings.proxyBypass?.length ? settings.proxyBypass : undefined,
-    splitProxy: proxy && settings.splitProxy?.proxy && settings.splitProxy.hosts?.length ? settings.splitProxy : undefined,
+    // Profiles stay on this computer. Left to itself, a paid plan goes by name: a
+    // profile sharing its name with one in Antibrow's cloud would have its
+    // browser data replaced at the start, and be uploaded at the end.
+    userDataDir: entry?.dir,
+    sync: false,
+    ...proxyOptions(proxy),
     canvasNoise: settings.canvasNoise === false ? false : undefined,
     followExitLanguage: settings.followExitLanguage ? true : undefined,
     // last time's tabs are not reopened: a profile that was once left with two
     // windows would otherwise come back with two every time
     restoreTabs: false,
-    liveView: { quality: 60, everyNthFrame: 2 },
   })
   const s = {
     result,
     startTime: Math.floor(Date.now() / 1000),
     proxy,
-    viewUrl: result.liveView?.viewUrl ?? '',
     paused: false,
   }
   sessions.set(profile, s)
@@ -205,7 +167,7 @@ async function launch({ profile, headless, key }) {
     if (sessions.get(profile) === s) sessions.delete(profile)
   })
   // a proxy never checked gets its flag and IP now, without holding up the start
-  if (proxy && entry && settings.geo?.host !== hostOf(proxy)) checkProfile({ profile }).catch(() => {})
+  if (proxy && entry && settings.geo?.host !== hostOf(proxy)) checkProfile({ profile, key }).catch(() => {})
   return {}
 }
 
@@ -216,7 +178,7 @@ async function rename({ profile, name, key }) {
   if (!name) throw new Error('새 이름을 입력해 주세요')
   if (BAD_NAME.test(name)) throw new Error('이름에 \\ / : * ? " < > | 는 쓸 수 없습니다')
   if (name === profile) return {}
-  if (sessions.has(profile)) throw new Error('켜져 있는 프로필은 이름을 바꿀 수 없습니다. 먼저 정지해 주세요')
+  if (isRunning(profile)) throw new Error('켜져 있는 프로필은 이름을 바꿀 수 없습니다. 먼저 정지해 주세요')
   if (profileExists(name)) throw new Error('같은 이름의 프로필이 이미 있습니다')
   const dir = dirOf(profile)
   const meta = readProfileMeta(dir)
@@ -261,8 +223,7 @@ async function resume({ profile }) {
 
 function setProxy({ profile, proxy }) {
   const dir = dirOf(profile)
-  const { proxy: _old, ...meta } = readProfileMeta(dir) ?? {}
-  writeProfileMeta(dir, proxy ? { ...meta, proxy: { kind: 'url', url: proxy } } : meta)
+  writeProfileMeta(dir, { ...readProfileMeta(dir), proxy: proxyToBinding(proxy) })
   return {}
 }
 
@@ -298,12 +259,20 @@ async function kernels() {
 
 // A new identity built from the choices, not saved. The form shows it and sends
 // it back with 만들기, so the profile gets the very identity that was shown.
-function draft({ fingerprint = {} }) {
+//
+// A real one (paid plans) is a whole machine from Antibrow's library, a
+// different one each time. It is refused rather than made up when the plan has none.
+// An Android phone is always a real one.
+const wantsReal = (fingerprint) => !!fingerprint?.real || fingerprint?.device === 'android'
+
+async function draft({ fingerprint = {}, key }) {
   const kernel = String(fingerprint.kernel || defaultKernelVersion().version)
   const android = fingerprint.device === 'android'
   if (android && !kernelSupportsAndroid(kernel)) throw new Error(`안드로이드는 크롬 ${kernel}에서 쓸 수 없습니다. 더 높은 버전을 골라 주세요`)
-  const init = android
-    ? { deviceType: 'android' }
+  const real = wantsReal(fingerprint)
+  if (real && !key) throw new Error('Antibrow API 키를 먼저 넣어 주세요')
+  const init = real
+    ? { deviceType: android ? 'android' : 'desktop', device: await realDevice(android ? 'android' : 'windows', key) }
     : fingerprint.hardware === 'generated'
       ? {
           deviceType: 'desktop',
@@ -315,7 +284,16 @@ function draft({ fingerprint = {} }) {
       : // with this computer's hardware the screen is this computer's too
         { deviceType: 'desktop', os: 'windows', hardware: 'host' }
   const persona = generatePersona(Number(kernel), kernel, init)
-  return { persona, identity: identity(persona) }
+  return { persona, identity: identity(persona, real) }
+}
+
+async function realDevice(os, key) {
+  try {
+    return await fetchRealDevice({ os, key })
+  } catch (e) {
+    const why = /40[13]|paid|plan|upgrade|subscri/i.test(e.message) ? '유료 요금제에서만 쓸 수 있습니다' : e.message
+    throw new Error(`실제 기기 지문을 받지 못했습니다: ${why}`)
+  }
 }
 
 // Saves what the form sets. A field left undefined keeps what the profile has.
@@ -328,47 +306,26 @@ function applySettings(dir, form) {
     meta.tags = tags.length ? tags : undefined
   }
   if (form.proxy !== undefined) {
-    if (form.proxy) meta.proxy = { kind: 'url', url: form.proxy }
-    else delete meta.proxy
+    meta.proxy = proxyToBinding(form.proxy)
   }
 
   const settings = readSettings(dir)
   if (form.note !== undefined) settings.note = String(form.note).trim()
   if (form.canvasNoise !== undefined) settings.canvasNoise = !!form.canvasNoise
   if (form.followExitLanguage !== undefined) settings.followExitLanguage = !!form.followExitLanguage
-  if (form.proxyBypass !== undefined) settings.proxyBypass = routes(form.proxyBypass, '프록시를 거치지 않을 사이트')
-  if (form.splitProxy !== undefined) {
-    const hosts = routes(form.splitHosts ?? settings.splitProxy?.hosts ?? [], '다른 프록시로 보낼 사이트')
-    settings.splitProxy = form.splitProxy ? { proxy: form.splitProxy, hosts } : undefined
-  } else if (form.splitHosts !== undefined && settings.splitProxy) {
-    settings.splitProxy.hosts = routes(form.splitHosts, '다른 프록시로 보낼 사이트')
-  }
-  if (settings.proxyBypass?.length && settings.splitProxy?.hosts?.length) {
-    throw new Error('"프록시를 거치지 않을 사이트"와 "다른 프록시로 보낼 사이트"는 함께 쓸 수 없습니다')
-  }
   writeProfileMeta(dir, meta)
   writeSettings(dir, settings)
 }
 
-function routes(list, what) {
-  try {
-    return normalizeRouteEntries(list ?? [])
-  } catch (e) {
-    throw new Error(`${what}: ${String(e.message).replace('invalid route entry: ', '')} 은(는) 사이트 주소로 읽을 수 없습니다`)
-  }
-}
-
-function create({ profile, persona, fingerprint, ...form }) {
+async function create({ profile, persona, fingerprint, key, ...form }) {
   const name = checkName(profile)
-  // routes are read before anything is written, so a bad one leaves no folder
-  routes(form.proxyBypass, '프록시를 거치지 않을 사이트')
-  routes(form.splitHosts, '다른 프록시로 보낼 사이트')
-  const identityOf = persona ?? draft({ fingerprint }).persona
+  const identityOf = persona ?? (await draft({ fingerprint, key })).persona
   const dir = getProfileDir(name)
   try {
     // the folder and its fingerprint are made now, not at the first start
     writePersona(dir, identityOf)
     loadOrGeneratePersona(dir)
+    if (wantsReal(fingerprint)) writeSettings(dir, { real: true })
     applySettings(dir, form)
   } catch (e) {
     rmSync(dir, { recursive: true, force: true })
@@ -393,10 +350,7 @@ function info({ profile }) {
     proxy: proxyOf(entry),
     canvasNoise: settings.canvasNoise !== false,
     followExitLanguage: !!settings.followExitLanguage,
-    proxyBypass: settings.proxyBypass ?? [],
-    splitProxy: settings.splitProxy?.proxy ?? '',
-    splitHosts: settings.splitProxy?.hosts ?? [],
-    identity: identity(readPersona(entry.dir)),
+    identity: identity(readPersona(entry.dir), settings.real),
   }
 }
 
@@ -436,18 +390,19 @@ async function probe(url) {
   }
 }
 
-async function checkProxy({ proxy }) {
+async function checkProxy({ proxy, key }) {
   if (!proxy) throw new Error('프록시 주소가 없습니다')
-  return probe(proxy)
+  const id = managedId(proxy)
+  return id ? withTicket({ key, id }, probe) : probe(proxy)
 }
 
 // Checks the profile's proxy and remembers the answer for the list.
-async function checkProfile({ profile }) {
+async function checkProfile({ profile, key }) {
   const entry = entryOf(profile)
   if (!entry) throw new Error('프로필이 없습니다')
   const proxy = proxyOf(entry)
   if (!proxy) throw new Error('프록시가 없는 프로필입니다')
-  const result = await probe(proxy)
+  const result = await checkProxy({ proxy, key })
   const settings = readSettings(entry.dir)
   settings.geo = { ...result, host: hostOf(proxy), at: Math.floor(Date.now() / 1000) }
   writeSettings(entry.dir, settings)
@@ -457,19 +412,21 @@ async function checkProfile({ profile }) {
 // A new profile with the same settings and kind of identity, but its own
 // fingerprint and empty browser data: two profiles with one fingerprint would
 // be linked by any site that sees both.
-function duplicate({ profile, name }) {
+async function duplicate({ profile, name, key }) {
   const entry = entryOf(profile)
   if (!entry) throw new Error('프로필이 없습니다')
   const from = info({ profile })
   const p = readPersona(entry.dir)
   const fingerprint = {
+    real: from.identity?.real,
     kernel: p?.kernelVersion,
     device: p?.deviceType ?? 'desktop',
     hardware: p?.hardware === 'host' ? 'host' : 'generated',
     screenScale: p?.hostScreen ? 'host' : [100, 125, 150].find((s) => s === Math.round((p?.devicePixelRatio ?? 0) * 100)),
   }
-  create({
+  await create({
     profile: name,
+    key,
     fingerprint,
     group: from.group,
     tags: from.tags,
@@ -477,25 +434,25 @@ function duplicate({ profile, name }) {
     proxy: from.proxy,
     canvasNoise: from.canvasNoise,
     followExitLanguage: from.followExitLanguage,
-    proxyBypass: from.proxyBypass,
-    splitProxy: from.splitProxy,
-    splitHosts: from.splitHosts,
   })
   return {}
 }
 
 // One .fpprofile file: fingerprint, cookies, logins, bookmarks, passkeys, plus
 // 나르's settings for the profile.
-function exportProfile({ profile, path }) {
-  if (sessions.has(profile)) throw new Error('켜져 있는 프로필은 내보낼 수 없습니다. 먼저 정지해 주세요')
+async function exportProfile({ profile, path, key }) {
+  if (isRunning(profile)) throw new Error('켜져 있는 프로필은 내보낼 수 없습니다. 먼저 정지해 주세요')
   const entry = entryOf(profile)
   if (!entry) throw new Error('프로필이 없습니다')
   const from = info({ profile })
   const p = readPersona(entry.dir)
-  const buf = exportProfileArchive(entry.dir, {
+  // Antibrow's own proxy belongs to this account, so it is not put in the file.
+  // An encrypted profile is opened on a copy first, which needs the key.
+  const buf = await exportProfileArchiveAsync(entry.dir, {
     name: profile,
     kernelVersion: p?.kernelVersion,
-    proxyUrl: from.proxy || undefined,
+    proxyUrl: managedId(from.proxy) ? undefined : from.proxy || undefined,
+    realFingerprint: from.identity?.real || undefined,
     canvasNoise: from.canvasNoise,
     deviceType: p?.deviceType ?? 'desktop',
     extra: {
@@ -504,12 +461,9 @@ function exportProfile({ profile, path }) {
         tags: from.tags,
         note: from.note,
         followExitLanguage: from.followExitLanguage,
-        proxyBypass: from.proxyBypass,
-        splitProxy: from.splitProxy,
-        splitHosts: from.splitHosts,
       },
     },
-  })
+  }, { key, cacheDir: defaultCacheDir() })
   writeFileSync(path, buf)
   return {}
 }
@@ -524,6 +478,7 @@ function importProfile({ path }) {
   try {
     const meta = importProfileArchive(buf, dir)
     const extra = meta.extra?.gnar ?? {}
+    if (meta.realFingerprint) writeSettings(dir, { real: true })
     applySettings(dir, {
       group: extra.group,
       tags: extra.tags,
@@ -531,9 +486,6 @@ function importProfile({ path }) {
       proxy: meta.proxyUrl || undefined,
       canvasNoise: meta.canvasNoise,
       followExitLanguage: extra.followExitLanguage,
-      proxyBypass: extra.proxyBypass,
-      splitProxy: extra.splitProxy,
-      splitHosts: extra.splitHosts,
     })
   } catch (e) {
     rmSync(dir, { recursive: true, force: true })
@@ -543,12 +495,12 @@ function importProfile({ path }) {
 }
 
 async function remove({ profile, key }) {
-  if (sessions.has(profile)) throw new Error('켜져 있는 프로필은 삭제할 수 없습니다. 먼저 정지해 주세요')
+  if (isRunning(profile)) throw new Error('켜져 있는 프로필은 삭제할 수 없습니다. 먼저 정지해 주세요')
   const entry = entryOf(profile)
   if (!entry) throw new Error('프로필이 없습니다')
   if (entry.origin === 'server') {
     if (!key) throw new Error('클라우드 프로필을 지우려면 API 키가 필요합니다')
-    await deleteProfile({ key, name: profile })
+    await deleteProfile({ key, id: entry.id })
   }
   rmSync(entry.dir, { recursive: true, force: true })
   return {}
@@ -618,6 +570,11 @@ const methods = {
   duplicate,
   export: exportProfile,
   import: importProfile,
+  account,
+  managedProxies,
+  claimProxy,
+  swapProxy: (p) => swapProxy(p, isRunning),
+  releaseProxy,
 }
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })

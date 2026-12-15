@@ -156,13 +156,6 @@ func (a *App) UnwatchProfile(uuid string) error {
 	return a.ab.Unwatch(a.ctx, uuid)
 }
 
-// OpenLiveView opens the SDK's Live View page in the default browser.
-func (a *App) OpenLiveView(url string) {
-	if strings.HasPrefix(url, "https://") {
-		runtime.BrowserOpenURL(a.ctx, url)
-	}
-}
-
 func (a *App) Headless() bool {
 	return a.store.headless()
 }
@@ -192,6 +185,11 @@ func (a *App) CreateProfile(form ProfileForm) error {
 		params["persona"] = form.Persona
 	}
 	return a.ab.CreateWith(a.ctx, params)
+}
+
+// QuickCreate makes a profile from a random real machine and returns its name.
+func (a *App) QuickCreate() (string, error) {
+	return a.ab.QuickCreate(a.ctx)
 }
 
 // ProfileDetail is what the edit form shows of a profile.

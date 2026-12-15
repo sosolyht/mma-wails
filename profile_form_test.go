@@ -48,41 +48,17 @@ func TestAnUnreadableProxyIsRefused(t *testing.T) {
 }
 
 func TestAKeptProxyIsNotSent(t *testing.T) {
-	p, err := formParams(ProfileForm{Name: "a", KeepProxy: true, KeepSplitProxy: true}, testPool)
+	p, err := formParams(ProfileForm{Name: "a", KeepProxy: true}, testPool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := p["proxy"]; ok {
 		t.Fatal("a kept proxy was sent")
 	}
-	if _, ok := p["splitProxy"]; ok {
-		t.Fatal("a kept second proxy was sent")
-	}
-}
-
-func TestTheSecondProxyMustBeHTTP(t *testing.T) {
-	_, err := formParams(ProfileForm{Name: "a", Proxy: "203.0.113.10:8080", SplitProxy: "203.0.113.12:1080", SplitHosts: []string{"example.com"}}, testPool)
-	if err == nil || !strings.Contains(err.Error(), "http") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestBypassAndSecondProxyCannotBeUsedTogether(t *testing.T) {
-	_, err := formParams(ProfileForm{Name: "a", ProxyBypass: []string{"a.com"}, SplitProxy: "203.0.113.10:8080", SplitHosts: []string{"b.com"}}, testPool)
-	if err == nil || !strings.Contains(err.Error(), "함께") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestSitesForASecondProxyNeedOne(t *testing.T) {
-	_, err := formParams(ProfileForm{Name: "a", SplitHosts: []string{"b.com"}}, testPool)
-	if err == nil || !strings.Contains(err.Error(), "다른 프록시") {
-		t.Fatalf("err = %v", err)
-	}
 }
 
 func TestEmptyLinesInListsAreDropped(t *testing.T) {
-	p, err := formParams(ProfileForm{Name: " a ", Tags: []string{" x ", "", "x"}, ProxyBypass: []string{"", " a.com "}}, testPool)
+	p, err := formParams(ProfileForm{Name: " a ", Tags: []string{" x ", "", "x"}}, testPool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +67,6 @@ func TestEmptyLinesInListsAreDropped(t *testing.T) {
 	}
 	if got := strings.Join(p["tags"].([]string), ","); got != "x" {
 		t.Fatalf("tags = %q", got)
-	}
-	if got := strings.Join(p["proxyBypass"].([]string), ","); got != "a.com" {
-		t.Fatalf("bypass = %q", got)
 	}
 }
 
@@ -104,11 +77,11 @@ func TestANameIsRequired(t *testing.T) {
 }
 
 func TestTheDetailShowsHostAndPortOnly(t *testing.T) {
-	d := detailFromBridge(bridgeDetail{Proxy: "http://user:secret@203.0.113.10:8080", SplitProxy: "http://u:p@203.0.113.11:8081"})
-	if d.Proxy != "203.0.113.10:8080" || d.SplitProxy != "203.0.113.11:8081" {
+	d := detailFromBridge(bridgeDetail{Proxy: "http://user:secret@203.0.113.10:8080"})
+	if d.Proxy != "203.0.113.10:8080" {
 		t.Fatalf("detail = %+v", d)
 	}
-	if strings.Contains(d.Proxy+d.SplitProxy, "secret") {
+	if strings.Contains(d.Proxy, "secret") {
 		t.Fatal("a password reached the screen")
 	}
 }
