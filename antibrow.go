@@ -35,7 +35,8 @@ type Profile struct {
 	StartTime int64  `json:"startTime"`
 	Running   bool   `json:"running"`
 	Paused    bool   `json:"paused"`
-	Proxy     string `json:"proxy"` // host:port only; the bridge's URL may carry a password
+	Proxy     string `json:"proxy"`     // host:port only; the bridge's URL may carry a password
+	NextProxy string `json:"nextProxy"` // the one set for the next start; differs while a running profile was changed
 
 	Group  string      `json:"group"`
 	Tags   []string    `json:"tags"`
@@ -303,6 +304,7 @@ func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) 
 	for i := range out {
 		out[i].UUID = out[i].Name
 		out[i].Proxy = proxyLabel(out[i].Proxy)
+		out[i].NextProxy = proxyLabel(out[i].NextProxy)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Running != out[j].Running {

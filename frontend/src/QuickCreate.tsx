@@ -1,0 +1,127 @@
+import {useEffect, useRef, useState} from 'react';
+import {QuickCreate as Create, StopQuickCreate} from '../wailsjs/go/main/App';
+import {EventsOn} from '../wailsjs/runtime/runtime';
+import {main} from '../wailsjs/go/models';
+import Icon from './Icon';
+
+const LIMIT = 20; // of one kind at once, as in quick.go
+const KEY = 'quick-create';
+
+type Plan = {windows: number, android: number, proxy: boolean};
+const clamp = (n: unknown) => Math.min(LIMIT, Math.max(0, Math.floor(Number(n)) || 0));
+
+// the last plan used, offered again
+function lastPlan(): Plan {
+    try {
+        const p = JSON.parse(localStorage.getItem(KEY) ?? '');
+        return {windows: clamp(p.windows), android: clamp(p.android), proxy: p.proxy !== false};
+    } catch {
+        return {windows: 1, android: 0, proxy: true};
+    }
+}
+
+function Stepper({icon, label, value, onChange}: {icon: 'desktop' | 'phone', label: string, value: number, onChange: (n: number) => void}) {
+    return (
+        <div className="stepper">
+            <Icon name={icon}/>
+            <span>{label}</span>
+            <button type="button" aria-label={`${label} 하나 빼기`} disabled={value <= 0} onClick={() => onChange(value - 1)}>−</button>
+            <input inputMode="numeric" aria-label={`${label} 개수`} value={value}
+                   onFocus={(e) => e.target.select()} onChange={(e) => onChange(clamp(e.target.value.replace(/\D/g, '')))}/>
+            <button type="button" aria-label={`${label} 하나 더하기`} disabled={value >= LIMIT} onClick={() => onChange(value + 1)}>+</button>
+        </div>
+    );
+}
+
+// 빠른 생성: how many of each kind, then made one after another.
+export default function QuickCreate({profiles, proxies, disabled, onStep, onDone}: {
+    profiles: main.Profile[],
+    proxies: string[],
+    disabled: boolean,
+    onStep: () => void, // one more was made
+    onDone: (result: main.QuickResult) => void,
+}) {
+    const [open, setOpen] = useState(false);
+    const [plan, setPlan] = useState<Plan>(lastPlan);
+    const [progress, setProgress] = useState<{done: number, total: number}>();
+    const [stopping, setStopping] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    const button = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        const outside = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+        const escape = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            setOpen(false);
+            button.current?.focus();
+        };
+        document.addEventListener('mousedown', outside);
+        document.addEventListener('keydown', escape);
+        return () => {
+            document.removeEventListener('mousedown', outside);
+            document.removeEventListener('keydown', escape);
+        };
+    }, [open]);
+
+    const used = new Set(profiles.flatMap((p) => [p.proxy, p.nextProxy]));
+    const free = proxies.filter((p) => !used.has(p)).length;
+    const total = plan.windows + plan.android;
+    const withProxy = plan.proxy && proxies.length > 0;
+    const short = withProxy ? Math.max(0, total - free) : 0;
+
+    const create = async () => {
+        if (!total || short) return;
+        try {
+            localStorage.setItem(KEY, JSON.stringify(plan));
+        } catch { /* the counts are just not remembered */ }
+        setOpen(false);
+        setStopping(false);
+        setProgress({done: 0, total});
+        const off = EventsOn('quick:progress', (p: {done: number, total: number}) => {
+            setProgress(p);
+            onStep();
+        });
+        try {
+            onDone(await Create(main.QuickPlan.createFrom({...plan, proxy: withProxy})));
+        } catch (e) {
+            onDone(main.QuickResult.createFrom({names: [], error: String(e)}));
+        }
+        off();
+        setProgress(undefined);
+    };
+
+    if (progress) {
+        return (
+            <button className="primary soft grow" disabled={stopping} title="지금 만드는 것까지만 만들고 멈춥니다" onClick={() => {
+                setStopping(true);
+                StopQuickCreate();
+            }}>{progress.done}/{progress.total} {stopping ? '멈추는 중' : '· 중지'}</button>
+        );
+    }
+    return (
+        <div className="quick grow" ref={box}>
+            <button ref={button} className="primary soft" disabled={disabled} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+                <Icon name="bolt"/>빠른 생성
+            </button>
+            {open && (
+                <form className="quick-box" role="dialog" aria-label="빠른 생성" onSubmit={(e) => {
+                    e.preventDefault();
+                    create();
+                }}>
+                    <Stepper icon="desktop" label="윈도우" value={plan.windows} onChange={(windows) => setPlan({...plan, windows})}/>
+                    <Stepper icon="phone" label="안드로이드" value={plan.android} onChange={(android) => setPlan({...plan, android})}/>
+                    <label className="check">
+                        <input type="checkbox" checked={withProxy} disabled={!proxies.length} onChange={(e) => setPlan({...plan, proxy: e.target.checked})}/>
+                        <span>안 쓰는 프록시 자동 배정
+                            <small className={short ? 'bad' : undefined}>
+                                {!proxies.length ? '저장된 프록시가 없습니다' : short ? `${short}개 모자랍니다 · 남은 프록시 ${free}개` : `남은 프록시 ${free.toLocaleString('ko-KR')}개, 겹치지 않음`}
+                            </small>
+                        </span>
+                    </label>
+                    <button type="submit" className="primary" autoFocus disabled={!total || short > 0}>{total ? `${total}개 만들기` : '개수를 정해 주세요'}</button>
+                </form>
+            )}
+        </div>
+    );
+}

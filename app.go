@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -25,6 +26,9 @@ type App struct {
 
 	batchMu     sync.Mutex
 	cancelBatch context.CancelFunc
+
+	quickBusy atomic.Bool
+	quickStop atomic.Bool
 }
 
 // NewApp creates a new App application struct
@@ -187,9 +191,21 @@ func (a *App) CreateProfile(form ProfileForm) error {
 	return a.ab.CreateWith(a.ctx, params)
 }
 
-// QuickCreate makes a profile from a random real machine and returns its name.
-func (a *App) QuickCreate() (string, error) {
-	return a.ab.QuickCreate(a.ctx)
+// QuickCreate makes the planned profiles and reports each as "quick:progress".
+func (a *App) QuickCreate(plan QuickPlan) (QuickResult, error) {
+	if !a.quickBusy.CompareAndSwap(false, true) {
+		return QuickResult{}, errors.New("이미 만드는 중입니다")
+	}
+	defer a.quickBusy.Store(false)
+	a.quickStop.Store(false)
+	return a.ab.QuickCreate(a.ctx, plan, loadProxies(a.proxiesPath()), a.quickStop.Load, func(p QuickProgress) {
+		runtime.EventsEmit(a.ctx, "quick:progress", p)
+	}), nil
+}
+
+// StopQuickCreate ends 빠른 생성 after the profile being made.
+func (a *App) StopQuickCreate() {
+	a.quickStop.Store(true)
 }
 
 // ProfileDetail is what the edit form shows of a profile.

@@ -158,6 +158,7 @@ h2 {
 }
 
 .list-tools {
+    position: relative;
     flex: none;
     display: flex;
     gap: 6px;
@@ -167,6 +168,68 @@ h2 {
 .grow {
     flex: 1;
     min-width: 0;
+}
+
+.quick > .primary {
+    width: 100%;
+}
+
+.quick-box {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% - 2px);
+    right: 14px;
+    left: 0;
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--field);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 10px 28px rgb(22 26 33 / 0.2);
+}
+
+.quick-box .check {
+    margin: 2px 0;
+}
+
+.quick-box small.bad {
+    color: var(--bad);
+}
+
+.stepper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+}
+
+.stepper span {
+    flex: 1;
+    white-space: nowrap;
+}
+
+.stepper button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.stepper button:disabled {
+    opacity: 0.4;
+}
+
+.stepper input {
+    width: 36px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--field);
+    border-radius: 7px;
+    background: var(--card);
+    font: inherit;
+    text-align: center;
 }
 
 .list-tools .primary {

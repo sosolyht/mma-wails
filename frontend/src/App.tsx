@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, QuickCreate, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Flag from './Flag';
@@ -8,6 +8,7 @@ import LiveScreen from './LiveScreen';
 import Log from './Log';
 import ProfileForm, {FormTab} from './ProfileForm';
 import Proxies from './Proxies';
+import QuickCreate from './QuickCreate';
 import Settings from './Settings';
 import {proxyName} from './managed';
 import logo from './assets/logo.png';
@@ -212,20 +213,12 @@ function App() {
         });
     };
 
-    // 빠른 생성: 복제#1, 복제#2, ... each from a random real machine
-    const [quick, setQuick] = useState(false);
-    const quickCreate = async () => {
+    const quickDone = async ({names, error: why}: main.QuickResult) => {
         clearMessages();
-        setQuick(true);
-        try {
-            const name = await QuickCreate();
-            await refreshProfiles();
-            if (dirty.current) setNotice(`${name}을(를) 만들었습니다`); // what is being typed stays
-            else show(name);
-        } catch (e) {
-            setError(`빠른 생성 실패: ${e}`);
-        }
-        setQuick(false);
+        await refreshProfiles().catch(() => {});
+        if (why) setError(names.length ? `${names.length}개를 만든 뒤 멈췄습니다: ${why}` : `빠른 생성 실패: ${why}`);
+        else if (names.length === 1 && !dirty.current) show(names[0]);
+        else if (names.length) setNotice(`${names.length}개를 만들었습니다`);
     };
     const exportProfile = (p: main.Profile) => run(p.uuid, '내보내기', async () => {
         const path = await ExportProfile(p.uuid);
@@ -356,8 +349,8 @@ function App() {
                         </div>
                         <div className="list-tools">
                             <button className="primary grow" disabled={profiles === null} onClick={() => go('')}><Icon name="plus"/>새 프로필</button>
-                            <button className="primary soft grow" disabled={quick || profiles === null} onClick={quickCreate}
-                                    title="실제 기기 지문을 무작위로 받아 복제#1, 복제#2… 를 바로 만듭니다"><Icon name="bolt"/>{quick ? '만드는 중' : '빠른 생성'}</button>
+                            <QuickCreate profiles={profiles ?? []} proxies={proxies} disabled={!profiles}
+                                         onStep={() => refreshProfiles().catch(() => {})} onDone={quickDone}/>
                             <button className="square" disabled={importing || profiles === null} onClick={importProfile}
                                     title=".fpprofile 파일 가져오기" aria-label="프로필 가져오기"><Icon name="import"/></button>
                         </div>

@@ -168,6 +168,20 @@ test('an Android phone is always a real one', async () => {
   const d = await c.call('draft', { fingerprint: { device: 'android', kernel: '151' } })
   assert.equal(d.identity.real, true)
   assert.equal(d.identity.model, 'Pixel 9')
+  // no version given: the newest one an Android phone can run on, from the catalogue
+  const build = { downloadUrl: 'https://download.antibrow.com/x.zip', exeRelPath: 'chrome.exe', build: '2026-12-13', sourceVersion: '159.0.0.0' }
+  const versions = ['159', '150'].map((version) => ({ version, label: `Chrome ${version}`, platforms: { win32: build, darwin: build, linux: build } }))
+  writeFileSync(join(c.home, '.anti-detect-browser', 'kernel-catalog-cache.json'), JSON.stringify(versions))
+  await c.call('create', { profile: '안드로이드 복제#1', fingerprint: { device: 'android', real: true } })
+  const row = await c.row('안드로이드 복제#1')
+  assert.equal(row.device, 'android')
+  assert.equal(row.kernel, '159')
+})
+
+test('the list says which proxy a profile starts with next', async () => {
+  const c = computer()
+  await c.call('create', { profile: 'p', proxy: 'http://203.0.113.1:80', fingerprint: { device: 'desktop', hardware: 'host' } })
+  assert.equal((await c.row('p')).nextProxy, 'http://203.0.113.1:80')
 })
 
 test('quick profiles each get a real machine, and none is made up without one', async () => {

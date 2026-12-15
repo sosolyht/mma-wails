@@ -52,7 +52,7 @@ export function ProxyLabels():Promise<Array<string>>;
 
 export function ProxyText():Promise<string>;
 
-export function QuickCreate():Promise<string>;
+export function QuickCreate(arg1:main.QuickPlan):Promise<main.QuickResult>;
 
 export function ReleaseProxy(arg1:string):Promise<void>;
 
@@ -71,6 +71,8 @@ export function StartAll(arg1:Array<string>):Promise<Array<main.StartFailure>>;
 export function StartProfile(arg1:string):Promise<void>;
 
 export function StopProfile(arg1:string):Promise<void>;
+
+export function StopQuickCreate():Promise<void>;
 
 export function SwapProxy(arg1:string):Promise<void>;
 

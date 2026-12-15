@@ -107,6 +107,7 @@ function list() {
       paused: !!s?.paused,
       startTime: s?.startTime ?? 0,
       proxy,
+      nextProxy: proxyOf(entry),
       group: meta.group ?? '',
       tags: meta.tags ?? [],
       note: settings.note ?? '',
@@ -266,8 +267,11 @@ async function kernels() {
 const wantsReal = (fingerprint) => !!fingerprint?.real || fingerprint?.device === 'android'
 
 async function draft({ fingerprint = {}, key }) {
-  const kernel = String(fingerprint.kernel || defaultKernelVersion().version)
   const android = fingerprint.device === 'android'
+  // no version chosen: the newest one, which only the fetched catalogue knows
+  if (!fingerprint.kernel) await refreshKernelVersions(defaultCacheDir())
+  const newest = android ? kernelsForPlatform().find((k) => kernelSupportsAndroid(k.version)) : undefined
+  const kernel = String(fingerprint.kernel || (newest ?? defaultKernelVersion()).version)
   if (android && !kernelSupportsAndroid(kernel)) throw new Error(`안드로이드는 크롬 ${kernel}에서 쓸 수 없습니다. 더 높은 버전을 골라 주세요`)
   const real = wantsReal(fingerprint)
   if (real && !key) throw new Error('Antibrow API 키를 먼저 넣어 주세요')

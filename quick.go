@@ -2,37 +2,120 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
 
-// quickName is the first of 복제#1, 복제#2, ... that no profile has.
-func quickName(list []Profile) string {
+// quickLimit is how many profiles of one kind can be made at once.
+const quickLimit = 20
+
+// QuickPlan is what 빠른 생성 was asked to make.
+type QuickPlan struct {
+	Windows int  `json:"windows"`
+	Android int  `json:"android"`
+	Proxy   bool `json:"proxy"` // give each a saved proxy no profile has
+}
+
+type QuickProgress struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
+}
+
+// QuickResult lists what was made, also when it ended early with an error.
+type QuickResult struct {
+	Names []string `json:"names"`
+	Error string   `json:"error"`
+}
+
+func (p QuickPlan) check() error {
+	if p.Windows < 0 || p.Android < 0 || p.Windows+p.Android == 0 {
+		return errors.New("몇 개 만들지 정해 주세요")
+	}
+	if p.Windows > quickLimit || p.Android > quickLimit {
+		return fmt.Errorf("한 번에 종류마다 %d개까지 만들 수 있습니다", quickLimit)
+	}
+	return nil
+}
+
+// quickName is the first of 윈도우 복제#1, 윈도우 복제#2, ... that no profile has.
+func quickName(list []Profile, device string) string {
 	taken := map[string]bool{}
 	for _, p := range list {
 		taken[p.Name] = true
 	}
+	kind := "윈도우"
+	if device == "android" {
+		kind = "안드로이드"
+	}
 	for n := 1; ; n++ {
-		if name := fmt.Sprintf("복제#%d", n); !taken[name] {
+		if name := fmt.Sprintf("%s 복제#%d", kind, n); !taken[name] {
 			return name
 		}
 	}
 }
 
-// QuickCreate makes a Windows profile with no proxy on the newest Chrome, its
-// fingerprint a random real machine from Antibrow's library, and returns its name.
-func (c *antibrowClient) QuickCreate(ctx context.Context) (string, error) {
-	list, err := c.ActiveProfiles(ctx)
-	if err != nil {
-		return "", err
+// freeProxies are the saved proxies (host:port) no profile has.
+func freeProxies(list []Profile, pool []proxy) []string {
+	used := map[string]bool{}
+	for _, p := range list {
+		used[p.Proxy] = true
+		used[p.NextProxy] = true
 	}
-	name := quickName(list)
-	params, err := formParams(ProfileForm{Name: name, CanvasNoise: true}, nil)
-	if err != nil {
-		return "", err
+	free := []string{}
+	for _, p := range pool {
+		if !used[p.Label] {
+			free = append(free, p.Label)
+		}
 	}
-	params["fingerprint"] = Fingerprint{Device: "desktop", Hardware: "real", Real: true}
-	return name, c.CreateWith(ctx, params)
+	return free
+}
+
+// QuickCreate makes the planned profiles one by one on the newest Chrome, each
+// from a random real machine of Antibrow's library. It ends at the first
+// failure, and between two profiles once stopped says so.
+func (c *antibrowClient) QuickCreate(ctx context.Context, plan QuickPlan, pool []proxy, stopped func() bool, progress func(QuickProgress)) QuickResult {
+	out := QuickResult{Names: []string{}}
+	fail := func(err error) QuickResult {
+		out.Error = err.Error()
+		return out
+	}
+	if err := plan.check(); err != nil {
+		return fail(err)
+	}
+	total := plan.Windows + plan.Android
+	for i := 0; i < total && !stopped(); i++ {
+		// read again each time: names and proxies may have been taken meanwhile
+		list, err := c.ActiveProfiles(ctx)
+		if err != nil {
+			return fail(err)
+		}
+		device := "desktop"
+		if i >= plan.Windows {
+			device = "android"
+		}
+		form := ProfileForm{Name: quickName(list, device), CanvasNoise: true}
+		if plan.Proxy {
+			free := freeProxies(list, pool)
+			if short := total - i - len(free); short > 0 {
+				return fail(fmt.Errorf("안 쓰는 프록시가 %d개 모자랍니다", short))
+			}
+			form.Proxy = free[0]
+		}
+		params, err := formParams(form, pool)
+		if err != nil {
+			return fail(err)
+		}
+		params["fingerprint"] = Fingerprint{Device: device, Hardware: "real", Real: true}
+		if err := c.CreateWith(ctx, params); err != nil {
+			return fail(err)
+		}
+		out.Names = append(out.Names, form.Name)
+		if progress != nil {
+			progress(QuickProgress{Done: i + 1, Total: total})
+		}
+	}
+	return out
 }
 
 // nameLess sorts names the way people count: 복제#2 before 복제#10.

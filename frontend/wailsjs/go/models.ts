@@ -299,6 +299,7 @@ export namespace main {
 	    running: boolean;
 	    paused: boolean;
 	    proxy: string;
+	    nextProxy: string;
 	    group: string;
 	    tags: string[];
 	    note: string;
@@ -320,6 +321,7 @@ export namespace main {
 	        this.running = source["running"];
 	        this.paused = source["paused"];
 	        this.proxy = source["proxy"];
+	        this.nextProxy = source["nextProxy"];
 	        this.group = source["group"];
 	        this.tags = source["tags"];
 	        this.note = source["note"];
@@ -456,6 +458,36 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.count = source["count"];
 	        this.bad = source["bad"];
+	    }
+	}
+	export class QuickPlan {
+	    windows: number;
+	    android: number;
+	    proxy: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new QuickPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.windows = source["windows"];
+	        this.android = source["android"];
+	        this.proxy = source["proxy"];
+	    }
+	}
+	export class QuickResult {
+	    names: string[];
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new QuickResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.names = source["names"];
+	        this.error = source["error"];
 	    }
 	}
 	export class StartFailure {

@@ -102,8 +102,8 @@ export function ProxyText() {
   return window['go']['main']['App']['ProxyText']();
 }
 
-export function QuickCreate() {
-  return window['go']['main']['App']['QuickCreate']();
+export function QuickCreate(arg1) {
+  return window['go']['main']['App']['QuickCreate'](arg1);
 }
 
 export function ReleaseProxy(arg1) {
@@ -140,6 +140,10 @@ export function StartProfile(arg1) {
 
 export function StopProfile(arg1) {
   return window['go']['main']['App']['StopProfile'](arg1);
+}
+
+export function StopQuickCreate() {
+  return window['go']['main']['App']['StopQuickCreate']();
 }
 
 export function SwapProxy(arg1) {
