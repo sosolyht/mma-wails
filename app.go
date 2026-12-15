@@ -28,6 +28,10 @@ type App struct {
 	batchMu     sync.Mutex
 	cancelBatch context.CancelFunc
 
+	tg    *telegram
+	names sync.Map // uuid -> profile name, for the Telegram message
+	tgErr atomic.Value
+
 	quickBusy atomic.Bool
 	quickStop atomic.Bool
 }
@@ -39,6 +43,7 @@ func NewApp() *App {
 		store: openStore(statePath()),
 		setup: newSetup(root),
 		log:   openActivity(filepath.Join(root, "activity.log")),
+		tg:    openTelegram(filepath.Join(root, "telegram.json")),
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.log.secret = loadAPIKey
@@ -56,7 +61,27 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.log.sink = func(e LogEntry) { runtime.EventsEmit(ctx, "activity", e) }
+	a.log.sink = func(e LogEntry) {
+		runtime.EventsEmit(ctx, "activity", e)
+		if e.Error {
+			go a.tellTelegram(e)
+		}
+	}
+}
+
+// tellTelegram sends an error out. If that fails it is noted once, as a plain
+// line, so a broken Telegram can never start a loop of its own errors.
+func (a *App) tellTelegram(e LogEntry) {
+	label, _ := a.names.Load(e.UUID)
+	name, _ := label.(string)
+	err := a.tg.notify(e, name)
+	if err == nil {
+		a.tgErr.Store("")
+		return
+	}
+	if a.tgErr.Swap(err.Error()) != err.Error() {
+		a.log.add("", err.Error())
+	}
 }
 
 // beforeClose asks before 나르 closes, since closing it also closes its browsers.
@@ -108,6 +133,9 @@ func (a *App) Profiles() ([]Profile, error) {
 		}
 	}
 	a.log.observe(on)
+	for _, p := range listed {
+		a.names.Store(p.UUID, p.Name)
+	}
 	return listed, nil
 }
 
