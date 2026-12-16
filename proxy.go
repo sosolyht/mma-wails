@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math/rand"
 	"net"
 	"net/url"
 	"os"
@@ -117,6 +118,21 @@ func assignProxies(profiles []Profile, pool []string) map[string]string {
 		}
 		uses[best]++
 		out[name] = best
+	}
+	return out
+}
+
+// reshuffleProxies assigns every name a proxy from the pool (강제 갈아엎기).
+// Pool is shuffled first so repeats of the same warm run get different picks.
+func reshuffleProxies(names []string, pool []string) map[string]string {
+	out := map[string]string{}
+	if len(pool) == 0 || len(names) == 0 {
+		return out
+	}
+	order := append([]string(nil), pool...)
+	rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+	for i, name := range names {
+		out[name] = order[i%len(order)]
 	}
 	return out
 }

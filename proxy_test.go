@@ -76,3 +76,15 @@ func TestAssignWithNoProxiesChangesNothing(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestReshuffleGivesEveryNameAProxy(t *testing.T) {
+	got := reshuffleProxies([]string{"a", "b", "c"}, []string{"p:1", "q:1"})
+	if len(got) != 3 {
+		t.Fatal(got)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		if got[name] != "p:1" && got[name] != "q:1" {
+			t.Fatal(got)
+		}
+	}
+}

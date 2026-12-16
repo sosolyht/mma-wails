@@ -90,7 +90,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프로필을 켤 때마다 프록시를 확인해 안 되면 "프록시 연결 실패"를 남긴다 (Antibrow 프록시는 확인한 적 없을 때만)
 - 실행 때 Node.js·Browser SDK 설치 확인, API 키 입력(AppData), 로그 표시 (`setup.go`, `Setup.tsx`)
 - 자격 증명은 바이너리에 넣지 않는다. 이후 서버 로그인 시 `loadAPIKey`를 토큰 조회로 교체 예정
-- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): **WIP.** 지역 화면은 설정만, 실행은 모달. **전체실행**(`StartWarmup("*")`)은 모든 지역 프로필을 한 대기열·한 `warmConcurrency` 풀로 돌린다. 세션: 둘러보기(~65%) → 목표 gdid → stop → `user-data` 쿠키·스토리지 삭제 → `generatePersona` 재생성(성공 시만). 중지는 ctx cancel + 실행 중 프로필 `stop` + Node `AbortSignal`. 둘러보기: 랜덤 키워드 검색 → 스크롤(짧은 휠·가끔 위로·멈춤) → 결과 클릭 → 다른 검색/사이트로 이동(구글·네이버·유튜브는 예시). 목표 gdid는 지역 키워드. 타자 120~320ms. 상세 `warm-logs/`, UX: `docs/cookie-bot-ux.md`, 루틴: `docs/cookie-bot.md`
+- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): **WIP.** 지역 화면은 설정만, 실행은 모달. **전체실행**(`StartWarmup("*")`)은 모든 지역 프로필을 한 대기열·한 `warmConcurrency` 풀로 돌린다. 시작 직전 `proxies.txt`에서 대상 프로필 프록시를 강제 재배정·확인(`phase: proxy`, 모달: "프록시 갈아엎는중"). 세션: 둘러보기(~65%) → 목표 gdid → stop → `user-data` 쿠키·스토리지 삭제 → `generatePersona` 재생성(성공 시만). 중지는 ctx cancel + 실행 중 프로필 `stop` + Node `AbortSignal`. 둘러보기: 랜덤 키워드 검색 → 스크롤(짧은 휠·가끔 위로·멈춤) → 결과 클릭 → 다른 검색/사이트로 이동(구글·네이버·유튜브는 예시). 목표 gdid는 지역 키워드. 타자 120~320ms. Place 진입 전 `geolocation` 권한 자동 허용. 모바일 home은 전화→~10초→길찾기 무조건 탭. `goto` 타임아웃·프록시 끊김은 엔진 전환/스킵 후 연속 실패 시 종료. 상세 `warm-logs/`, UX: `docs/cookie-bot-ux.md`, 루틴: `docs/cookie-bot.md`
 
 ## 브랜딩
 

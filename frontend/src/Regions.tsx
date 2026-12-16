@@ -43,7 +43,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     const [busy, setBusy] = useState(false);
     const [stopping, setStopping] = useState(false);
     const [jobs, setJobs] = useState<JobRow[]>([]);
-    const [jobMeta, setJobMeta] = useState({done: 0, total: 0, fail: 0, label: ''});
+    const [jobMeta, setJobMeta] = useState({done: 0, total: 0, fail: 0, label: '', status: ''});
     const [concurrency, setConcurrency] = useState(2);
 
     const asDraft = (r: main.Region | RegionDraft): RegionDraft => ({
@@ -79,20 +79,43 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
         return EventsOn('warm:progress', (p: WarmProgress) => {
             if (p.phase === 'stopping') {
                 setStopping(true);
+                setJobMeta((m) => ({...m, status: p.message || '중지 중'}));
                 setJobs((prev) => prev.map((j) =>
-                    j.phase === 'running' || j.phase === 'wander' || j.phase === 'hunt'
+                    j.phase === 'running' || j.phase === 'wander' || j.phase === 'hunt' || j.phase === 'proxy'
                         ? {...j, phase: 'stopping'}
                         : j.phase === 'queued' ? {...j, phase: 'cancelled'} : j,
                 ));
                 return;
             }
-            if ((p.phase === 'done' || p.phase === 'stopped') && !p.profile) {
+            if (p.phase === 'proxy' && !p.profile) {
+                setBusy(true);
+                setJobMeta((m) => ({
+                    ...m,
+                    total: p.total || m.total,
+                    status: p.message || '프록시 갈아엎는중',
+                }));
+                return;
+            }
+            if ((p.phase === 'done' || p.phase === 'stopped' || p.phase === 'failed') && !p.profile) {
                 setBusy(false);
                 setStopping(false);
-                if (p.total) setJobMeta((m) => ({...m, total: p.total}));
+                setJobMeta((m) => ({
+                    ...m,
+                    total: p.total || m.total,
+                    status: p.message || (p.phase === 'failed' ? '실패' : ''),
+                }));
                 return;
             }
             if (!p.profile) return;
+            if (p.phase === 'proxy') {
+                setJobMeta((m) => ({
+                    ...m,
+                    total: p.total || m.total,
+                    status: p.message || '프록시 갈아엎는중',
+                }));
+            } else if (p.phase === 'running') {
+                setJobMeta((m) => ({...m, status: ''}));
+            }
             setJobs((prev) => {
                 const i = prev.findIndex((j) => j.profile === p.profile);
                 const row: JobRow = {
@@ -157,7 +180,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             region: p.group || '',
             phase: 'queued',
         })));
-        setJobMeta({done: 0, total: roster.length, fail: 0, label});
+        setJobMeta({done: 0, total: roster.length, fail: 0, label, status: ''});
         setSheet(true);
     };
 
@@ -165,13 +188,14 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
         setBusy(true);
         setStopping(false);
         setError('');
-        setJobs((prev) => prev.map((j) => ({...j, phase: 'queued'})));
-        setJobMeta((m) => ({...m, done: 0, fail: 0}));
+        setJobs((prev) => prev.map((j) => ({...j, phase: 'queued', message: undefined})));
+        setJobMeta((m) => ({...m, done: 0, fail: 0, status: '프록시 갈아엎는중'}));
         try {
             await StartWarmup(scope === 'all' ? '*' : draft.id, []);
         } catch (e) {
             setError(String(e));
             setBusy(false);
+            setJobMeta((m) => ({...m, status: ''}));
         }
     };
 
@@ -184,10 +208,14 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     const doneN = jobs.filter((j) => ['done', 'failed', 'stopped', 'cancelled'].includes(j.phase)).length;
     const failN = jobs.filter((j) => j.phase === 'failed').length;
     const pct = jobMeta.total ? Math.round((doneN / jobMeta.total) * 100) : 0;
-    const phaseLabel = (ph: string) => ({
-        queued: '대기', running: '실행', wander: '둘러보기', hunt: '목표',
-        done: '성공', failed: '실패', stopped: '중지', stopping: '중지 중', cancelled: '취소',
-    } as Record<string, string>)[ph] || ph;
+    const phaseLabel = (ph: string, msg?: string) => {
+        if (ph === 'proxy') return msg || '프록시 갈아엎는중';
+        if (ph === 'queued' && msg) return msg;
+        return ({
+            queued: '대기', running: '실행', wander: '둘러보기', hunt: '목표',
+            done: '성공', failed: '실패', stopped: '중지', stopping: '중지 중', cancelled: '취소',
+        } as Record<string, string>)[ph] || ph;
+    };
 
     return (
         <div className="regions">
@@ -277,7 +305,9 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                         <div className="warm-sheet-head">
                             <h2>{jobMeta.label || (scope === 'all' ? '전체실행' : draft.name)}</h2>
                             <span className={'warm-badge' + (busy ? (stopping ? ' stop' : ' run') : '')}>
-                                {busy ? (stopping ? '중지 중' : '실행 중') : '대기'}
+                                {busy
+                                    ? (stopping ? '중지 중' : (jobMeta.status?.includes('프록시') ? '프록시' : '실행 중'))
+                                    : '대기'}
                             </span>
                             <label className="warm-conc">동시 실행
                                 <input type="number" min={1} max={10} value={concurrency} disabled={busy}
@@ -297,6 +327,9 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                         </div>
                         <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>
                         <p className="hint warm-meta">
+                            {jobMeta.status
+                                ? <>{jobMeta.status} · </>
+                                : null}
                             {doneN}/{jobMeta.total}
                             {failN > 0 && ` · 실패 ${failN}`}
                             {' · '}끝나면 클린 + 지문 재생성
@@ -306,7 +339,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                                 <li key={j.profile}>
                                     {j.region && <span className="warm-rg">{j.region}</span>}
                                     <span className="warm-name">{j.profile}</span>
-                                    <span className={'warm-st ' + j.phase}>{phaseLabel(j.phase)}</span>
+                                    <span className={'warm-st ' + j.phase}>{phaseLabel(j.phase, j.message)}</span>
                                 </li>
                             ))}
                         </ul>

@@ -251,6 +251,10 @@
     color: var(--muted);
 }
 
+.warm-st.proxy {
+    color: #8a6d3b;
+}
+
 .warm-st.running,
 .warm-st.wander,
 .warm-st.hunt {

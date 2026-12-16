@@ -20,7 +20,7 @@ type WarmProgress struct {
 	Total   int    `json:"total"`
 	Profile string `json:"profile"`
 	Region  string `json:"region"`
-	Phase   string `json:"phase"` // queued | running | wander | hunt | done | failed | stopped | stopping
+	Phase   string `json:"phase"` // proxy | queued | running | wander | hunt | done | failed | stopped | stopping
 	Seconds int    `json:"seconds"`
 	Visits  int    `json:"visits"`
 	Message string `json:"message"`
@@ -228,6 +228,19 @@ func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 		}
 	}
 
+	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
+	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
+		a.log.fail("", "프록시 준비 실패: "+err.Error())
+		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
+		return
+	}
+	if ctx.Err() != nil {
+		a.log.add("", "쿠키 쌓기 중지: "+label)
+		emit(WarmProgress{Total: total, Phase: "stopped", Message: label})
+		return
+	}
+	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
+
 loop:
 	for i, task := range tasks {
 		if ctx.Err() != nil {
@@ -291,4 +304,85 @@ loop:
 		a.log.add("", msg)
 	}
 	emit(WarmProgress{Total: total, Phase: "done", Message: fmt.Sprintf("실패 %d", failed)})
+}
+
+// prepWarmProxies reshuffles saved proxies onto warm targets and probes each.
+func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(WarmProgress)) error {
+	pool := loadProxies(a.proxiesPath())
+	if len(pool) == 0 {
+		return errors.New("저장된 프록시가 없습니다. 프록시 목록을 먼저 저장해 주세요")
+	}
+	labels := make([]string, len(pool))
+	urlOf := map[string]string{}
+	for i, p := range pool {
+		labels[i] = p.Label
+		urlOf[p.Label] = p.URL
+	}
+	names := make([]string, len(tasks))
+	for i, t := range tasks {
+		names[i] = t.profile
+	}
+	assign := reshuffleProxies(names, labels)
+	order := append([]string(nil), labels...)
+	rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+
+	const maxTry = 5
+	const checkWait = 12 * time.Second
+
+	for i, t := range tasks {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		emit(WarmProgress{
+			Index: i + 1, Total: len(tasks), Profile: t.profile, Region: t.region.Name,
+			Phase: "proxy", Message: "프록시 갈아엎는중",
+		})
+		tried := map[string]bool{}
+		label := assign[t.profile]
+		ok := false
+		for try := 0; try < maxTry && try < len(order); try++ {
+			if tried[label] {
+				for _, cand := range order {
+					if !tried[cand] {
+						label = cand
+						break
+					}
+				}
+			}
+			tried[label] = true
+			if err := a.SetProfileProxy(t.profile, label); err != nil {
+				continue
+			}
+			checkCtx, cancel := context.WithTimeout(ctx, checkWait)
+			check, err := a.ab.CheckProxy(checkCtx, urlOf[label])
+			cancel()
+			if err == nil && check.OK {
+				a.ab.noteCheck(t.profile, check)
+				ok = true
+				break
+			}
+			if err != nil {
+				check.Error = err.Error()
+				check.Host = label
+			}
+			a.ab.noteCheck(t.profile, check)
+			// next candidate
+			for _, cand := range order {
+				if !tried[cand] {
+					label = cand
+					break
+				}
+			}
+		}
+		msg := "프록시 확인됨"
+		if !ok {
+			msg = "프록시 확인 실패 · 배정만 유지"
+		}
+		emit(WarmProgress{
+			Index: i + 1, Total: len(tasks), Profile: t.profile, Region: t.region.Name,
+			Phase: "queued", Message: msg,
+		})
+	}
+	a.log.add("", fmt.Sprintf("프록시 갈아엎기 완료: %d개", len(tasks)))
+	return nil
 }
