@@ -19,7 +19,8 @@ type WarmProgress struct {
 	Index   int    `json:"index"`
 	Total   int    `json:"total"`
 	Profile string `json:"profile"`
-	Phase   string `json:"phase"` // queued | running | wander | hunt | done | failed | stopped
+	Region  string `json:"region"`
+	Phase   string `json:"phase"` // queued | running | wander | hunt | done | failed | stopped | stopping
 	Seconds int    `json:"seconds"`
 	Visits  int    `json:"visits"`
 	Message string `json:"message"`
@@ -41,10 +42,16 @@ type WarmReport struct {
 	TargetsMissed []string         `json:"targetsMissed"`
 }
 
+type warmTask struct {
+	profile string
+	region  Region
+}
+
 type warmJob struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	busy   bool
+	active map[string]struct{}
 }
 
 func warmLogsDir() string {
@@ -79,16 +86,8 @@ func sanitizeFile(s string) string {
 	return string(b)
 }
 
-// StartWarmup runs cookie-bot for every name (or all profiles in the region when names is empty).
+// StartWarmup runs cookie-bot. regionID empty or "*" = all regions (전체실행).
 func (a *App) StartWarmup(regionID string, names []string) error {
-	region, ok := a.regions.get(regionID)
-	if !ok {
-		return errors.New("지역을 찾을 수 없습니다")
-	}
-	if len(region.Keywords) == 0 {
-		return errors.New("키워드가 없습니다")
-	}
-
 	a.warm.mu.Lock()
 	if a.warm.busy {
 		a.warm.mu.Unlock()
@@ -97,48 +96,120 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.warm.cancel = cancel
 	a.warm.busy = true
+	a.warm.active = map[string]struct{}{}
 	a.warm.mu.Unlock()
 
-	if len(names) == 0 {
-		listed, err := a.ab.ActiveProfiles(a.ctx)
-		if err != nil {
-			a.endWarm()
-			return err
-		}
-		for _, p := range listed {
-			if p.Group == region.Name {
-				names = append(names, p.UUID)
-			}
-		}
-	}
-	if len(names) == 0 {
+	tasks, label, err := a.warmTasks(regionID, names)
+	if err != nil {
 		a.endWarm()
-		return errors.New("이 지역에 속한 프로필이 없습니다. 프로필 그룹(지역)을 맞춰 주세요")
+		return err
+	}
+	if len(tasks) == 0 {
+		a.endWarm()
+		return errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
 	}
 
-	a.log.add("", fmt.Sprintf("쿠키 쌓기 시작: %s · %d개", region.Name, len(names)))
-	go a.runWarmup(ctx, region, names)
+	a.log.add("", fmt.Sprintf("쿠키 쌓기 시작: %s · %d개", label, len(tasks)))
+	go a.runWarmup(ctx, label, tasks)
 	return nil
+}
+
+func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, error) {
+	listed, err := a.ab.ActiveProfiles(a.ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	byGroup := map[string][]string{}
+	for _, p := range listed {
+		if p.Group == "" {
+			continue
+		}
+		byGroup[p.Group] = append(byGroup[p.Group], p.UUID)
+	}
+
+	all := regionID == "" || regionID == "*"
+	var regions []Region
+	if all {
+		regions, err = a.regions.list()
+		if err != nil {
+			return nil, "", err
+		}
+	} else {
+		region, ok := a.regions.get(regionID)
+		if !ok {
+			return nil, "", errors.New("지역을 찾을 수 없습니다")
+		}
+		regions = []Region{region}
+	}
+
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+
+	var tasks []warmTask
+	for _, region := range regions {
+		pool := byGroup[region.Name]
+		for _, name := range pool {
+			if len(want) > 0 && !want[name] {
+				continue
+			}
+			tasks = append(tasks, warmTask{profile: name, region: region})
+		}
+	}
+	label := "전체실행"
+	if !all && len(regions) == 1 {
+		label = regions[0].Name
+	}
+	return tasks, label, nil
 }
 
 func (a *App) endWarm() {
 	a.warm.mu.Lock()
 	a.warm.busy = false
 	a.warm.cancel = nil
+	a.warm.active = nil
 	a.warm.mu.Unlock()
 }
 
-// StopWarmup cancels the cookie-bot queue.
-func (a *App) StopWarmup() {
+func (a *App) trackWarm(name string, on bool) {
 	a.warm.mu.Lock()
-	cancel := a.warm.cancel
-	a.warm.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	defer a.warm.mu.Unlock()
+	if a.warm.active == nil {
+		return
+	}
+	if on {
+		a.warm.active[name] = struct{}{}
+	} else {
+		delete(a.warm.active, name)
 	}
 }
 
-func (a *App) runWarmup(ctx context.Context, region Region, names []string) {
+// StopWarmup cancels the queue and stops browsers still warming.
+func (a *App) StopWarmup() {
+	a.warm.mu.Lock()
+	cancel := a.warm.cancel
+	names := make([]string, 0, len(a.warm.active))
+	for n := range a.warm.active {
+		names = append(names, n)
+	}
+	a.warm.mu.Unlock()
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "warm:progress", WarmProgress{Phase: "stopping", Message: "중지 중"})
+	}
+	if cancel != nil {
+		cancel()
+	}
+	stopCtx := context.Background()
+	if a.ctx != nil {
+		stopCtx = context.WithoutCancel(a.ctx)
+	}
+	for _, name := range names {
+		_ = a.ab.Stop(stopCtx, name)
+	}
+}
+
+func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 	defer a.endWarm()
 	concurrency := a.store.warmConcurrency()
 	if concurrency < 1 {
@@ -149,6 +220,7 @@ func (a *App) runWarmup(ctx context.Context, region Region, names []string) {
 	var wg sync.WaitGroup
 	var failMu sync.Mutex
 	failed := 0
+	total := len(tasks)
 
 	emit := func(p WarmProgress) {
 		if a.ctx != nil {
@@ -157,11 +229,10 @@ func (a *App) runWarmup(ctx context.Context, region Region, names []string) {
 	}
 
 loop:
-	for i, name := range names {
+	for i, task := range tasks {
 		if ctx.Err() != nil {
 			break
 		}
-		// stagger starts a little so 70 profiles do not search the same thing together
 		stagger := time.Duration(rand.Intn(8)+1) * time.Second
 		if sleep(ctx, stagger) != nil {
 			break
@@ -172,12 +243,16 @@ loop:
 		case sem <- slot{}:
 		}
 		wg.Add(1)
-		index, profile := i+1, name
+		index, t := i+1, task
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			emit(WarmProgress{Index: index, Total: len(names), Profile: profile, Phase: "running"})
-			report, err := a.ab.Warm(ctx, profile, region, a.store.headless())
+			a.trackWarm(t.profile, true)
+			defer a.trackWarm(t.profile, false)
+			emit(WarmProgress{
+				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "running",
+			})
+			report, err := a.ab.Warm(ctx, t.profile, t.region, a.store.headless())
 			if err != nil {
 				failMu.Lock()
 				failed++
@@ -186,31 +261,34 @@ loop:
 				if ctx.Err() != nil {
 					phase = "stopped"
 				}
-				a.log.fail(profile, "쿠키 쌓기 실패: "+err.Error())
-				emit(WarmProgress{Index: index, Total: len(names), Profile: profile, Phase: phase, Message: err.Error()})
+				a.log.fail(t.profile, "쿠키 쌓기 실패: "+err.Error())
+				emit(WarmProgress{
+					Index: index, Total: total, Profile: t.profile, Region: t.region.Name,
+					Phase: phase, Message: err.Error(),
+				})
 				return
 			}
 			_ = writeWarmLog(report)
 			hit := len(report.TargetsHit)
-			a.log.add(profile, fmt.Sprintf("쿠키 쌓기 끝: %d분, 방문 %d, 목표 %d",
+			a.log.add(t.profile, fmt.Sprintf("쿠키 쌓기 끝: %d분, 방문 %d, 목표 %d",
 				report.Seconds/60, len(report.Actions), hit))
 			emit(WarmProgress{
-				Index: index, Total: len(names), Profile: profile, Phase: "done",
+				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "done",
 				Seconds: report.Seconds, Visits: len(report.Actions),
 			})
 		}()
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
-		a.log.add("", "쿠키 쌓기 중지")
-		emit(WarmProgress{Total: len(names), Phase: "stopped"})
+		a.log.add("", "쿠키 쌓기 중지: "+label)
+		emit(WarmProgress{Total: total, Phase: "stopped", Message: label})
 		return
 	}
-	msg := fmt.Sprintf("쿠키 쌓기 끝: %d개 중 실패 %d", len(names), failed)
+	msg := fmt.Sprintf("쿠키 쌓기 끝: %s · %d개 중 실패 %d", label, total, failed)
 	if failed > 0 {
 		a.log.fail("", msg)
 	} else {
 		a.log.add("", msg)
 	}
-	emit(WarmProgress{Total: len(names), Phase: "done", Message: fmt.Sprintf("실패 %d", failed)})
+	emit(WarmProgress{Total: total, Phase: "done", Message: fmt.Sprintf("실패 %d", failed)})
 }

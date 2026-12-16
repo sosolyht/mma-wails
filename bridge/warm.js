@@ -1,8 +1,48 @@
-// Cookie-bot: wander (Google/Naver) then hunt target place gdids. Returns a work report.
-import { readPersona } from 'anti-detect-browser'
-import { entryOf, readSettings, writeSettings } from './files.js'
+// Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
+import { rmSync, existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  defaultKernelVersion,
+  fetchRealDevice,
+  generatePersona,
+  readPersona,
+  writePersona,
+} from 'anti-detect-browser'
+import { dirOf, entryOf, readSettings, writeSettings } from './files.js'
+import { RANDOM_KEYWORDS } from './keywords.js'
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const WIPE = new Set([
+  'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
+  'IndexedDB', 'Service Worker', 'Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache',
+  'DawnWebGPUCache', 'History', 'History-journal', 'Login Data', 'Login Data-journal',
+  'Web Data', 'Web Data-journal', 'Visited Links', 'Sessions', 'File System',
+  'Service Worker', 'Site Characteristics Database', 'GCM Store',
+])
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortErr())
+      return
+    }
+    const t = setTimeout(resolve, ms)
+    const onAbort = () => {
+      clearTimeout(t)
+      reject(abortErr())
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function abortErr() {
+  const e = new Error('중지됨')
+  e.name = 'AbortError'
+  return e
+}
+
+function checkAbort(signal) {
+  if (signal?.aborted) throw abortErr()
+}
 
 function mulberry32(a) {
   return function () {
@@ -30,27 +70,44 @@ function between(rng, min, max) {
   return min + Math.floor(rng() * (max - min + 1))
 }
 
-async function humanType(page, selector, text, rng) {
+function regionKeywords(region) {
+  return (region?.keywords || []).map(String).filter(Boolean)
+}
+
+async function humanType(page, selector, text, rng, signal) {
+  checkAbort(signal)
   await page.click(selector, { timeout: 15000 }).catch(() => {})
   await page.fill(selector, '')
-  for (const ch of text) {
-    await page.type(selector, ch, { delay: between(rng, 60, 180) })
+  for (let i = 0; i < text.length; i++) {
+    checkAbort(signal)
+    const ch = text[i]
+    await page.type(selector, ch, { delay: between(rng, 120, 320) })
+    if (/\s/.test(ch) || rng() < 0.08) {
+      await sleep(between(rng, 200, 600), signal)
+    }
   }
 }
 
-async function gentleScroll(page, rng, times) {
-  for (let i = 0; i < times; i++) {
-    await page.mouse.wheel(0, between(rng, 200, 600))
-    await sleep(between(rng, 400, 1200))
+// Short flicks + occasional reverse + reading pauses (not one long dump).
+async function humanScroll(page, rng, signal, bursts) {
+  const n = bursts ?? between(rng, 3, 8)
+  for (let i = 0; i < n; i++) {
+    checkAbort(signal)
+    const up = rng() < 0.18
+    const delta = up ? -between(rng, 80, 240) : between(rng, 120, 480)
+    await page.mouse.wheel(0, delta)
+    await sleep(between(rng, 250, 900), signal)
+    if (rng() < 0.22) await sleep(between(rng, 500, 1600), signal)
   }
 }
 
-async function readAWhile(page, rng, stayMin, stayMax) {
+async function readAWhile(page, rng, stayMin, stayMax, signal) {
   const ms = between(rng, stayMin, stayMax) * 1000
   const end = Date.now() + ms
   while (Date.now() < end) {
-    await gentleScroll(page, rng, 1)
-    await sleep(between(rng, 800, 2000))
+    checkAbort(signal)
+    await humanScroll(page, rng, signal, between(rng, 1, 3))
+    await sleep(between(rng, 700, 2200), signal)
   }
 }
 
@@ -59,13 +116,169 @@ function isAdHref(href) {
   return /nid\.naver\.com|adcr\.naver|googleadservices|doubleclick|gclid=|n_media=|n_ad=/.test(href)
 }
 
+function kindOf(href) {
+  if (/youtube\.com|youtu\.be/.test(href)) return 'youtube'
+  if (/blog\.naver|cafe\.naver|m\.blog\.naver/.test(href)) return 'blog'
+  if (/daum\.net|tistory\.com/.test(href)) return 'blog'
+  return 'page'
+}
+
+async function collectLinks(page) {
+  return page.$$eval('a[href^="http"]', (as) =>
+    as.map((a) => a.href).filter((h) => h && h.startsWith('http')),
+  ).catch(() => [])
+}
+
+async function openHref(page, href, visited, actions, rng, stayMin, stayMax, signal) {
+  if (!href || visited.has(href) || isAdHref(href)) return false
+  visited.add(href)
+  await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+  actions.push({ do: 'open', kind: kindOf(href), url: href })
+  await readAWhile(page, rng, stayMin, stayMax, signal)
+  return true
+}
+
+async function searchGoogle(page, query, rng, signal, actions) {
+  await page.goto('https://www.google.com/', { waitUntil: 'domcontentloaded', timeout: 30000 })
+  await humanType(page, 'textarea[name="q"], input[name="q"]', query, rng, signal)
+  await page.keyboard.press('Enter')
+  await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {})
+  actions.push({ do: 'search', engine: 'google', query })
+  await humanScroll(page, rng, signal, between(rng, 2, 5))
+}
+
+async function searchNaver(page, query, rng, signal, actions, mobile) {
+  if (mobile) {
+    await page.goto(
+      `https://m.search.naver.com/search.naver?where=m&query=${encodeURIComponent(query)}`,
+      { waitUntil: 'domcontentloaded', timeout: 30000 },
+    )
+  } else {
+    await page.goto('https://www.naver.com/', { waitUntil: 'domcontentloaded', timeout: 30000 })
+    await humanType(page, '#query', query, rng, signal)
+    await page.keyboard.press('Enter')
+    await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {})
+  }
+  actions.push({ do: 'search', engine: 'naver', query, ui: mobile ? 'mobile' : 'pc' })
+  await humanScroll(page, rng, signal, between(rng, 2, 6))
+}
+
+async function searchYoutube(page, query, rng, signal, actions) {
+  await page.goto(
+    'https://www.youtube.com/results?search_query=' + encodeURIComponent(query),
+    { waitUntil: 'domcontentloaded', timeout: 30000 },
+  )
+  actions.push({ do: 'search', engine: 'youtube', query })
+  await humanScroll(page, rng, signal, between(rng, 2, 5))
+  const links = (await collectLinks(page)).filter((h) => /youtube\.com\/watch/.test(h))
+  return links
+}
+
+// One human-ish bout: search → scroll → open a few things → maybe switch site.
+async function wanderBout(page, rng, signal, actions, visited, stayMin, stayMax, mobile) {
+  const query = pick(rng, RANDOM_KEYWORDS)
+  const roll = rng()
+  // examples: google / naver / youtube — not exclusive forever
+  if (roll < 0.4) {
+    await searchGoogle(page, query, rng, signal, actions)
+  } else if (roll < 0.75) {
+    await searchNaver(page, query, rng, signal, actions, mobile)
+  } else {
+    const yt = await searchYoutube(page, query, rng, signal, actions)
+    const watch = yt.filter((h) => !visited.has(h)).slice(0, 8)
+    if (watch.length && rng() < 0.7) {
+      await openHref(page, pick(rng, watch), visited, actions, rng, Math.min(stayMin, 20), Math.min(stayMax, 45), signal)
+    }
+  }
+
+  // click 1~2 results from wherever we landed
+  const opens = between(rng, 1, 2)
+  for (let i = 0; i < opens; i++) {
+    checkAbort(signal)
+    const links = (await collectLinks(page))
+      .filter((h) => !isAdHref(h) && !visited.has(h))
+      .filter((h) => !/google\.[a-z.]+\/(search|maps|aclk)/.test(h))
+      .filter((h) => !/search\.naver\.com|nid\.naver/.test(h))
+      .slice(0, 20)
+    if (!links.length) break
+    await openHref(page, pick(rng, links), visited, actions, rng, stayMin, stayMax, signal)
+    if (rng() < 0.35) await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
+  }
+
+  // switch: was on google → type into naver (or the other way), or peek youtube
+  const next = rng()
+  const q2 = pick(rng, RANDOM_KEYWORDS)
+  if (next < 0.45) {
+    await searchNaver(page, q2, rng, signal, actions, mobile)
+    const links = (await collectLinks(page)).filter((h) => !isAdHref(h) && !visited.has(h)).slice(0, 15)
+    if (links.length && rng() < 0.75) {
+      await openHref(page, pick(rng, links), visited, actions, rng, stayMin, stayMax, signal)
+    }
+  } else if (next < 0.7) {
+    await searchGoogle(page, q2, rng, signal, actions)
+    const links = (await collectLinks(page)).filter((h) => !isAdHref(h) && !visited.has(h)).slice(0, 15)
+    if (links.length && rng() < 0.75) {
+      await openHref(page, pick(rng, links), visited, actions, rng, stayMin, stayMax, signal)
+    }
+  } else if (next < 0.9) {
+    const yt = await searchYoutube(page, q2, rng, signal, actions)
+    const watch = yt.filter((h) => !visited.has(h)).slice(0, 8)
+    if (watch.length) {
+      await openHref(page, pick(rng, watch), visited, actions, rng, Math.min(stayMin, 18), Math.min(stayMax, 40), signal)
+    }
+  } else {
+    // other places people wander into
+    const aside = pick(rng, [
+      'https://gall.dcinside.com/',
+      'https://www.daum.net/',
+      'https://section.blog.naver.com/BlogHome.naver',
+    ])
+    if (!visited.has(aside)) {
+      visited.add(aside)
+      await page.goto(aside, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+      actions.push({ do: 'open', kind: 'aside', url: aside })
+      await humanScroll(page, rng, signal, between(rng, 2, 5))
+      await sleep(between(rng, 800, 2000), signal)
+    }
+  }
+}
+
+export function wipeBrowserData(profileDir) {
+  const def = join(profileDir, 'user-data', 'Default')
+  if (!existsSync(def)) return
+  for (const name of readdirSync(def)) {
+    if (WIPE.has(name)) {
+      rmSync(join(def, name), { recursive: true, force: true })
+    }
+  }
+}
+
+async function regenPersona(dir, key, settings) {
+  const old = readPersona(dir)
+  const android = old?.deviceType === 'android'
+  const kernel = String(old?.kernelVersion || defaultKernelVersion().version)
+  const real = !!settings.real || android
+  let init
+  if (real) {
+    if (!key) throw new Error('Antibrow API 키가 없어 지문을 다시 만들 수 없습니다')
+    const device = await fetchRealDevice({ os: android ? 'android' : 'windows', key })
+    init = { deviceType: android ? 'android' : 'desktop', device }
+  } else {
+    init = { deviceType: 'desktop', os: 'windows', hardware: 'generated' }
+  }
+  writePersona(dir, generatePersona(Number(kernel), kernel, init))
+}
+
 /**
- * @param {{ sessions: Map, start: Function, stop: Function }} api
+ * @param {{ sessions: Map, start: Function, stop: Function, signal?: AbortSignal }} api
  */
 export async function warm(params, api) {
   const { profile, key, headless, region } = params
+  const signal = api.signal
   if (!profile) throw new Error('프로필 이름이 없습니다')
-  if (!region?.keywords?.length) throw new Error('키워드가 없습니다')
+  if (!RANDOM_KEYWORDS.length) throw new Error('랜덤 키워드가 없습니다')
+  const localKeywords = regionKeywords(region)
+  const huntKeywords = localKeywords.length ? localKeywords : RANDOM_KEYWORDS
 
   const warm = region.warm || {}
   const minutesMin = warm.minutesMin || 4
@@ -102,92 +315,22 @@ export async function warm(params, api) {
   const page = await context.newPage()
 
   let lastResult = 'done'
+  let aborted = false
   try {
-    // ---- wander ----
     while (Date.now() < wanderUntil) {
-      const engine = rng() < 0.45 ? 'google' : 'naver'
-      const query = pick(rng, region.keywords)
-      if (engine === 'google') {
-        await page.goto('https://www.google.com/', { waitUntil: 'domcontentloaded', timeout: 30000 })
-        const box = 'textarea[name="q"], input[name="q"]'
-        await humanType(page, box, query, rng)
-        await page.keyboard.press('Enter')
-        await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {})
-        actions.push({ do: 'search', engine: 'google', ui: 'pc', query })
-        await gentleScroll(page, rng, between(rng, 1, 3))
-        const links = await page.$$eval('a[href^="http"]', (as) =>
-          as.map((a) => a.href).filter((h) => !h.includes('google.') && !h.includes('youtube.com/results')),
-        )
-        const openable = links.filter((h) => !isAdHref(h) && !visited.has(h)).slice(0, 12)
-        if (openable.length && rng() < 0.75) {
-          const href = pick(rng, openable)
-          visited.add(href)
-          await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
-          const kind = /blog\.naver|cafe\.naver/.test(href) ? 'blog' : 'page'
-          actions.push({ do: 'open', kind, url: href })
-          await readAWhile(page, rng, stayMin, stayMax)
-        }
-      } else if (ui === 'mobile') {
-        const url = `https://m.search.naver.com/search.naver?where=m&query=${encodeURIComponent(query)}`
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
-        actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query })
-        await gentleScroll(page, rng, between(rng, 1, 4))
-        const links = await page.$$eval('a[href*="blog.naver"], a[href*="m.blog.naver"], a[href*="cafe.naver"]', (as) =>
-          as.map((a) => a.href),
-        )
-        const openable = links.filter((h) => !isAdHref(h) && !visited.has(h))
-        if (openable.length && rng() < 0.8) {
-          const href = pick(rng, openable)
-          visited.add(href)
-          await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
-          actions.push({ do: 'open', kind: 'blog', url: href })
-          await readAWhile(page, rng, stayMin, stayMax)
-        }
-      } else {
-        await page.goto('https://www.naver.com/', { waitUntil: 'domcontentloaded', timeout: 30000 })
-        await humanType(page, '#query', query, rng)
-        await page.keyboard.press('Enter')
-        await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {})
-        actions.push({ do: 'search', engine: 'naver', ui: 'pc', query })
-        await gentleScroll(page, rng, between(rng, 1, 4))
-        const links = await page.$$eval(
-          '#place-main-section-root a[href], a[href*="blog.naver"], a[href*="cafe.naver"]',
-          (as) => as.map((a) => ({ href: a.href, gdid: a.getAttribute('data-nlog-params') || '' })),
-        )
-        const content = links
-          .filter((x) => x.href && !isAdHref(x.href) && !visited.has(x.href) && !/map\.naver\.com/.test(x.href))
-          .map((x) => x.href)
-        if (content.length && rng() < 0.8) {
-          const href = pick(rng, content)
-          visited.add(href)
-          await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
-          actions.push({ do: 'open', kind: 'blog', url: href })
-          await readAWhile(page, rng, stayMin, stayMax)
-        }
-      }
-      if (rng() < 0.12) {
-        const aside = pick(rng, [
-          'https://www.youtube.com/results?search_query=' + encodeURIComponent(query),
-          'https://gall.dcinside.com/',
-        ])
-        if (!visited.has(aside)) {
-          visited.add(aside)
-          await page.goto(aside, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
-          actions.push({ do: 'open', kind: 'aside', url: aside })
-          await readAWhile(page, rng, Math.min(stayMin, 15), Math.min(stayMax, 35))
-        }
-      }
+      checkAbort(signal)
+      await wanderBout(page, rng, signal, actions, visited, stayMin, stayMax, ui === 'mobile')
     }
 
-    // ---- hunt targets ----
     const missed = [...targets]
     while (Date.now() < hardStop && (targets.length === 0 || missed.length > 0)) {
-      const query = pick(rng, region.keywords)
+      checkAbort(signal)
+      const query = pick(rng, huntKeywords)
       if (ui === 'mobile') {
         const listUrl = `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
         await page.goto(listUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
-        await gentleScroll(page, rng, between(rng, 2, 5))
+        await humanScroll(page, rng, signal, between(rng, 2, 5))
         const found = await page.$$eval('a[href*="/place/"]', (as) =>
           as.map((a) => {
             const m = a.href.match(/\/place\/(\d+)/)
@@ -211,23 +354,18 @@ export async function warm(params, api) {
         const visit = ['home', ...order.slice(0, between(rng, 1, 4))]
         const tabsVisited = []
         for (const tab of visit) {
+          checkAbort(signal)
           const path =
             tab === 'review'
               ? `https://m.place.naver.com/place/${hit.gdid}/review/visitor?entry=pll`
               : `https://m.place.naver.com/place/${hit.gdid}/${tab}?entry=pll`
           await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {})
           tabsVisited.push(tab)
-          await readAWhile(page, rng, stayMin, stayMax)
+          await readAWhile(page, rng, stayMin, stayMax, signal)
         }
         actions.push({
-          do: 'place',
-          gdid: hit.gdid,
-          target: missed.includes(hit.gdid),
-          ui: 'mobile',
-          entry: home,
-          tabsPresent,
-          tabsVisited,
-          tabsMissing: [],
+          do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
+          entry: home, tabsPresent, tabsVisited, tabsMissing: [],
         })
         if (missed.includes(hit.gdid)) {
           targetsHit.push(hit.gdid)
@@ -235,21 +373,20 @@ export async function warm(params, api) {
         }
       } else {
         await page.goto('https://www.naver.com/', { waitUntil: 'domcontentloaded', timeout: 30000 })
-        await humanType(page, '#query', query, rng)
+        await humanType(page, '#query', query, rng, signal)
         await page.keyboard.press('Enter')
         await page.waitForSelector('#place-main-section-root, a[href*="map.naver.com/p/entry/place"]', {
           timeout: 15000,
         }).catch(() => {})
         actions.push({ do: 'search', engine: 'naver', ui: 'pc', query })
-        await gentleScroll(page, rng, between(rng, 1, 4))
+        await humanScroll(page, rng, signal, between(rng, 2, 5))
         const found = await page.$$eval(
           '#place-main-section-root a[data-nlog-params], a[href*="map.naver.com/p/entry/place/"]',
           (as) =>
             as.map((a) => {
               let gdid = ''
               try {
-                const p = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
-                gdid = String(p.gdid || '')
+                gdid = String(JSON.parse(a.getAttribute('data-nlog-params') || '{}').gdid || '')
               } catch { /* */ }
               if (!gdid) {
                 const m = (a.href || '').match(/place\/(\d+)/)
@@ -263,7 +400,7 @@ export async function warm(params, api) {
         if (!hit) break
         const entryUrl = `https://map.naver.com/p/entry/place/${hit.gdid}`
         await page.goto(entryUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
-        await sleep(2000)
+        await sleep(2000, signal)
         const tabsPresent = await page.$$eval('a[href*="placePath"], a[role="tab"], a._tab-menu', (as) => {
           const names = new Set(['home'])
           for (const a of as) {
@@ -282,6 +419,7 @@ export async function warm(params, api) {
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
+          checkAbort(signal)
           const clicked = await page
             .locator(`a[data-nlog-area*="${tab}"], a[href*="${tab}"]`)
             .first()
@@ -293,17 +431,11 @@ export async function warm(params, api) {
             continue
           }
           tabsVisited.push(tab)
-          await readAWhile(page, rng, stayMin, stayMax)
+          await readAWhile(page, rng, stayMin, stayMax, signal)
         }
         actions.push({
-          do: 'place',
-          gdid: hit.gdid,
-          target: true,
-          ui: 'pc',
-          entry: entryUrl,
-          tabsPresent,
-          tabsVisited,
-          tabsMissing,
+          do: 'place', gdid: hit.gdid, target: true, ui: 'pc',
+          entry: entryUrl, tabsPresent, tabsVisited, tabsMissing,
         })
         targetsHit.push(hit.gdid)
         missed.splice(missed.indexOf(hit.gdid), 1)
@@ -313,9 +445,11 @@ export async function warm(params, api) {
 
     await page.close().catch(() => {})
   } catch (e) {
-    lastResult = 'failed'
+    aborted = e?.name === 'AbortError' || signal?.aborted
+    lastResult = aborted ? 'stopped' : 'failed'
     await page.close().catch(() => {})
     if (weStarted) await api.stop({ profile }).catch(() => {})
+    if (aborted) throw e
     throw e
   }
 
@@ -323,25 +457,42 @@ export async function warm(params, api) {
     await api.stop({ profile }).catch(() => {})
   }
 
+  // success only: wipe cookies/storage + new fingerprint
+  if (lastResult === 'done') {
+    try {
+      const dir = dirOf(profile)
+      wipeBrowserData(dir)
+      const settings = readSettings(dir)
+      await regenPersona(dir, key, settings)
+      settings.warm = {
+        ...(settings.warm || {}),
+        resetAt: Math.floor(Date.now() / 1000),
+        reset: 'clean+persona',
+      }
+      writeSettings(dir, settings)
+    } catch (e) {
+      lastResult = 'resetFailed'
+      actions.push({ do: 'reset', error: String(e?.message || e) })
+    }
+  }
+
   const endedAt = new Date().toISOString()
   const seconds = Math.max(1, Math.round((Date.now() - Date.parse(startedAt)) / 1000))
   const targetsMissed = targets.filter((t) => !targetsHit.includes(t))
   try {
-    const dir = entry?.dir
-    if (dir) {
-      const settings = readSettings(dir)
-      settings.warm = {
-        seconds,
-        visits: actions.length,
-        targetsHit: targetsHit.length,
-        lastAt: Math.floor(Date.now() / 1000),
-        lastResult,
-      }
-      writeSettings(dir, settings)
+    const dir = entry?.dir || dirOf(profile)
+    const settings = readSettings(dir)
+    settings.warm = {
+      ...(settings.warm || {}),
+      seconds,
+      visits: actions.length,
+      targetsHit: targetsHit.length,
+      lastAt: Math.floor(Date.now() / 1000),
+      lastResult,
     }
-  } catch {
-    // summary is best-effort; the warm-logs file is the source of truth
-  }
+    writeSettings(dir, settings)
+  } catch { /* best-effort */ }
+
   return {
     profile,
     region: region.name,

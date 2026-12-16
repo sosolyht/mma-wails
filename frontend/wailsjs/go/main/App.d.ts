@@ -96,4 +96,6 @@ export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
 
 export function WarmConcurrency():Promise<number>;
 
+export function WarmRandomKeywords():Promise<Array<string>>;
+
 export function WatchProfile(arg1:string):Promise<void>;

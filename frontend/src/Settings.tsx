@@ -1,13 +1,15 @@
 import {useEffect, useState} from 'react';
-import {ApiKeyMasked} from '../wailsjs/go/main/App';
+import {ApiKeyMasked, WarmRandomKeywords} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 
 export default function Settings({account, connection, headless, onMode}: {
     account?: main.Account, connection: {dot: string, text: string}, headless: boolean, onMode: (headless: boolean) => void,
 }) {
     const [key, setKey] = useState('');
+    const [keywords, setKeywords] = useState<string[]>([]);
     useEffect(() => {
         ApiKeyMasked().then(setKey).catch(() => {});
+        WarmRandomKeywords().then((list) => setKeywords(list ?? [])).catch(() => {});
     }, []);
 
     return (
@@ -29,6 +31,17 @@ export default function Settings({account, connection, headless, onMode}: {
                 <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
                 <div><dt>만료일</dt><dd>{account?.expiresAt ? new Date(account.expiresAt).toLocaleDateString('ko-KR') : '-'}</dd></div>
             </dl>
+            <div className="setting column">
+                <div>
+                    <h2>랜덤 키워드</h2>
+                    <p className="hint">
+                        쿠키 쌓기 둘러보기 검색에 씁니다 · 지금은 하드코딩 {keywords.length}개 (임시)
+                    </p>
+                </div>
+                <textarea className="warm-keywords" readOnly rows={12}
+                          value={keywords.join('\n')}
+                          aria-label="랜덤 키워드 목록"/>
+            </div>
         </section>
     );
 }

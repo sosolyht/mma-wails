@@ -38,9 +38,12 @@ import {
 } from './paid.js'
 import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
 import { warm as runWarm } from './warm.js'
+import { RANDOM_KEYWORDS } from './keywords.js'
 
 /** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, pausers?: any[], watch?: any}>} */
 const sessions = new Map()
+/** @type {Map<string, AbortController>} */
+const warmAborts = new Map()
 let sdk // one AntiDetectBrowser per API key
 let sdkKey = ''
 
@@ -235,6 +238,7 @@ function setProxy({ profile, proxy }) {
 }
 
 async function stop({ profile }) {
+  warmAborts.get(profile)?.abort()
   const s = sessions.get(profile)
   if (!s) return {}
   sessions.delete(profile)
@@ -558,7 +562,19 @@ async function stopAll() {
 }
 
 async function warm(params) {
-  return runWarm(params, { sessions, start, stop })
+  const profile = params?.profile
+  warmAborts.get(profile)?.abort()
+  const ac = new AbortController()
+  if (profile) warmAborts.set(profile, ac)
+  try {
+    return await runWarm(params, { sessions, start, stop, signal: ac.signal })
+  } finally {
+    if (profile && warmAborts.get(profile) === ac) warmAborts.delete(profile)
+  }
+}
+
+function warmKeywords() {
+  return { keywords: RANDOM_KEYWORDS }
 }
 
 const methods = {
@@ -568,6 +584,7 @@ const methods = {
   start,
   stop,
   warm,
+  warmKeywords,
   create,
   delete: remove,
   rename,

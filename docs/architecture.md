@@ -90,7 +90,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프로필을 켤 때마다 프록시를 확인해 안 되면 "프록시 연결 실패"를 남긴다 (Antibrow 프록시는 확인한 적 없을 때만)
 - 실행 때 Node.js·Browser SDK 설치 확인, API 키 입력(AppData), 로그 표시 (`setup.go`, `Setup.tsx`)
 - 자격 증명은 바이너리에 넣지 않는다. 이후 서버 로그인 시 `loadAPIKey`를 토큰 조회로 교체 예정
-- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): 지역별 키워드·목표 gdid를 `%AppData%\mma\regions.json`에 두고, 프로필 `group`=지역 이름으로 묶는다. 쿠키 쌓기는 해당 지역 프로필 전부 대기열에 올리고 `state.json`의 `warmConcurrency`(기본 2)만큼 동시에 돌린다. 한 세션은 구글·네이버 둘러보기 뒤 목표 플레이스(PC `map.naver.com` / 모바일 `m.place.naver.com`)로 들어가, 화면에 있는 탭만 무작위로 본다. 상세는 `%AppData%\mma\warm-logs/`, 요약은 `mma.json`의 `warm`. 진행은 `warm:progress` 이벤트. 설계: `docs/cookie-bot.md`
+- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): **WIP.** 지역 화면은 설정만, 실행은 모달. **전체실행**(`StartWarmup("*")`)은 모든 지역 프로필을 한 대기열·한 `warmConcurrency` 풀로 돌린다. 세션: 둘러보기(~65%) → 목표 gdid → stop → `user-data` 쿠키·스토리지 삭제 → `generatePersona` 재생성(성공 시만). 중지는 ctx cancel + 실행 중 프로필 `stop` + Node `AbortSignal`. 둘러보기: 랜덤 키워드 검색 → 스크롤(짧은 휠·가끔 위로·멈춤) → 결과 클릭 → 다른 검색/사이트로 이동(구글·네이버·유튜브는 예시). 목표 gdid는 지역 키워드. 타자 120~320ms. 상세 `warm-logs/`, UX: `docs/cookie-bot-ux.md`, 루틴: `docs/cookie-bot.md`
 
 ## 브랜딩
 

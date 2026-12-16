@@ -473,3 +473,8 @@ func (a *App) WarmConcurrency() int {
 func (a *App) SetWarmConcurrency(n int) error {
 	return a.store.setWarmConcurrency(n)
 }
+
+// WarmRandomKeywords returns the hardcoded wander search pool (temporary).
+func (a *App) WarmRandomKeywords() ([]string, error) {
+	return a.ab.WarmKeywords(a.ctx)
+}

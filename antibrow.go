@@ -393,6 +393,21 @@ func (c *antibrowClient) Warm(ctx context.Context, name string, region Region, h
 	return report, err
 }
 
+// WarmKeywords returns the hardcoded random wander keyword pool.
+func (c *antibrowClient) WarmKeywords(ctx context.Context) ([]string, error) {
+	raw, err := c.call(ctx, "warmKeywords", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Keywords []string `json:"keywords"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out.Keywords, nil
+}
+
 // Create makes a new local profile with its own fingerprint.
 func (c *antibrowClient) Create(ctx context.Context, name string) error {
 	return c.noted(name, "생성", func() error { return c.simple(ctx, bridgeCallTimeout, "create", name) })

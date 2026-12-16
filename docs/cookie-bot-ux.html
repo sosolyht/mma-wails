@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>쿠키봇 UX 시안 — 병무청</title>
+<style>
+  :root {
+    --bg: #eceff3;
+    --card: #ffffff;
+    --line: #d7dce4;
+    --text: #161a21;
+    --muted: #556070;
+    --hover: #f2f5f9;
+    --chosen: #e7f1ff;
+    --accent: #0a84ff;
+    --accent-deep: #0060c7;
+    --ok: #10b981;
+    --bad: #ef4444;
+    --warn: #d97706;
+    --mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #d8dde6;
+    color: var(--text);
+    font: 13px/1.45 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  }
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+  }
+  .intro h1 { margin: 0 0 6px; font-size: 22px; }
+  .intro p { margin: 0 0 18px; color: var(--muted); max-width: 62ch; }
+  .tabs {
+    display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap;
+  }
+  .tabs button {
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font: inherit;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .tabs button.on {
+    background: var(--chosen);
+    border-color: #b7d4ff;
+    color: var(--accent-deep);
+    font-weight: 700;
+  }
+  .panel { display: none; }
+  .panel.on { display: block; }
+  .note {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fff8e8;
+    border: 1px solid #f0d9a0;
+    color: #6b4e12;
+    font-size: 12px;
+  }
+  .note.ok {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+  }
+
+  /* app shell */
+  .shell {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    height: 560px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(22, 26, 33, 0.08);
+    position: relative;
+  }
+  .rail {
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 14px 0;
+    color: var(--muted);
+    background: var(--card);
+  }
+  .brand {
+    width: 42px; height: 42px; border-radius: 50%;
+    background: linear-gradient(145deg, #2a3140, #161a21);
+    margin-bottom: 12px; position: relative;
+  }
+  .brand::after {
+    content: ""; position: absolute; right: -1px; bottom: -1px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--ok); border: 2px solid var(--card);
+  }
+  .rail .nav {
+    width: 58px; padding: 9px 0 7px; border: 0; background: transparent;
+    color: inherit; font: 10px/1.2 inherit; cursor: default;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    border-radius: 10px;
+  }
+  .rail .nav.on { background: var(--hover); color: var(--text); font-weight: 700; }
+  .rail .ico {
+    width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 4px; opacity: .7;
+  }
+
+  .main {
+    display: grid;
+    grid-template-rows: 1fr 120px;
+    min-width: 0;
+    background: var(--bg);
+  }
+  .workspace {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    min-height: 0;
+    background: var(--card);
+  }
+  .list {
+    border-right: 1px solid var(--line);
+    padding: 0 12px 12px;
+    overflow: auto;
+  }
+  .list header, .edit header {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 24px; padding: 14px 0 12px;
+  }
+  .list h2, .edit h2 { margin: 0; font-size: 15px; }
+  .list ul { list-style: none; margin: 0; padding: 0; }
+  .list li button {
+    width: 100%; display: flex; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border: 0; border-radius: 8px;
+    background: transparent; font: inherit; text-align: left; cursor: pointer;
+  }
+  .list li button.on, .list li button:hover { background: var(--hover); }
+  .hint { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .edit {
+    padding: 0 16px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px;
+  }
+  label.field {
+    display: flex; flex-direction: column; gap: 4px;
+    font-size: 12px; font-weight: 600;
+  }
+  input, textarea {
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); font: inherit; font-weight: 400;
+  }
+  textarea { min-height: 72px; font-family: var(--mono); font-size: 12px; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .row .field { min-width: 100px; }
+  .act {
+    border: 1px solid var(--line); background: var(--card); border-radius: 8px;
+    padding: 7px 12px; font: inherit; cursor: pointer;
+  }
+  .act.start { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .act.danger { background: #fff; border-color: #f1b4b4; color: var(--bad); }
+  .act:disabled { opacity: .45; cursor: not-allowed; }
+  .log {
+    border-top: 1px solid var(--line);
+    background: #1e2330;
+    color: #c9d1d9;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 8px 12px;
+    overflow: auto;
+  }
+  .log .err { color: #f87171; }
+
+  /* after: CTA only in region */
+  .cta-box {
+    margin-top: 4px;
+    padding: 12px;
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    background: var(--hover);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .cta-box p { margin: 0; color: var(--muted); font-size: 12px; font-weight: 400; }
+
+  /* job sheet */
+  .sheet {
+    position: absolute; left: 72px; right: 0; bottom: 120px;
+    background: var(--card);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -8px 24px rgba(22,26,33,.12);
+    padding: 12px 16px 14px;
+    display: none;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .sheet.open { display: block; }
+  .sheet-head {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  }
+  .sheet-head h3 { margin: 0; font-size: 14px; flex: 1; }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  }
+  .badge.run { background: #e7f1ff; color: var(--accent-deep); }
+  .badge.stop { background: #fff4e5; color: var(--warn); }
+  .badge.done { background: #ecfdf5; color: #065f46; }
+  .progress {
+    height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 0 0 10px;
+  }
+  .progress > i {
+    display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px;
+    transition: width .35s ease;
+  }
+  .meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .jobs {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  }
+  .job {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 8px; background: var(--hover); font-size: 12px;
+  }
+  .job .rg {
+    flex: none; font-size: 10px; font-weight: 700; color: var(--accent-deep);
+    background: var(--chosen); padding: 1px 6px; border-radius: 999px;
+  }
+  .job .st {
+    margin-left: auto; font-size: 11px; font-weight: 700;
+  }
+  .list-actions {
+    display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+  }
+  .list-actions .act.start { width: 100%; }
+  .st.wait { color: var(--muted); }
+  .st.live { color: var(--accent-deep); }
+  .st.ok { color: var(--ok); }
+  .st.bad { color: var(--bad); }
+  .st.warn { color: var(--warn); }
+
+  .legend {
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 860px) {
+    .legend { grid-template-columns: 1fr; }
+    .jobs { grid-template-columns: 1fr; }
+  }
+  .cardish {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .cardish h4 { margin: 0 0 6px; font-size: 13px; }
+  .cardish p, .cardish li { margin: 0; color: var(--muted); font-size: 12px; }
+  .cardish ul { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <h1>쿠키봇 UX 시안</h1>
+    <p>
+      위 탭으로 <b>지금</b>과 <b>제안</b>을 바꿔 보세요. 제안 탭에서
+      「전체실행」또는 「이 지역으로…」→「중지」를 눌러 보세요.
+      <b>전체실행</b>은 모든 지역 프로필을 한 대기열로 돌립니다.
+    </p>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="on" data-tab="now" id="tab-now">① 지금 (어색함)</button>
+    <button type="button" data-tab="next" id="tab-next">② 제안 (설정 ≠ 작업)</button>
+  </div>
+
+  <!-- NOW -->
+  <div class="panel on" id="panel-now">
+    <p class="note">설정 폼 안에 동시 실행·시작·중지·한 줄 진행이 섞여 있습니다. 중지를 눌러도 실제로는 Node 세션이 안 끊깁니다.</p>
+    <div class="shell" aria-label="현재 UI 목업">
+      <aside class="rail">
+        <div class="brand" title="병무청"></div>
+        <button class="nav" type="button"><span class="ico"></span>프로필</button>
+        <button class="nav on" type="button"><span class="ico"></span>지역</button>
+        <button class="nav" type="button"><span class="ico"></span>프록시</button>
+        <button class="nav" type="button"><span class="ico"></span>설정</button>
+      </aside>
+      <div class="main">
+        <div class="workspace">
+          <aside class="list">
+            <header><h2>지역</h2><button class="act" type="button">+ 지역</button></header>
+            <ul>
+              <li><button type="button" class="on"><strong>일산서구</strong><span class="hint">70개</span></button></li>
+              <li><button type="button"><strong>동탄</strong><span class="hint">24개</span></button></li>
+            </ul>
+          </aside>
+          <section class="edit">
+            <header>
+              <h2>일산서구</h2>
+              <button class="act" type="button">저장</button>
+              <button class="act" type="button">삭제</button>
+            </header>
+            <label class="field">이름<input value="일산서구" readonly/></label>
+            <label class="field">키워드 <span class="hint">한 줄에 하나</span>
+              <textarea readonly>일산 도어락
+일산 정발산동 도어락
+도어락 리셋방법</textarea>
+            </label>
+            <label class="field">목표 gdid<textarea readonly>2028157751</textarea></label>
+            <div class="row">
+              <label class="field">최소 분<input value="4" readonly/></label>
+              <label class="field">최대 분<input value="9" readonly/></label>
+              <label class="field">머무는 초(최소)<input value="12" readonly/></label>
+              <label class="field">머무는 초(최대)<input value="55" readonly/></label>
+            </div>
+            <div class="row">
+              <label class="field">동시 실행 <span class="hint">← 전역인데 여기 있음</span>
+                <input value="2" readonly/>
+              </label>
+              <button class="act start" type="button" id="now-start">쿠키 쌓기 70개</button>
+              <button class="act danger" type="button" id="now-stop" hidden>중지</button>
+            </div>
+            <p class="hint" id="now-progress" hidden>진행 중 · 3/70 · 윈도우 복제#12 · wander · 일산 도어락 검색…</p>
+            <p class="hint">프로필 폼의 지역을 이 이름과 같게 고르면 쿠키 쌓기 대상이 됩니다.</p>
+          </section>
+        </div>
+        <div class="log">
+          <div>쿠키 쌓기 시작: 일산서구 · 70개</div>
+          <div id="now-log-extra"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NEXT -->
+  <div class="panel" id="panel-next">
+    <p class="note ok">필수: <b>전체실행</b> = 모든 지역을 한 대기열·한 동시실행 풀로. 프로필마다 자기 지역 키워드/gdid. 단일 지역 CTA도 같은 시트.</p>
+    <div class="shell" aria-label="제안 UI 목업">
+      <aside class="rail">
+        <div class="brand"></div>
+        <button class="nav" type="button"><span class="ico"></span>프로필</button>
+        <button class="nav on" type="button"><span class="ico"></span>지역</button>
+        <button class="nav" type="button"><span class="ico"></span>프록시</button>
+        <button class="nav" type="button"><span class="ico"></span>설정</button>
+      </aside>
+      <div class="main">
+        <div class="workspace">
+          <aside class="list">
+            <header><h2>지역</h2><button class="act" type="button">+ 지역</button></header>
+            <div class="list-actions">
+              <button class="act start" type="button" id="open-all">전체실행</button>
+            </div>
+            <ul>
+              <li><button type="button" class="on"><strong>일산서구</strong><span class="hint">70개</span></button></li>
+              <li><button type="button"><strong>동탄</strong><span class="hint">24개</span></button></li>
+            </ul>
+          </aside>
+          <section class="edit">
+            <header>
+              <h2>일산서구</h2>
+              <button class="act" type="button">저장</button>
+              <button class="act" type="button">삭제</button>
+            </header>
+            <label class="field">이름<input value="일산서구" readonly/></label>
+            <label class="field">키워드 <span class="hint">한 줄에 하나</span>
+              <textarea readonly>일산 도어락
+일산 정발산동 도어락
+도어락 리셋방법</textarea>
+            </label>
+            <label class="field">목표 gdid<textarea readonly>2028157751</textarea></label>
+            <div class="row">
+              <label class="field">최소 분<input value="4" readonly/></label>
+              <label class="field">최대 분<input value="9" readonly/></label>
+              <label class="field">머무는 초(최소)<input value="12" readonly/></label>
+              <label class="field">머무는 초(최대)<input value="55" readonly/></label>
+            </div>
+            <div class="cta-box">
+              <div>
+                <strong>이 지역만</strong>
+                <p>일산서구 70개 · 왼쪽 「전체실행」과 같은 시트, 범위만 다름</p>
+              </div>
+              <button class="act start" type="button" id="open-one">이 지역으로 쿠키 쌓기</button>
+            </div>
+            <p class="hint">프로필 폼의 지역이 이 이름과 같아야 대상이 됩니다.</p>
+          </section>
+        </div>
+        <div class="log" id="next-log">
+          <div>대기 중 — 작업을 시작하면 여기에도 남습니다</div>
+        </div>
+      </div>
+
+      <div class="sheet" id="sheet" role="dialog" aria-label="쿠키 쌓기 작업">
+        <div class="sheet-head">
+          <h3 id="job-title">전체실행</h3>
+          <span class="badge run" id="job-badge">대기</span>
+          <label class="field" style="min-width:88px;margin:0">동시 실행
+            <input type="number" value="2" min="1" max="10" style="width:64px" title="전 지역이 이 풀을 공유"/>
+          </label>
+          <button class="act start" type="button" id="job-start">시작</button>
+          <button class="act danger" type="button" id="job-stop" disabled>중지</button>
+          <button class="act" type="button" id="job-close">닫기</button>
+        </div>
+        <div class="progress" aria-hidden="true"><i id="job-bar"></i></div>
+        <div class="meta">
+          <span id="job-count">0 / 94</span>
+          <span id="job-fail">실패 0</span>
+          <span id="job-phase">아직 시작 전 · 프로필마다 자기 지역 설정</span>
+        </div>
+        <div class="jobs" id="job-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="cardish">
+      <h4>① → ②에서 바뀌는 것</h4>
+      <ul>
+        <li><b>전체실행</b> (필수, 전 지역 한 대기열) + 이 지역만 CTA</li>
+        <li>지역 폼에서 동시 실행·중지·한 줄 진행 제거</li>
+        <li>하단 시트 · 행마다 지역 배지 · 동시실행 풀 공유</li>
+        <li>중지 = stopping 후 브라우저까지 끊김</li>
+      </ul>
+    </div>
+    <div class="cardish">
+      <h4>아직 정할 것</h4>
+      <ul>
+        <li>작업 UI: 하단 시트(이 시안) / 모달 / 지역 탭 분할</li>
+        <li>1차: 프로필 체크 선택까지? (지역 범위 전체/단일은 확정)</li>
+        <li>중지 시 우리가 켠 브라우저만 끌지</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  const allProfiles = [
+    { name: '윈도우 복제#1', region: '일산서구' },
+    { name: '윈도우 복제#2', region: '동탄' },
+    { name: '안드로이드 복제#1', region: '일산서구' },
+    { name: '윈도우 복제#3', region: '동탄' },
+    { name: '윈도우 복제#4', region: '일산서구' },
+    { name: '안드로이드 복제#2', region: '동탄' },
+    { name: '윈도우 복제#5', region: '일산서구' },
+    { name: '윈도우 복제#6', region: '동탄' },
+  ];
+
+  document.querySelectorAll('.tabs button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b === btn));
+      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + btn.dataset.tab));
+    });
+  });
+
+  const nowStart = document.getElementById('now-start');
+  const nowStop = document.getElementById('now-stop');
+  const nowProgress = document.getElementById('now-progress');
+  const nowLog = document.getElementById('now-log-extra');
+  let nowTimer;
+  nowStart.addEventListener('click', () => {
+    nowStart.hidden = true;
+    nowStop.hidden = false;
+    nowProgress.hidden = false;
+    nowLog.innerHTML = '';
+    nowTimer = setInterval(() => {
+      nowLog.innerHTML = '<div class="err">중지 눌렀는데도 검색 계속 중… (warm.js abort 없음)</div>';
+    }, 1800);
+  });
+  nowStop.addEventListener('click', () => {
+    nowProgress.textContent = '중지됨 · 그런데 브라우저는 아직 검색 중';
+    nowLog.innerHTML = '<div class="err">Go ctx만 취소됨 → Node/Playwright는 수 분 더 돔</div>';
+    clearInterval(nowTimer);
+    setTimeout(() => {
+      nowStart.hidden = false;
+      nowStop.hidden = true;
+    }, 1200);
+  });
+
+  const sheet = document.getElementById('sheet');
+  const jobTitle = document.getElementById('job-title');
+  const jobList = document.getElementById('job-list');
+  const jobBar = document.getElementById('job-bar');
+  const jobBadge = document.getElementById('job-badge');
+  const jobCount = document.getElementById('job-count');
+  const jobPhase = document.getElementById('job-phase');
+  const jobStart = document.getElementById('job-start');
+  const jobStop = document.getElementById('job-stop');
+  const nextLog = document.getElementById('next-log');
+
+  let scope = 'all'; // all | one
+  let total = 94;
+  let states = [];
+  let runTimer;
+  let stopping = false;
+
+  function roster() {
+    if (scope === 'all') return allProfiles;
+    return allProfiles.filter((p) => p.region === '일산서구');
+  }
+
+  function baseStates() {
+    return roster().map((p) => ({ ...p, label: '대기', cls: 'wait' }));
+  }
+
+  function renderJobs(list) {
+    jobList.innerHTML = list.map((s) => `
+      <div class="job">
+        <span class="rg">${s.region}</span>
+        <span>${s.name}</span>
+        <span class="st ${s.cls}">${s.label}</span>
+      </div>`).join('');
+  }
+
+  function openSheet(nextScope) {
+    scope = nextScope;
+    total = scope === 'all' ? 94 : 70;
+    jobTitle.textContent = scope === 'all' ? '전체실행' : '쿠키 쌓기 · 일산서구';
+    jobCount.textContent = '0 / ' + total;
+    jobPhase.textContent = scope === 'all'
+      ? '아직 시작 전 · 프로필마다 자기 지역 설정'
+      : '아직 시작 전 · 이 지역만';
+    jobBadge.textContent = '대기';
+    jobBadge.className = 'badge run';
+    jobBar.style.width = '0%';
+    jobStart.disabled = false;
+    jobStop.disabled = true;
+    states = baseStates();
+    renderJobs(states);
+    sheet.classList.add('open');
+  }
+
+  document.getElementById('open-all').addEventListener('click', () => openSheet('all'));
+  document.getElementById('open-one').addEventListener('click', () => openSheet('one'));
+  document.getElementById('job-close').addEventListener('click', () => {
+    if (!jobStop.disabled && jobBadge.textContent === '실행 중') return;
+    sheet.classList.remove('open');
+  });
+
+  jobStart.addEventListener('click', () => {
+    stopping = false;
+    states = baseStates();
+    states[0] = { ...states[0], label: 'wander', cls: 'live' };
+    if (states[1]) states[1] = { ...states[1], label: 'hunt', cls: 'live' };
+    renderJobs(states);
+    jobBadge.textContent = '실행 중';
+    jobBadge.className = 'badge run';
+    jobStart.disabled = true;
+    jobStop.disabled = false;
+    jobPhase.textContent = '한 풀(동시 2) · 둘러보기 → 목표 gdid';
+    jobCount.textContent = '0 / ' + total;
+    jobBar.style.width = '8%';
+    const label = scope === 'all' ? '전체실행' : '일산서구';
+    nextLog.innerHTML = `<div>쿠키 쌓기 시작: ${label} · ${total}개 · 동시 2 (풀 공유)</div>`;
+
+    let done = 0;
+    clearInterval(runTimer);
+    runTimer = setInterval(() => {
+      if (stopping) return;
+      done = Math.min(total, done + 1);
+      jobCount.textContent = done + ' / ' + total;
+      jobBar.style.width = Math.round((done / total) * 100) + '%';
+      if (done >= 3 && states[0]) {
+        states[0] = { ...states[0], label: '성공', cls: 'ok' };
+        if (states[2]) states[2] = { ...states[2], label: 'wander', cls: 'live' };
+        renderJobs(states);
+      }
+      if (done >= total) {
+        clearInterval(runTimer);
+        jobBadge.textContent = '끝';
+        jobBadge.className = 'badge done';
+        jobPhase.textContent = '완료';
+        jobStart.disabled = false;
+        jobStop.disabled = true;
+      }
+    }, 280);
+  });
+
+  jobStop.addEventListener('click', () => {
+    stopping = true;
+    clearInterval(runTimer);
+    jobBadge.textContent = '중지 중';
+    jobBadge.className = 'badge stop';
+    jobPhase.textContent = '실행 중 프로필 중단 + 브라우저 종료…';
+    jobStop.disabled = true;
+    states = states.map((s) => s.cls === 'live'
+      ? { ...s, label: 'stopping', cls: 'warn' }
+      : s.cls === 'wait'
+        ? { ...s, label: '취소', cls: 'wait' }
+        : s);
+    renderJobs(states);
+    nextLog.innerHTML += '<div>쿠키 쌓기 중지 요청 → warm abort + stop</div>';
+
+    setTimeout(() => {
+      states = states.map((s) => s.cls === 'warn'
+        ? { ...s, label: '중지됨', cls: 'warn' }
+        : s);
+      renderJobs(states);
+      jobBadge.textContent = '중지됨';
+      jobPhase.textContent = '브라우저 종료 확인';
+      jobStart.disabled = false;
+      nextLog.innerHTML += '<div>쿠키 쌓기 중지 · 실행 중이던 세션 종료</div>';
+    }, 900);
+  });
+
+  openSheet('all');
+  sheet.classList.remove('open');
+</script>
+</body>
+</html>

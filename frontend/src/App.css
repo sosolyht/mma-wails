@@ -942,8 +942,27 @@ textarea:focus,
     border-top: 1px solid var(--line);
 }
 
+.setting.column {
+    flex-direction: column;
+    align-items: stretch;
+}
+
 .setting .hint {
     margin: 3px 0 0;
+}
+
+.warm-keywords {
+    width: 100%;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--hover, #f2f5f9);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    resize: vertical;
 }
 
 .state {

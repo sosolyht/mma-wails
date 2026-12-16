@@ -190,6 +190,10 @@ export function WarmConcurrency() {
   return window['go']['main']['App']['WarmConcurrency']();
 }
 
+export function WarmRandomKeywords() {
+  return window['go']['main']['App']['WarmRandomKeywords']();
+}
+
 export function WatchProfile(arg1) {
   return window['go']['main']['App']['WatchProfile'](arg1);
 }
