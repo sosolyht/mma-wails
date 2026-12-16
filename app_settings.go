@@ -1,0 +1,44 @@
+package main
+
+import (
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+func (a *App) Activity() []LogEntry {
+	return a.log.entries()
+}
+
+func (a *App) Headless() bool {
+	return a.store.headless()
+}
+
+func (a *App) SetHeadless(v bool) error {
+	return a.log.failed("", "시작 방식 저장", a.store.setHeadless(v))
+}
+
+func (a *App) ApiKeyMasked() string {
+	return maskKey(loadAPIKey())
+}
+
+func (a *App) SetApiKey(key string) error {
+	return a.log.failed("", "API 키 저장", saveAPIKey(key))
+}
+
+func (a *App) CheckSetup() []Dependency {
+	return a.setup.check(a.ctx)
+}
+
+func (a *App) Install(id string) error {
+	return a.log.failed("", id+" 설치", a.setup.install(a.ctx, id, func(line string) {
+		runtime.EventsEmit(a.ctx, "setup:log", line)
+	}))
+}
+
+func (a *App) LogError(message string) {
+	a.setup.logError(message)
+	a.log.fail("", "화면 오류: "+message)
+}
+
+func (a *App) SystemUsage() Usage {
+	return a.usage.read()
+}

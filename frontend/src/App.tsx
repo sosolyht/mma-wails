@@ -2,105 +2,28 @@ import {useEffect, useRef, useState} from 'react';
 import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
-import Flag from './Flag';
+import Card from './Card';
 import Icon from './Icon';
 import LiveScreen from './LiveScreen';
 import Log from './Log';
+import Menu, {Page} from './Menu';
 import ProfileForm, {FormTab} from './ProfileForm';
 import Proxies from './Proxies';
 import QuickCreate from './QuickCreate';
 import Regions from './Regions';
 import Settings from './Settings';
-import {proxyName} from './managed';
-import logo from './assets/logo.png';
+import Usage from './Usage';
+import {CHECK_AT_ONCE, CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
+import {copyName} from './format';
 import './App.css';
 
-const REFRESH_MS = 3000;
-const GB = 1024 ** 3;
-
-// the "start:progress" event; wails generates no type for events
+// 전체 시작 진행 상황 ("start:progress" 이벤트)
 type StartProgress = {done: number, total: number, wait: number};
-
-type Page = 'profiles' | 'regions' | 'proxies' | 'settings';
-const PAGES: [Page, 'profiles' | 'map' | 'proxy' | 'settings', string][] = [
-    ['profiles', 'profiles', '프로필'], ['regions', 'map', '지역'],
-    ['proxies', 'proxy', '프록시'], ['settings', 'settings', '설정'],
-];
-
-function startedAt(seconds: number) {
-    if (!seconds) return '';
-    return new Date(seconds * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
-}
-
-// A name not in use, for a copy: "이름 복사본", "이름 복사본 2", ...
-function copyName(name: string, taken: string[]) {
-    const base = `${name} 복사본`;
-    let next = base;
-    for (let n = 2; taken.includes(next); n++) next = `${base} ${n}`;
-    return next;
-}
-
-// Where the profile comes out, as last checked.
-function Exit({p, checking}: {p: main.Profile, checking: boolean}) {
-    if (!p.proxy) return <span className="exit-line">직접 연결</span>;
-    const c = p.check;
-    const via = proxyName(p.proxy);
-    if (checking) return <span className="exit-line">프록시 확인 중…</span>;
-    if (!c) return <span className="exit-line"><span className="mono">{via}</span></span>;
-    if (!c.ok) {
-        return <span className="exit-line" title={`${via} · ${c.error}`}><b className="bad">연결 안 됨</b><span className="mono">{via}</span></span>;
-    }
-    return (
-        <span className="exit-line" title={`${via} · ${[c.city, c.country].filter(Boolean).join(', ')} · ${c.latencyMs}ms`}>
-            <Flag code={c.countryCode} title={c.country}/><span className="mono">{c.ip}</span>
-        </span>
-    );
-}
-
-function Card({p, open, busy, checking, locked, onOpen, onToggle}: {
-    p: main.Profile, open: boolean, busy: boolean, checking: boolean, locked: boolean, onOpen: () => void, onToggle: () => void,
-}) {
-    const what = busy ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작';
-    return (
-        <li className="card" tabIndex={0} aria-current={open || undefined} onClick={onOpen}
-            onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen()}>
-            <span className="card-device" title={p.device === 'android' ? '안드로이드' : 'Windows'}>
-                <Icon name={p.device === 'android' ? 'phone' : 'desktop'}/>
-            </span>
-            <span className="card-body">
-                <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
-                <Exit p={p} checking={checking}/>
-                {p.running && (
-                    <span className="pills">
-                        <span className={p.paused ? 'pill wait' : 'pill live'}>{p.paused ? '일시정지' : `켜짐 ${startedAt(p.startTime)}`}</span>
-                    </span>
-                )}
-            </span>
-            <button className={p.running ? 'power on' : 'power'} disabled={busy || locked} title={what} aria-label={`${p.name} ${what}`}
-                    aria-busy={busy} onClick={(e) => {
-                        e.stopPropagation();
-                        onToggle();
-                    }}>
-                <Icon name={p.running ? 'stop' : 'play'}/>
-            </button>
-        </li>
-    );
-}
-
-function Meter({label, percent, detail}: {label: string, percent: number, detail: string}) {
-    return (
-        <span className="meter">
-            <span className="meter-label">{label}</span>
-            <span className="track"><span className={percent >= 90 ? 'fill high' : 'fill'} style={{width: `${percent}%`}}/></span>
-            <span className="meter-value">{detail}</span>
-        </span>
-    );
-}
 
 function App() {
     const [page, setPage] = useState<Page>('profiles');
     const [usage, setUsage] = useState<main.Usage>();
-    // undefined: not loaded yet, null: Antibrow bridge unreachable
+    // undefined: 아직 읽는 중, null: Antibrow 연결 안 됨
     const [profiles, setProfiles] = useState<main.Profile[] | null>();
     const refreshProfiles = async () => setProfiles(await Profiles());
 
@@ -116,7 +39,7 @@ function App() {
     const [entries, setEntries] = useState<main.LogEntry[]>([]);
     const nameOf = (uuid: string) => profiles?.find((p) => p.uuid === uuid)?.name ?? uuid;
     useEffect(() => {
-        const off = EventsOn('activity', (e: main.LogEntry) => setEntries((list) => [...list.slice(-2999), e]));
+        const off = EventsOn('activity', (e: main.LogEntry) => setEntries((list) => [...list.slice(1 - LOG_LINES), e]));
         Activity().then(setEntries).catch(() => {});
         return () => {
             off();
@@ -137,7 +60,7 @@ function App() {
             }
             if (stopped) return;
             setProfiles(next);
-            // scheduled after the answer, so slow calls never overlap
+            // 응답을 받은 뒤에 예약해야 요청이 겹치지 않는다
             timer = window.setTimeout(refresh, REFRESH_MS);
         };
         refresh();
@@ -149,7 +72,7 @@ function App() {
 
     const [proxies, setProxies] = useState<string[]>([]);
     const loadProxies = () => ProxyLabels().then(setProxies).catch(() => {});
-    // the plan; undefined until it is known, and while Antibrow cannot be reached
+    // 요금제. 아직 모르거나 연결이 안 되면 undefined
     const [account, setAccount] = useState<main.Account>();
     useEffect(() => {
         loadProxies();
@@ -160,14 +83,14 @@ function App() {
         SetHeadless(next).then(() => setHeadless(next)).catch((e) => setError(`시작 방식을 저장하지 못했습니다: ${e}`));
     };
 
-    // ---- what the middle and right columns show ----
+    // ---- 열려 있는 프로필 ----
 
-    // the open profile, or '' for a new one; the round makes the form load afresh
+    // 열린 프로필의 uuid, 새 프로필이면 ''. round가 바뀌면 폼을 새로 그린다
     const [open, setOpen] = useState('');
     const [round, setRound] = useState(0);
     const [tab, setTab] = useState<FormTab>('identity');
     const dirty = useRef(false);
-    // where to go once unsaved changes are given up
+    // '버리고 이동'을 누르면 열 프로필
     const [pending, setPending] = useState<string>();
     const show = (uuid: string) => {
         dirty.current = false;
@@ -184,7 +107,7 @@ function App() {
     };
     const current = profiles?.find((p) => p.uuid === open);
 
-    // ---- actions on one profile ----
+    // ---- 프로필 하나에 하는 일 ----
 
     const run = async (uuid: string, what: string, action: () => Promise<unknown>) => {
         clearMessages();
@@ -206,7 +129,7 @@ function App() {
         if (start) run(name, '시작', () => StartProfile(name));
     };
 
-    // 복제 makes the copy at once and opens it, so it can be named there
+    // 바로 복제하고 열어서 이름을 고칠 수 있게 한다
     const duplicate = (p: main.Profile) => {
         const to = copyName(p.name, (profiles ?? []).map((x) => x.name));
         run(p.uuid, '복제', async () => {
@@ -244,14 +167,14 @@ function App() {
         setImporting(false);
     };
 
-    // 삭제 was pressed once; a second press deletes
+    // 삭제는 두 번 눌러야 지워진다
     const [confirming, setConfirming] = useState(false);
     const confirmTimer = useRef<number>(undefined);
     const remove = (p: main.Profile) => {
         window.clearTimeout(confirmTimer.current);
         if (!confirming) {
             setConfirming(true);
-            confirmTimer.current = window.setTimeout(() => setConfirming(false), 4000);
+            confirmTimer.current = window.setTimeout(() => setConfirming(false), CONFIRM_MS);
             return;
         }
         setConfirming(false);
@@ -261,14 +184,14 @@ function App() {
         });
     };
 
-    // ---- the list ----
+    // ---- 프로필 목록 ----
 
     const [query, setQuery] = useState('');
     const q = query.trim().toLowerCase();
     const shown = (profiles ?? []).filter((p) => !q || [p.name, p.note].some((t) => t?.toLowerCase().includes(q)));
-    // 전체 시작 starts what is in sight
+    // 전체 시작은 검색에 걸린 프로필만 켠다
     const stoppedIds = shown.filter((p) => !p.running).map((p) => p.uuid);
-    // set while 전체 시작 runs
+    // 전체 시작 중일 때만 값이 있다
     const [batch, setBatch] = useState<StartProgress>();
     const startAll = async () => {
         clearMessages();
@@ -287,7 +210,7 @@ function App() {
         setBatch(undefined);
     };
 
-    // proxy checks under way, by profile; 프록시 확인 checks a few at a time
+    // 프록시를 확인 중인 프로필
     const [checking, setChecking] = useState<Record<string, boolean>>({});
     const [checkAll, setCheckAll] = useState<{done: number, total: number}>();
     const checkAllProxies = async () => {
@@ -309,7 +232,7 @@ function App() {
                 setCheckAll((c) => c && {...c, done: c.done + 1});
             }
         };
-        await Promise.all([worker(), worker(), worker(), worker()]);
+        await Promise.all(Array.from({length: CHECK_AT_ONCE}, worker));
         setCheckAll(undefined);
     };
 
@@ -319,24 +242,10 @@ function App() {
 
     return (
         <div id="App">
-            <nav className="rail" aria-label="메뉴">
-                <span className="brand" title={`Antibrow ${connection.text}`}>
-                    <img src={logo} alt="병무청"/><span className={`dot ${connection.dot}`}/>
-                </span>
-                {PAGES.map(([id, icon, label]) => (
-                    <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-                        <Icon name={icon} size={22}/>{label}
-                    </button>
-                ))}
-                {account && (
-                    <span className="plan" title={account.expiresAt ? `만료일 ${new Date(account.expiresAt).toLocaleDateString('ko-KR')}` : undefined}>
-                        <b>{account.plan ? account.plan[0].toUpperCase() + account.plan.slice(1) : '요금제'}</b>동시 {account.concurrency}개
-                    </span>
-                )}
-            </nav>
+            <Menu page={page} onPage={setPage} account={account} connection={connection}/>
 
             <main>
-                {/* pages stay mounted, so what was being typed is there on return */}
+                {/* 메뉴를 옮겨도 입력하던 내용이 남도록 숨기기만 한다 */}
                 <div className="columns" hidden={page !== 'profiles'}>
                     <section className="list" aria-label="프로필 목록">
                         <header>
@@ -433,11 +342,7 @@ function App() {
                     </div>
                 )}
                 <Log entries={entries} name={nameOf} selected={open}>
-                    <span className="meters">
-                        <Meter label="CPU" percent={Math.max(usage?.cpu ?? 0, 0)} detail={usage && usage.cpu >= 0 ? `${usage.cpu}%` : '-'}/>
-                        <Meter label="RAM" percent={usage?.memTotal ? Math.round(100 * usage.memUsed / usage.memTotal) : 0}
-                               detail={usage?.memTotal ? `${(usage.memUsed / GB).toFixed(1)} / ${(usage.memTotal / GB).toFixed(1)} GB` : '-'}/>
-                    </span>
+                    <Usage usage={usage}/>
                 </Log>
             </main>
         </div>

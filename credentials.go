@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// loadAPIKey returns ANTIBROW_API_KEY from .env (first hit), else AppData credentials.json.
+// .env의 ANTIBROW_API_KEY를 먼저 보고, 없으면 AppData의 credentials.json을 읽는다.
 func loadAPIKey() string {
 	if v := envValue(envDirs(), "ANTIBROW_API_KEY"); v != "" {
 		return v
@@ -33,7 +33,7 @@ func envValue(dirs []string, want string) string {
 	return ""
 }
 
-// envDirs is where .env is looked for: next to the executable, then the working directory.
+// .env를 찾는 순서: 실행 파일 폴더, 작업 폴더
 func envDirs() []string {
 	dirs := []string{}
 	if exe, err := os.Executable(); err == nil {

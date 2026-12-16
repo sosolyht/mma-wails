@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {ApiKeyMasked, WarmRandomKeywords} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
+import {capitalize, dateText} from './format';
 
 export default function Settings({account, connection, headless, onMode}: {
     account?: main.Account, connection: {dot: string, text: string}, headless: boolean, onMode: (headless: boolean) => void,
@@ -27,9 +28,9 @@ export default function Settings({account, connection, headless, onMode}: {
                 <span className="state"><span className={`dot ${connection.dot}`}/>{connection.text}</span>
             </div>
             <dl className="facts">
-                <div><dt>요금제</dt><dd>{account?.plan ? account.plan[0].toUpperCase() + account.plan.slice(1) : '-'}</dd></div>
+                <div><dt>요금제</dt><dd>{account?.plan ? capitalize(account.plan) : '-'}</dd></div>
                 <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
-                <div><dt>만료일</dt><dd>{account?.expiresAt ? new Date(account.expiresAt).toLocaleDateString('ko-KR') : '-'}</dd></div>
+                <div><dt>만료일</dt><dd>{account?.expiresAt ? dateText(account.expiresAt) : '-'}</dd></div>
             </dl>
             <div className="setting column">
                 <div>

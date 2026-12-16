@@ -14,27 +14,24 @@ import (
 	"time"
 )
 
-// telegram sends what went wrong to a Telegram chat. The token and chat live
-// in telegram.json next to the other settings, never in the program or in git.
+// telegram은 에러를 텔레그램으로 보낸다. 토큰은 AppData의 telegram.json에 둔다.
 type telegram struct {
 	path   string
-	api    string // https://api.telegram.org, a test points it elsewhere
+	api    string // 테스트에서는 가짜 서버 주소로 바꾼다
 	client *http.Client
 	now    func() time.Time
 
 	mu    sync.Mutex
 	token string
 	chat  string
-	sent  map[string]time.Time // message -> when it last went out
+	sent  map[string]time.Time // 메시지 -> 마지막으로 보낸 시각
 }
-
-const sameErrorEvery = time.Minute
 
 func openTelegram(path string) *telegram {
 	t := &telegram{
 		path:   path,
 		api:    "https://api.telegram.org",
-		client: &http.Client{Timeout: 15 * time.Second},
+		client: &http.Client{Timeout: telegramTimeout},
 		now:    time.Now,
 		sent:   map[string]time.Time{},
 	}
@@ -50,8 +47,7 @@ func openTelegram(path string) *telegram {
 	return t
 }
 
-// notify sends e when it is an error. label is the profile's name, if any.
-// Without a token it does nothing; the same error goes out once a minute.
+// notify는 에러만 보낸다. 토큰이 없으면 아무것도 하지 않는다. label은 프로필 이름.
 func (t *telegram) notify(e LogEntry, label string) error {
 	if !e.Error || t.token == "" {
 		return nil
@@ -63,14 +59,14 @@ func (t *telegram) notify(e LogEntry, label string) error {
 		return nil
 	}
 	t.sent[e.Message] = now
-	for m, at := range t.sent { // keep the map small
+	for m, at := range t.sent { // 오래된 기록 정리
 		if now.Sub(at) > sameErrorEvery {
 			delete(t.sent, m)
 		}
 	}
 	t.mu.Unlock()
 
-	text := "🔴 병무청"
+	text := "🔴 " + appName
 	if label != "" {
 		text += " · " + label
 	}
@@ -87,7 +83,7 @@ func (t *telegram) send(text string) error {
 	return err
 }
 
-// chatID is the saved chat, or the last one that wrote to the bot.
+// 저장된 채팅이 없으면 봇에게 마지막으로 말을 건 채팅을 쓴다.
 func (t *telegram) chatID() (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -123,7 +119,7 @@ func (t *telegram) save() {
 	_ = os.WriteFile(t.path, data, 0o600)
 }
 
-// call asks Telegram and hands the answer back. Errors never carry the token.
+// 오류 메시지에 토큰이 섞이지 않게 hide를 거친다.
 func (t *telegram) call(method string, form url.Values) ([]byte, error) {
 	res, err := t.client.PostForm(t.api+"/bot"+t.token+"/"+method, form)
 	if err != nil {

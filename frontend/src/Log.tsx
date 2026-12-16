@@ -6,11 +6,10 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', {hour: '2
 type Props = {
     entries: main.LogEntry[];
     name: (uuid: string) => string;
-    selected: string; // the profile that is open, or ''
-    children?: ReactNode; // what stands at the right of the title
+    selected: string; // 열려 있는 프로필, 없으면 ''
+    children?: ReactNode; // 제목 오른쪽에 들어갈 내용
 };
 
-// Always at the bottom of the window: every browser, or only the one that is open.
 export default function Log({entries, name, selected, children}: Props) {
     const list = useRef<HTMLOListElement>(null);
     const atBottom = useRef(true);
@@ -19,7 +18,7 @@ export default function Log({entries, name, selected, children}: Props) {
     const only = mine && selected;
     const lines = entries.filter((e) => (!only || e.uuid === selected) && (!errors || e.error));
 
-    // follow new lines, unless the reader scrolled up
+    // 위로 올려 보고 있을 때는 자동으로 내리지 않는다
     useEffect(() => {
         if (list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
     }, [entries, only, errors]);

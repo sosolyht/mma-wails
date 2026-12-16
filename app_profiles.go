@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// Profiles는 프로필 목록을 돌려준다. 켜진 것이 먼저 온다.
+func (a *App) Profiles() ([]Profile, error) {
+	a.listMu.Lock()
+	defer a.listMu.Unlock()
+	listed, err := a.ab.ActiveProfiles(a.ctx)
+	if err != nil {
+		if err.Error() != a.listErr {
+			a.listErr = err.Error()
+			_ = a.log.failed("", "Antibrow 연결", err)
+		}
+		return nil, err
+	}
+	if a.listErr != "" {
+		a.listErr = ""
+		a.log.add("", "Antibrow 다시 연결됨")
+	}
+	var on []Profile
+	for _, p := range listed {
+		if p.Running {
+			on = append(on, p)
+		}
+	}
+	a.log.observe(on)
+	for _, p := range listed {
+		a.names.Store(p.UUID, p.Name)
+	}
+	return listed, nil
+}
+
+func (a *App) StartProfile(uuid string) error {
+	return a.ab.Start(a.ctx, uuid, a.store.headless())
+}
+
+func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
+	a.batchMu.Lock()
+	if a.cancelBatch != nil {
+		a.batchMu.Unlock()
+		return nil, a.log.failed("", "전체 시작", errors.New("이미 전체 시작 중입니다"))
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.cancelBatch = cancel
+	a.batchMu.Unlock()
+	defer func() {
+		a.batchMu.Lock()
+		a.cancelBatch = nil
+		a.batchMu.Unlock()
+		cancel()
+	}()
+
+	a.log.add("", fmt.Sprintf("전체 시작 %d개", len(uuids)))
+	waiting := false
+	failed := a.ab.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+		if p.Wait > 0 && !waiting {
+			a.log.add("", fmt.Sprintf("동시 실행 한도, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
+		}
+		waiting = p.Wait > 0
+		runtime.EventsEmit(a.ctx, "start:progress", p)
+	}, sleep)
+	if ctx.Err() != nil {
+		a.log.add("", "전체 시작 중지")
+	} else {
+		a.log.add("", fmt.Sprintf("전체 시작 끝, 실패 %d개", len(failed)))
+	}
+	return failed, nil
+}
+
+func (a *App) CancelStartAll() {
+	a.batchMu.Lock()
+	defer a.batchMu.Unlock()
+	if a.cancelBatch != nil {
+		a.cancelBatch()
+	}
+}
+
+func (a *App) StopProfile(uuid string) error {
+	return a.ab.Stop(a.ctx, uuid)
+}
+
+// 실시간 화면은 "frame:<이름>" 이벤트로 보낸다.
+func (a *App) WatchProfile(uuid string) error {
+	return a.ab.Watch(a.ctx, uuid)
+}
+
+func (a *App) UnwatchProfile(uuid string) error {
+	return a.ab.Unwatch(a.ctx, uuid)
+}
+
+// Kernels는 고를 수 있는 Chrome 버전 목록이다.
+func (a *App) Kernels() (KernelList, error) {
+	return a.ab.Kernels(a.ctx)
+}
+
+// DraftIdentity는 만들기 폼에 미리 보여 줄 지문이다. 저장하지 않는다.
+func (a *App) DraftIdentity(fp Fingerprint) (Draft, error) {
+	return a.ab.Draft(a.ctx, fp)
+}
+
+func (a *App) CreateProfile(form ProfileForm) error {
+	params, err := formParams(form, loadProxies(a.proxiesPath()))
+	if err != nil {
+		return a.log.failed(form.Name, "생성", err)
+	}
+	params["fingerprint"] = form.Fingerprint
+	if form.Persona != nil {
+		params["persona"] = form.Persona
+	}
+	return a.ab.CreateWith(a.ctx, params)
+}
+
+// 진행 상황은 "quick:progress" 이벤트로 보낸다.
+func (a *App) QuickCreate(plan QuickPlan) (QuickResult, error) {
+	if !a.quickBusy.CompareAndSwap(false, true) {
+		return QuickResult{}, a.log.failed("", "빠른 생성", errors.New("이미 만드는 중입니다"))
+	}
+	defer a.quickBusy.Store(false)
+	a.quickStop.Store(false)
+	return a.ab.QuickCreate(a.ctx, plan, loadProxies(a.proxiesPath()), a.quickStop.Load, func(p QuickProgress) {
+		runtime.EventsEmit(a.ctx, "quick:progress", p)
+	}), nil
+}
+
+// 만들고 있던 프로필까지는 마치고 멈춘다.
+func (a *App) StopQuickCreate() {
+	a.quickStop.Store(true)
+}
+
+func (a *App) ProfileDetail(name string) (ProfileDetail, error) {
+	return a.ab.Detail(a.ctx, name)
+}
+
+// 이름과 Chrome 버전은 정지한 프로필만 바꿀 수 있다. 나머지는 다음 시작부터 적용된다.
+func (a *App) UpdateProfile(name string, form ProfileForm) error {
+	params, err := formParams(form, loadProxies(a.proxiesPath()))
+	if err != nil {
+		return a.log.failed(name, "설정 저장", err)
+	}
+	if form.Kernel != "" {
+		params["kernel"] = form.Kernel
+	}
+	return a.ab.Update(a.ctx, name, params)
+}
+
+// 설정은 그대로 복사하고 지문은 새로 만든다.
+func (a *App) DuplicateProfile(name, to string) error {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return errors.New("새 이름을 입력해 주세요")
+	}
+	return a.ab.Duplicate(a.ctx, name, to)
+}
+
+const archiveFilter = "*.fpprofile"
+
+// 저장한 파일 경로를 돌려준다. 취소하면 "".
+func (a *App) ExportProfile(name string) (string, error) {
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           name + " 내보내기",
+		DefaultFilename: name + ".fpprofile",
+		Filters:         []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
+	})
+	if err != nil || path == "" {
+		return "", a.log.failed(name, "내보내기", err)
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".fpprofile") {
+		path += ".fpprofile"
+	}
+	return path, a.ab.Export(a.ctx, name, path)
+}
+
+// 가져온 프로필 이름을 돌려준다. 취소하면 "".
+func (a *App) ImportProfile() (string, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "프로필 가져오기",
+		Filters: []runtime.FileFilter{{DisplayName: "Antibrow 프로필 (*.fpprofile)", Pattern: archiveFilter}},
+	})
+	if err != nil || path == "" {
+		return "", a.log.failed("", "가져오기", err)
+	}
+	return a.ab.Import(a.ctx, path)
+}
+
+func (a *App) PauseProfile(name string) error {
+	return a.ab.Pause(a.ctx, name)
+}
+
+func (a *App) ResumeProfile(name string) error {
+	return a.ab.Resume(a.ctx, name)
+}
+
+func (a *App) DeleteProfile(name string) error {
+	return a.ab.Delete(a.ctx, name)
+}

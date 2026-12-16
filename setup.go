@@ -20,14 +20,14 @@ import (
 //go:embed bridge/index.js bridge/paid.js bridge/files.js bridge/warm.js bridge/keywords.js bridge/package.json
 var bridgeFS embed.FS
 
-// bootstrapWinget installs winget with Microsoft's own PowerShell module.
+// winget이 없는 PC에서 winget을 설치하는 PowerShell 명령
 const bootstrapWinget = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ` +
 	`[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; ` +
 	`Write-Output 'NuGet 공급자 설치'; Install-PackageProvider -Name NuGet -Force | Out-Null; ` +
 	`Write-Output 'Microsoft.WinGet.Client 모듈 설치'; Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force; ` +
 	`Write-Output 'winget 설치'; Repair-WinGetPackageManager -AllUsers; Write-Output 'winget 설치 완료'`
 
-// Dependency is a program 병무청 needs on this computer.
+// Dependency는 실행에 필요한 프로그램이다.
 type Dependency struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -36,7 +36,7 @@ type Dependency struct {
 }
 
 type setup struct {
-	dir  string // AppData/mma — bridge and setup.log live here
+	dir  string // %AppData%\mma. bridge 폴더와 setup.log가 들어간다
 	busy sync.Mutex
 
 	nodePath    func() string
@@ -52,7 +52,7 @@ func newSetup(dir string) *setup {
 	}
 }
 
-// check reports each dependency, in the order the UI lists them.
+// check는 화면에 보이는 순서대로 설치 상태를 돌려준다.
 func (s *setup) check(ctx context.Context) []Dependency {
 	node := Dependency{ID: "node", Name: "Node.js"}
 	if path := s.nodePath(); path != "" {
@@ -70,7 +70,7 @@ func (s *setup) check(ctx context.Context) []Dependency {
 	return all
 }
 
-// install installs one dependency, sending every output line to show and setup.log.
+// install은 하나를 설치하면서 출력을 화면(show)과 setup.log에 남긴다.
 func (s *setup) install(ctx context.Context, id string, show func(string)) (err error) {
 	if !s.busy.TryLock() {
 		return errors.New("다른 설치가 진행 중입니다")
@@ -159,7 +159,7 @@ func writeLog(w io.Writer, line string) {
 	fmt.Fprintf(w, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), line)
 }
 
-// logError saves an error from the screen, which would otherwise be lost.
+// 화면(React)에서 난 오류를 setup.log에 남긴다.
 func (s *setup) logError(message string) {
 	file, err := s.openLog()
 	if err != nil {
@@ -169,7 +169,7 @@ func (s *setup) logError(message string) {
 	writeLog(file, "화면 오류: "+message[:min(len(message), 4000)])
 }
 
-// lineWriter turns program output into lines; progress redraws end in \r.
+// lineWriter는 프로그램 출력을 한 줄씩 나눈다. 진행률 표시는 \r로 끝난다.
 type lineWriter struct {
 	emit func(string)
 	rest []byte
@@ -217,7 +217,7 @@ func runLogged(ctx context.Context, log func(string), name string, args ...strin
 	return err
 }
 
-// nodePath finds node.exe; PATH is not refreshed for a running program after an install.
+// 설치 직후에는 PATH에 아직 없어서 기본 설치 폴더도 확인한다.
 func nodePath() string {
 	if path, err := exec.LookPath("node"); err == nil {
 		return path
@@ -229,7 +229,7 @@ func nodePath() string {
 	return ""
 }
 
-// wingetPath finds winget.exe, also right after it has been installed.
+// nodePath와 같은 이유로 기본 설치 폴더도 확인한다.
 func wingetPath() string {
 	if path, err := exec.LookPath("winget"); err == nil {
 		return path

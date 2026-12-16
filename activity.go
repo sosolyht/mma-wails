@@ -13,30 +13,29 @@ import (
 	"time"
 )
 
-// LogEntry is one line of the activity log. UUID is empty for app-wide lines.
+// LogEntry는 로그 한 줄이다. 프로필과 상관없는 로그는 UUID가 비어 있다.
 type LogEntry struct {
-	Time    int64  `json:"time"` // Unix milliseconds
+	Time    int64  `json:"time"` // 유닉스 시간(ms)
 	UUID    string `json:"uuid"`
 	Message string `json:"message"`
-	Error   bool   `json:"error,omitempty"` // something failed
+	Error   bool   `json:"error,omitempty"`
 }
 
-// activity keeps what happened to the browsers, on screen and in files. Lines
-// are never thrown away: a full file is set aside under the time it was closed.
+// activity는 로그를 메모리(화면용)와 파일에 남긴다.
 type activity struct {
 	path     string
-	keep     int           // lines held for the screen
-	maxBytes int64         // the file is set aside once it grows past this
-	secret   func() string // the API key, kept out of every line
+	keep     int           // 화면용으로 들고 있을 줄 수
+	maxBytes int64         // 넘으면 새 파일로 바꾼다
+	secret   func() string // API 키. 로그에서 가린다
 	sink     func(LogEntry)
 
 	mu      sync.Mutex
 	list    []LogEntry
-	running map[string]bool // nil until the first observe
+	running map[string]bool // 처음 observe 전에는 nil
 }
 
 func openActivity(path string) *activity {
-	a := &activity{path: path, keep: 3000, maxBytes: 5 << 20}
+	a := &activity{path: path, keep: logKeepLines, maxBytes: logMaxBytes}
 	f, err := os.Open(path)
 	if err != nil {
 		return a
@@ -45,7 +44,7 @@ func openActivity(path string) *activity {
 	for lines := bufio.NewScanner(f); lines.Scan(); {
 		var e LogEntry
 		if json.Unmarshal(lines.Bytes(), &e) == nil {
-			// lines of older versions carry no mark
+			// 예전 버전 로그에는 error 값이 없다
 			e.Error = e.Error || strings.Contains(e.Message, "실패: ")
 			a.list = append(a.list, e)
 		}
@@ -60,15 +59,13 @@ func (a *activity) trim() {
 	}
 }
 
-const maxMessage = 2000
-
 var (
 	urlLogin  = regexp.MustCompile(`(\w+://)[^/\s@]+@`)
 	wsAddress = regexp.MustCompile(`wss?://\S+`)
 	debugPort = regexp.MustCompile(`(--remote-debugging-port=)\d+`)
 )
 
-// clean makes a message one line without passwords, the key or a way into a browser.
+// clean은 한 줄로 만들고 비밀번호, API 키, 브라우저 접속 주소를 가린다.
 func (a *activity) clean(message string) string {
 	message = strings.Join(strings.Fields(message), " ")
 	if a.secret != nil {
@@ -87,10 +84,9 @@ func (a *activity) clean(message string) string {
 
 func (a *activity) add(uuid, message string) { a.note(uuid, message, false) }
 
-// fail notes something that went wrong.
 func (a *activity) fail(uuid, message string) { a.note(uuid, message, true) }
 
-// failed notes err, if there is one, as "<what> 실패: ..." and hands it back.
+// failed는 err가 있으면 "<what> 실패: ..."로 남기고, err를 그대로 돌려준다.
 func (a *activity) failed(uuid, what string, err error) error {
 	if err != nil {
 		a.fail(uuid, what+" 실패: "+err.Error())
@@ -110,7 +106,7 @@ func (a *activity) note(uuid, message string, failed bool) {
 	}
 }
 
-// write is best effort: a full disk must not stop the browsers.
+// 파일에 못 써도 앱은 계속 돌아야 하므로 오류는 무시한다.
 func (a *activity) write(e LogEntry) {
 	data, err := json.Marshal(e)
 	if err != nil || os.MkdirAll(filepath.Dir(a.path), 0o700) != nil {
@@ -127,7 +123,7 @@ func (a *activity) write(e LogEntry) {
 	_, _ = f.Write(append(data, '\n'))
 }
 
-// aside is a name no older file has: activity-20261215-143012.log
+// aside는 겹치지 않는 보관용 이름을 만든다. 예: activity-20261215-143012.log
 func (a *activity) aside() string {
 	ext := filepath.Ext(a.path)
 	base := strings.TrimSuffix(a.path, ext) + time.Now().Format("-20060102-150405")
@@ -145,8 +141,7 @@ func (a *activity) entries() []LogEntry {
 	return append([]LogEntry{}, a.list...)
 }
 
-// observe notes which browsers turned on or off since the last list,
-// whether 병무청 or somebody else did it.
+// observe는 지난 목록과 비교해서 켜지고 꺼진 프로필을 로그에 남긴다.
 func (a *activity) observe(running []Profile) {
 	now := map[string]bool{}
 	for _, p := range running {

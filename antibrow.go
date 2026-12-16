@@ -53,6 +53,8 @@ type bridgeEvent struct {
 	Event   string      `json:"event"`
 	Profile string      `json:"profile"`
 	Data    string      `json:"data"`
+	Message string      `json:"message"`
+	Fail    bool        `json:"fail"`
 	Check   *ProxyCheck `json:"check"`
 }
 

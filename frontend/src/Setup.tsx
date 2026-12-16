@@ -2,10 +2,10 @@ import {ReactNode, useEffect, useRef, useState} from 'react';
 import {ApiKeyMasked, CheckSetup, Install, SetApiKey} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {EventsOn} from '../wailsjs/runtime/runtime';
+import {SETUP_LOG_LINES} from './config';
 import './Setup.css';
 
-const LOG_LINES = 500;
-const ORDER = ['node', 'antibrow'];
+const ORDER = ['node', 'antibrow']; // 설치 순서
 
 function Setup({children}: {children: ReactNode}) {
     const [deps, setDeps] = useState<main.Dependency[]>();
@@ -18,7 +18,7 @@ function Setup({children}: {children: ReactNode}) {
     const logEnd = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        const off = EventsOn('setup:log', (line: string) => setLog((l) => [...l.slice(1 - LOG_LINES), line]));
+        const off = EventsOn('setup:log', (line: string) => setLog((l) => [...l.slice(1 - SETUP_LOG_LINES), line]));
         CheckSetup().then((next) => {
             setDeps(next);
             if (next.every((d) => d.installed)) {
