@@ -18,29 +18,44 @@ type proxy struct {
 	Label string
 }
 
-// parseProxy reads "host:port", "host:port:user:pass" or "scheme://[user:pass@]host:port".
+// parseProxy는 아래 형식을 모두 읽는다. 스킴을 빼면 http로 본다.
+//
+//	host:port
+//	host:port:user:pass
+//	user:pass@host:port
+//	http://host:port:user:pass   (https, socks5도 같음)
+//	http://user:pass@host:port
 func parseProxy(line string) (string, string, error) {
-	line = strings.TrimSpace(line)
-	if !strings.Contains(line, "://") {
-		parts := strings.SplitN(line, ":", 4)
-		if len(parts) != 2 && len(parts) != 4 {
-			return "", "", errors.New("주소:포트 형식이 아닙니다")
-		}
-		u := url.URL{Scheme: "http", Host: net.JoinHostPort(parts[0], parts[1])}
-		if len(parts) == 4 {
-			u.User = url.UserPassword(parts[2], parts[3])
-		}
-		line = u.String()
+	scheme, rest, ok := strings.Cut(strings.TrimSpace(line), "://")
+	if !ok {
+		scheme, rest = "http", scheme
 	}
-	u, err := url.Parse(line)
-	if err != nil {
-		return "", "", errors.New("주소를 읽을 수 없습니다")
-	}
-	switch u.Scheme {
+	scheme = strings.ToLower(scheme)
+	switch scheme {
 	case "http", "https", "socks5":
 	default:
 		return "", "", errors.New("http, https, socks5만 됩니다")
 	}
+
+	u := url.URL{Scheme: scheme}
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		// user:pass@host:port — 비밀번호에 @가 있을 수 있어서 마지막 @로 나눈다
+		user, pass, _ := strings.Cut(rest[:at], ":")
+		u.User = url.UserPassword(user, pass)
+		u.Host = rest[at+1:]
+	} else {
+		// host:port 또는 host:port:user:pass — 비밀번호에 :가 있을 수 있다
+		parts := strings.SplitN(rest, ":", 4)
+		switch len(parts) {
+		case 2:
+		case 4:
+			u.User = url.UserPassword(parts[2], parts[3])
+		default:
+			return "", "", errors.New("주소:포트 형식이 아닙니다")
+		}
+		u.Host = net.JoinHostPort(parts[0], parts[1])
+	}
+
 	port, err := strconv.Atoi(u.Port())
 	if u.Hostname() == "" || err != nil || port < 1 || port > 65535 {
 		return "", "", errors.New("주소나 포트가 잘못되었습니다")

@@ -328,7 +328,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                                         {check.state === 'busy' ? '확인 중' : '연결 확인'}
                                     </button>
                                 </div>
-                                <p className="field-hint">비워 두면 직접 연결합니다. 저장된 프록시를 고르거나 주소:포트:아이디:비밀번호, socks5://주소:포트 모양으로 입력하세요.</p>
+                                <p className="field-hint">비워 두면 직접 연결합니다. 저장된 프록시를 고르거나 주소:포트:아이디:비밀번호, 아이디:비밀번호@주소:포트 모양으로 입력하세요. 앞에 http://, socks5://를 붙여도 됩니다.</p>
                             </div>
                         )}
                         {tab === 'note' && (

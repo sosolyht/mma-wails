@@ -55,7 +55,7 @@ export default function Proxies({onChanged}: {onChanged: () => void}) {
             </header>
             {tab === 'managed' ? <ManagedProxies onChanged={onChanged}/> : (
                 <>
-                    <label className="hint" htmlFor="proxy-text">한 줄에 하나씩. 주소:포트, 주소:포트:아이디:비밀번호, socks5://주소:포트</label>
+                    <label className="hint" htmlFor="proxy-text">한 줄에 하나씩. 주소:포트:아이디:비밀번호, 아이디:비밀번호@주소:포트 모두 됩니다. 앞에 http://, socks5://를 붙여도 됩니다</label>
                     <textarea id="proxy-text" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)}/>
                     {bad.length > 0 && <p className="error" role="alert">읽을 수 없어 빼고 저장한 줄: {bad.join(', ')}</p>}
                     <footer>

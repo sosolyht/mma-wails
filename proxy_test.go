@@ -12,13 +12,23 @@ func TestProxyLinesBecomeURLs(t *testing.T) {
 		{" 203.0.113.11:8081 ", "http://203.0.113.11:8081", "203.0.113.11:8081"},
 		{"1.2.3.4:80:user:p:ss", "http://user:p%3Ass@1.2.3.4:80", "1.2.3.4:80"},
 		{"socks5://u:pw@1.2.3.4:1080", "socks5://u:pw@1.2.3.4:1080", "1.2.3.4:1080"},
+		// 프록시 업체에서 주는 6가지 형식
+		{"gate.example.com:8000:kim:pw", "http://kim:pw@gate.example.com:8000", "gate.example.com:8000"},
+		{"kim:pw@gate.example.com:8000", "http://kim:pw@gate.example.com:8000", "gate.example.com:8000"},
+		{"http://gate.example.com:8000:kim:pw", "http://kim:pw@gate.example.com:8000", "gate.example.com:8000"},
+		{"http://kim:pw@gate.example.com:8000", "http://kim:pw@gate.example.com:8000", "gate.example.com:8000"},
+		{"socks5://gate.example.com:1080:kim:pw", "socks5://kim:pw@gate.example.com:1080", "gate.example.com:1080"},
+		{"socks5://kim:pw@gate.example.com:1080", "socks5://kim:pw@gate.example.com:1080", "gate.example.com:1080"},
+		// 대문자 스킴, 비밀번호 안의 @
+		{"SOCKS5://kim:p@ss@gate.example.com:1080", "socks5://kim:p%40ss@gate.example.com:1080", "gate.example.com:1080"},
+		{"https://gate.example.com:443", "https://gate.example.com:443", "gate.example.com:443"},
 	} {
 		url, label, err := parseProxy(tc.in)
 		if err != nil || url != tc.url || label != tc.label {
 			t.Errorf("%q → %q %q %v", tc.in, url, label, err)
 		}
 	}
-	for _, bad := range []string{"1.2.3.4", "1.2.3.4:port", "ftp://1.2.3.4:21", "1.2.3.4:0"} {
+	for _, bad := range []string{"1.2.3.4", "1.2.3.4:port", "ftp://1.2.3.4:21", "1.2.3.4:0", "1.2.3.4:80:kim", "kim:pw@1.2.3.4", "http://"} {
 		if _, _, err := parseProxy(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
