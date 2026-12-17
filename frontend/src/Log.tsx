@@ -21,10 +21,15 @@ type Props = {
     children?: ReactNode;
 };
 
+const LOG_OPEN_KEY = 'mma.log.open';
+
 export default function Log({entries, name, selected, children}: Props) {
     const list = useRef<HTMLOListElement>(null);
+    const box = useRef<HTMLElement>(null);
     const atBottom = useRef(true);
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(() => {
+        try { return localStorage.getItem(LOG_OPEN_KEY) === '1'; } catch { return false; }
+    });
     const [big, setBig] = useState(false);
     const [mine, setMine] = useState(false);
     const [errors, setErrors] = useState(false);
@@ -33,8 +38,32 @@ export default function Log({entries, name, selected, children}: Props) {
     const shown = lines.length > LOG_PANEL ? lines.slice(-LOG_PANEL) : lines;
 
     useEffect(() => {
+        try { localStorage.setItem(LOG_OPEN_KEY, open ? '1' : '0'); } catch { /* */ }
+    }, [open]);
+
+    useEffect(() => {
         if (open && list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
     }, [entries, only, errors, open, big]);
+
+    // Esc: 큰 로그 → 작게 → 접기. 바깥 클릭 시 큰 로그만 닫기.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            if (big) setBig(false);
+            else if (open) setOpen(false);
+        };
+        const onDown = (e: MouseEvent) => {
+            if (!big || !open) return;
+            const el = box.current;
+            if (el && !el.contains(e.target as Node)) setBig(false);
+        };
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('mousedown', onDown);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('mousedown', onDown);
+        };
+    }, [big, open]);
 
     const toggleBig = () => {
         if (!open) {
@@ -46,10 +75,10 @@ export default function Log({entries, name, selected, children}: Props) {
     };
 
     return (
-        <section className={`logbox${open ? '' : ' closed'}${big && open ? ' big' : ''}`}>
+        <section ref={box} className={`logbox${open ? '' : ' closed'}${big && open ? ' big' : ''}`}>
             <header>
                 <button type="button" className="log-title" onClick={toggleBig}
-                        title={big ? '작게 보기' : '크게 보기'}>
+                        title={big ? '작게 보기 (Esc)' : '크게 보기'}>
                     시스템 로그
                 </button>
                 <span className="segmented" role="group" aria-label="로그 범위">
@@ -66,13 +95,12 @@ export default function Log({entries, name, selected, children}: Props) {
                 {children}
                 <button type="button" className="log-toggle" aria-expanded={open}
                         aria-label={open ? '로그 접기' : '로그 펼치기'}
-                        onClick={() => setOpen((v) => !v)}>
+                        onClick={() => { setBig(false); setOpen((v) => !v); }}>
                     {open ? '▾' : '▴'}
                 </button>
             </header>
             {open && (
                 <ol ref={list}
-                    onClick={() => { if (!big) setBig(true); }}
                     onScroll={(e) => {
                         const el = e.currentTarget;
                         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;

@@ -58,6 +58,11 @@ export function shouldCacheAsset(url, resourceType) {
     return false
   }
 
+  // 광고·페북·외부추적은 캐시하지 않음(요청 단계에서 abort). 네이버 nlog/ntm 등은 통과.
+  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver/i.test(host + url)) {
+    return false
+  }
+
   if (/(?:^|\.)(?:naver\.com|google\.[a-z.]+|youtube\.com|youtu\.be)$/i.test(host)) {
     if (/\/search|\/graphql|\/nidlogin|\/signin|\/complete\/search/i.test(path + url)) return false
     if (/^(?:www|m|search|m\.search|map|pcmap|m\.place|place|nid)\./i.test(host)) return false

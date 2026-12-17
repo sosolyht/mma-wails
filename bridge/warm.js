@@ -197,21 +197,37 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
+// 광고·페북·외부 추적 abort. 네이버 nlog/ntm/lcs/wcs 는 방문 신호용으로 통과.
+function isTrackerUrl(url) {
+  if (!url) return false
+  return (
+    /ad-creative\.pstatic\.net/i.test(url) ||
+    /(?:^|\.)(?:facebook\.net|facebook\.com|fbcdn\.net|doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagmanager\.com|google-analytics\.com|googletagservices\.com)\b/i.test(url) ||
+    /(?:^|\.)(?:adservice\.google|pagead2\.googlesyndication)\b/i.test(url) ||
+    /ader\.naver\.com|adcr\.naver|ad\.naver\.com|siape\.veta\.naver|veta\.naver/i.test(url) ||
+    /(?:scorecardresearch|hotjar|mixpanel|amplitude|segment\.com|braze|appsflyer)/i.test(url)
+  )
+}
+
 // 무거운 리소스 abort + 정적 CDN 캐시(메모리 공유·동시 fetch 1회).
 async function installWarmRoutes(page, { allowImages, traffic }) {
-  const aborted = { image: 0, media: 0, font: 0, stylesheet: 0 }
+  const aborted = { image: 0, media: 0, font: 0, stylesheet: 0, tracker: 0 }
   let cacheHits = 0
   let cachePeers = 0
   let cacheNetwork = 0
   await page.route('**/*', async (route) => {
     const req = route.request()
     const t = req.resourceType()
+    const url = req.url()
+    if (isTrackerUrl(url)) {
+      aborted.tracker++
+      return route.abort().catch(() => {})
+    }
     if (!allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')) {
       aborted[t]++
       return route.abort().catch(() => {})
     }
     const method = req.method()
-    const url = req.url()
     if ((method === 'GET' || method === 'HEAD') && shouldCacheAsset(url, t)) {
       try {
         const got = await cacheGetOrLoad(url, async () => {
@@ -708,9 +724,11 @@ export async function warm(params, api) {
     }
 
     const ab = routes.aborted
-    if (!allowImages) {
-      note(`차단 집계 · css ${ab.stylesheet} · img ${ab.image} · font ${ab.font} · media ${ab.media}`, false)
-    }
+    note(
+      `차단 집계 · tracker ${ab.tracker}` +
+        (allowImages ? '' : ` · css ${ab.stylesheet} · img ${ab.image} · font ${ab.font} · media ${ab.media}`),
+      false,
+    )
     const cn = routes.cacheNote()
     trafficSnap = traffic.snapshot()
     note(
