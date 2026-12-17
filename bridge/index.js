@@ -567,7 +567,13 @@ async function warm(params) {
   const ac = new AbortController()
   if (profile) warmAborts.set(profile, ac)
   try {
-    return await runWarm(params, { sessions, start, stop, signal: ac.signal })
+    return await runWarm(params, {
+      sessions,
+      start,
+      stop,
+      signal: ac.signal,
+      note: (message, fail) => send({ event: 'note', profile, message: String(message || ''), fail: !!fail }),
+    })
   } finally {
     if (profile && warmAborts.get(profile) === ac) warmAborts.delete(profile)
   }

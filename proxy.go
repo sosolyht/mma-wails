@@ -149,3 +149,54 @@ func reshuffleProxies(names []string, pool []string) map[string]string {
 	}
 	return out
 }
+
+// moveProxiesToBottom rewrites proxies.txt so used labels sink to the end
+// (다음에 안 쓰이다가, 위에서부터 다시 쓸 때 나중에 돌아옴).
+func moveProxiesToBottom(path string, usedLabels []string) error {
+	if len(usedLabels) == 0 {
+		return nil
+	}
+	pool := loadProxies(path)
+	if len(pool) == 0 {
+		return nil
+	}
+	sink := map[string]bool{}
+	for _, label := range usedLabels {
+		if label != "" {
+			sink[label] = true
+		}
+	}
+	var head, tail []proxy
+	seen := map[string]bool{}
+	for _, p := range pool {
+		if seen[p.Label] {
+			continue
+		}
+		seen[p.Label] = true
+		if sink[p.Label] {
+			tail = append(tail, p)
+		} else {
+			head = append(head, p)
+		}
+	}
+	out := make([]string, 0, len(head)+len(tail))
+	for _, p := range head {
+		out = append(out, p.URL)
+	}
+	for _, p := range tail {
+		out = append(out, p.URL)
+	}
+	return saveProxies(path, strings.Join(out, "\n")+"\n")
+}
+
+// takeUniqueProxy picks the next label not in claimed (list order = priority).
+func takeUniqueProxy(order []string, claimed map[string]bool) string {
+	for _, label := range order {
+		if claimed[label] {
+			continue
+		}
+		claimed[label] = true
+		return label
+	}
+	return ""
+}

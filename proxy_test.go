@@ -99,3 +99,30 @@ func TestReshuffleGivesEveryNameAProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestTakeUniqueNeverRepeats(t *testing.T) {
+	claimed := map[string]bool{}
+	order := []string{"a:1", "b:1", "c:1"}
+	a := takeUniqueProxy(order, claimed)
+	b := takeUniqueProxy(order, claimed)
+	c := takeUniqueProxy(order, claimed)
+	d := takeUniqueProxy(order, claimed)
+	if a == "" || b == "" || c == "" || d != "" || a == b || b == c || a == c {
+		t.Fatalf("%s %s %s %q claimed=%v", a, b, c, d, claimed)
+	}
+}
+
+func TestMoveProxiesToBottom(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/proxies.txt"
+	if err := saveProxies(path, "1.1.1.1:1\n2.2.2.2:2\n3.3.3.3:3\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveProxiesToBottom(path, []string{"2.2.2.2:2"}); err != nil {
+		t.Fatal(err)
+	}
+	got := loadProxies(path)
+	if len(got) != 3 || got[0].Label != "1.1.1.1:1" || got[1].Label != "3.3.3.3:3" || got[2].Label != "2.2.2.2:2" {
+		t.Fatalf("%v", got)
+	}
+}
