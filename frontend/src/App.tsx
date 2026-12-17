@@ -334,36 +334,38 @@ function App() {
                                 ))}
                             </select>
                         </div>
-                        <div className="list-tools">
-                            <button className="primary grow" disabled={!warmableCount} onClick={openWarm}
+                        <div className="list-tools pair">
+                            <button className="primary" disabled={!warmableCount} onClick={openWarm}
                                     title={regionFilter ? `「${regionFilter}」 쿠키쌓기` : '모든 지역 쿠키쌓기 (전체실행)'}>
                                 {regionFilter ? '쿠키쌓기' : '전체 쿠키쌓기'}{warmableCount > 0 && ` ${warmableCount}`}
                             </button>
-                            <button className="act grow" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
+                            <button className="act" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
                                     title="보이는 프로필의 프록시를 모두 확인합니다">
                                 {checkAll ? `확인 ${checkAll.done}/${checkAll.total}` : '프록시 확인'}
                             </button>
                         </div>
-                        <div className="list-tools">
-                            <button className="act grow" disabled={profiles === null} onClick={() => go('')}><Icon name="plus"/>새 프로필</button>
-                            <QuickCreate profiles={profiles ?? []} proxies={proxies} disabled={!profiles}
-                                         onStep={() => refreshProfiles().catch(() => {})} onDone={quickDone}/>
-                            <button className="square" disabled={importing || profiles === null} onClick={importProfile}
-                                    title=".fpprofile 파일 가져오기" aria-label="프로필 가져오기"><Icon name="import"/></button>
+                        <div className="list-tools pair">
+                            <button className="act" disabled={profiles === null} onClick={() => go('')}><Icon name="plus"/>새 프로필</button>
+                            <div className="pair-right">
+                                <QuickCreate profiles={profiles ?? []} proxies={proxies} disabled={!profiles}
+                                             onStep={() => refreshProfiles().catch(() => {})} onDone={quickDone}/>
+                                <button className="square" disabled={importing || profiles === null} onClick={importProfile}
+                                        title=".fpprofile 파일 가져오기" aria-label="프로필 가져오기"><Icon name="import"/></button>
+                            </div>
                         </div>
-                        <div className="list-tools">
+                        <div className="list-tools pair">
                             {batch ? (
-                                <button className="act grow" onClick={() => CancelStartAll()}
+                                <button className="act" onClick={() => CancelStartAll()}
                                         title={batch.wait > 0 ? `동시 실행 한도, ${batch.wait}초 후 계속` : undefined}>
                                     {batch.done}/{batch.total} {batch.wait > 0 ? `대기 ${batch.wait}초` : '시작 중'} · 중지
                                 </button>
                             ) : (
-                                <button className="act grow" disabled={!stoppedIds.length} onClick={startAll}
+                                <button className="act" disabled={!stoppedIds.length} onClick={startAll}
                                         title="쿠키쌓기 없이 브라우저만 엽니다">
                                     브라우저 열기{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
                                 </button>
                             )}
-                            <button className="act danger grow" disabled={!pickedIds.length || !!batch} onClick={deletePicked}
+                            <button className="act danger" disabled={!pickedIds.length || !!batch} onClick={deletePicked}
                                     title="선택한 프로필 삭제">
                                 선택 삭제{pickedIds.length > 0 && ` ${pickedIds.length}`}
                             </button>

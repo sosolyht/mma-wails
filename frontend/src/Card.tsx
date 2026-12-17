@@ -39,16 +39,16 @@ export default function Card({p, open, busy, checking, locked, selected, onSelec
                 <Icon name={p.device === 'android' ? 'phone' : 'desktop'}/>
             </span>
             <span className="card-body">
-                <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
+                <span className="card-title">
+                    <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
+                    {p.group && <span className="pill region" title="지역">{p.group}</span>}
+                </span>
                 <Exit p={p} checking={checking}/>
-                {(p.group || p.running) && (
+                {p.running && (
                     <span className="pills">
-                        {p.group && <span className="pill region" title="지역">{p.group}</span>}
-                        {p.running && (
-                            <span className={p.paused ? 'pill wait' : 'pill live'}>
-                                {p.paused ? '일시정지' : `켜짐 ${clockTime(p.startTime)}`}
-                            </span>
-                        )}
+                        <span className={p.paused ? 'pill wait' : 'pill live'}>
+                            {p.paused ? '일시정지' : `켜짐 ${clockTime(p.startTime)}`}
+                        </span>
                     </span>
                 )}
             </span>
