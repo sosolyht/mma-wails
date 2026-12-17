@@ -1,7 +1,12 @@
 import {ReactNode, useEffect, useRef, useState} from 'react';
+import {LOG_PANEL} from './config';
 import {main} from '../wailsjs/go/models';
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
+const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+const clock = (ms: number) => {
+    const d = new Date(ms);
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
 
 function tag(e: main.LogEntry): 'SUCCESS' | 'INFO' | 'ERROR' {
     if (e.error) return 'ERROR';
@@ -25,6 +30,7 @@ export default function Log({entries, name, selected, children}: Props) {
     const [errors, setErrors] = useState(false);
     const only = mine && selected;
     const lines = entries.filter((e) => (!only || e.uuid === selected) && (!errors || e.error));
+    const shown = lines.length > LOG_PANEL ? lines.slice(-LOG_PANEL) : lines;
 
     useEffect(() => {
         if (open && list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
@@ -66,12 +72,12 @@ export default function Log({entries, name, selected, children}: Props) {
             </header>
             {open && (
                 <ol ref={list}
-                    onDoubleClick={toggleBig}
+                    onClick={() => { if (!big) setBig(true); }}
                     onScroll={(e) => {
                         const el = e.currentTarget;
                         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
                     }}>
-                    {lines.map((e, i) => {
+                    {shown.map((e, i) => {
                         const kind = tag(e);
                         return (
                             <li key={`${e.time}-${i}`}>
@@ -84,7 +90,7 @@ export default function Log({entries, name, selected, children}: Props) {
                             </li>
                         );
                     })}
-                    {!lines.length && <li className="empty">{errors ? '에러가 없습니다' : '아직 기록이 없습니다'}</li>}
+                    {!shown.length && <li className="empty">{errors ? '에러가 없습니다' : '아직 기록이 없습니다'}</li>}
                 </ol>
             )}
         </section>

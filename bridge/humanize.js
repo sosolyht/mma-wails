@@ -61,6 +61,8 @@ export function isAdHref(href) {
 export function isJunkHref(href) {
   if (!href) return true
   if (/^chrome-error:|^chrome:\/\//i.test(href)) return true
+  // 구글 봇/캡차·동의·계정·헬프 — 클릭/체류 금지
+  if (/google\.[^/\s]+\/sorry|ipv4\.google\.com\/sorry|recaptcha|captcha/i.test(href)) return true
   return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|nid\.naver\.com\/.+\/help|customerservice|customer.?center|고객센터|support\.naver|help\.google|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)|adssettings\.google|chrome\.google\.com\/webstore/i.test(
     href,
   )
