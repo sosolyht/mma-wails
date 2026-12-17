@@ -74,7 +74,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - 이름 변경: 꺼진 프로필만. SDK 프로필 기록(`profile.json`)의 이름을 바꾸고, 클라우드 프로필이면 `updateProfile`도 호출
 - 프록시: 목록은 `%AppData%\mma\proxies.txt` (`proxy.go`). 프로필별 배정은 SDK 프로필 기록의 `proxy` (`{kind:'url'}`, Antibrow 데스크톱 앱과 같은 자리)에 두고, 시작할 때 `launch({proxy})`로 넘긴다. 자동 배정은 프록시 없는 프로필에 가장 적게 쓰인 것을 준다. 화면에는 주소:포트만 보낸다. 전체삭제는 목록을 비우고 저장한다
 - 일시정지: SDK에 없어서 각 탭에 CDP `Debugger.pause`. 스크립트·타이머가 멈추고 창은 열려 있다. `계속`으로 `Debugger.resume`
-- 시작은 SDK `launch({restoreTabs:false})`. SDK의 라이브뷰(Antibrow 웹페이지)는 켜지 않는다. **헤드(창 보임) 모드**면 `bridge/window-tile.js`: 앞 `TILE_FRONT`(9)개는 주 모니터 작업 영역 타일, 나머지는 최소화 없이 뒤에 캐스케이드. CDP `Browser.setWindowBounds` + `bringToFront`. headless·창 없으면 스킵. 창 열림/닫힘 때 재배치.
+- 시작은 SDK `launch({restoreTabs:false})`. SDK의 라이브뷰(Antibrow 웹페이지)는 켜지 않는다. **헤드(창 보임) 모드**면 `bridge/window-tile.js`: 주 모니터 작업 영역÷최소 타일(480×360)로 **앞에 둘 개수를 해상도별로** 잡고 타일, 나머지는 최소화 없이 캐스케이드. CDP `Browser.setWindowBounds` + `bringToFront`. headless·창 없으면 스킵. 창 열림/닫힘 때 재배치.
 - 창 두 개 문제의 근본 원인: 병무청은 관리자 권한으로 돈다. 관리자 권한으로 시작된 Chromium은 일반 권한으로 자신을 다시 띄우고(`--do-not-de-elevate`) 처음 프로세스는 끝난다. SDK는 이를 엔진이 죽은 것으로 보고 다시 띄우고, 이미 열린 브라우저가 그 실행을 받아 창을 하나 더 연다. 그래서 브리지(와 브라우저)는 Windows 탐색기를 부모로 해서 일반 사용자 권한으로 띄운다 (`elevation_windows.go`)
 - 병무청을 닫을 때 브리지에 `stopAll`을 보내 띄운 브라우저를 먼저 닫는다. Windows에서는 부모를 죽여도 브라우저가 남기 때문
 - 이미 열린 프로필을 또 띄우는 경우: 이미 열린 프로필을 또 띄우면 Windows Chromium은 새 프로세스를 열린 브라우저에 넘기고, 그 브라우저가 창을 하나 더 연다. SDK의 "이미 열림" 검사는 Linux용 `SingletonLock`만 봐서 Windows에서는 막지 못한다. 그래서 브리지가 직접 막는다
