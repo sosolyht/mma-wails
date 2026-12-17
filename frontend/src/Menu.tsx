@@ -10,7 +10,7 @@ const MENU = [
     {page: 'profiles', icon: 'profiles', label: '프로필'},
     {page: 'regions', icon: 'map', label: '지역'},
     {page: 'proxies', icon: 'proxy', label: '프록시'},
-    {page: 'traffic', icon: 'note', label: '사용량'},
+    {page: 'traffic', icon: 'usage', label: '사용량'},
     {page: 'log', icon: 'log', label: '로그'},
     {page: 'settings', icon: 'settings', label: '설정'},
 ] as const;
