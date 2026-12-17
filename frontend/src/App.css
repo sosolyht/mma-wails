@@ -1140,12 +1140,18 @@ textarea:focus,
 
 .settings-sheet {
     max-width: 720px;
-    padding: 8px 20px 20px;
+    min-height: 0;
+    padding: 0 20px 20px;
 }
 
 .settings-sheet > header {
-    margin: 0 -20px 4px;
+    margin: 0 -20px;
     padding: 16px 20px;
+}
+
+/* 헤더 border-bottom만 쓰고, 첫 줄 이중 선·빈 칸 제거 */
+.settings-sheet > .setting:first-of-type {
+    border-top: 0;
 }
 
 .setting {
