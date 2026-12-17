@@ -51,8 +51,21 @@ function pathsFor(url) {
   }
 }
 
-/** @param {string} url @param {string} resourceType */
-/** 프록시 없이 Node fetch해도 되는 공용 정적 CDN. HTML/API/비콘은 false. */
+/** 네이버·pstatic 계열 — 마케팅 IP는 프록시 유지. */
+export function isNaverRelated(url) {
+  try {
+    const h = new URL(url).hostname
+    return /(?:^|\.)(?:naver\.com|naver\.net|pstatic\.net|navercorp\.com|naver\.me)$/i.test(h)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Node 직행 가능 여부.
+ * 네이버 제외(구글·유튜브·디시·펨코 등)는 전부 직행 OK.
+ * 네이버는 pstatic 정적만.
+ */
 export function canDirectFetch(url) {
   if (!url || !/^https?:/i.test(url)) return false
   let host = ''
@@ -64,9 +77,10 @@ export function canDirectFetch(url) {
   } catch {
     return false
   }
-  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|wtm\.pstatic|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map/i.test(host + url)) {
+  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|wtm\.pstatic|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
     return false
   }
+  if (!isNaverRelated(url)) return true
   if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
   if (/(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i.test(host)) {
     return /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) || /\/static\/|\/assets\//i.test(path)
@@ -74,7 +88,7 @@ export function canDirectFetch(url) {
   return false
 }
 
-/** 브라우저 프록시 우회 — 공용 CDN만. 실패 시 null. */
+/** 브라우저 프록시 우회. 실패 시 null. */
 export async function fetchAssetDirect(url, timeoutMs = 45000) {
   if (!canDirectFetch(url)) return null
   const ac = new AbortController()
@@ -84,7 +98,10 @@ export async function fetchAssetDirect(url, timeoutMs = 45000) {
       method: 'GET',
       redirect: 'follow',
       signal: ac.signal,
-      headers: { accept: '*/*' },
+      headers: {
+        accept: '*/*',
+        'user-agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+      },
     })
     if (!(res.status >= 200 && res.status < 400)) return null
     const buf = Buffer.from(await res.arrayBuffer())

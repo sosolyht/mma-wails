@@ -23,7 +23,15 @@ import {
   sleep,
 } from './humanize.js'
 import { RANDOM_KEYWORDS } from './keywords.js'
-import { cacheGetOrLoad, cacheStats, ensureRemoteAssetCache, fetchAssetDirect, shouldCacheAsset } from './asset-cache.js'
+import {
+  cacheGetOrLoad,
+  cachePut,
+  cacheStats,
+  ensureRemoteAssetCache,
+  fetchAssetDirect,
+  isNaverRelated,
+  shouldCacheAsset,
+} from './asset-cache.js'
 
 const WIPE = new Set([
   'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
@@ -273,7 +281,8 @@ function isTrackerUrl(url) {
     /editor-static\.pstatic\.net/i.test(url) ||
     /(?:^|\.)wtm\.pstatic\.net\b/i.test(url) ||
     /ncp-search\.pstatic\.net\/.*shopping/i.test(url) ||
-    /\/shopping-[a-f0-9]+\.js/i.test(url)
+    /\/shopping-[a-f0-9]+\.js/i.test(url) ||
+    /help\.pay\.naver|m\.help\.pay\.naver|pay\.naver\.com\/(?:faq|help)/i.test(url)
   )
 }
 
@@ -296,10 +305,37 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
       return route.abort().catch(() => {})
     }
     const method = req.method()
-    if ((method === 'GET' || method === 'HEAD') && shouldCacheAsset(url, t)) {
+    if (method !== 'GET' && method !== 'HEAD') {
+      return route.continue().catch(() => {})
+    }
+
+    // 네이버 제외(구글·유튜브·디시 등): 프록시 없이 Node 직행. 실패 시만 continue.
+    if (!isNaverRelated(url)) {
+      try {
+        const direct = await fetchAssetDirect(url)
+        if (direct?.body?.length) {
+          traffic?.addDirect?.(direct.body.length)
+          traffic?.markLocal?.(url)
+          if (shouldCacheAsset(url, t)) cachePut(url, direct.body, direct.contentType)
+          cacheNetwork++
+          return route.fulfill({
+            status: 200,
+            contentType: direct.contentType,
+            body: direct.body,
+            headers: {
+              'content-type': direct.contentType,
+              'cache-control': 'public, max-age=86400',
+              'x-mma-cache': 'DIRECT',
+            },
+          }).catch(() => route.continue().catch(() => {}))
+        }
+      } catch { /* */ }
+      return route.continue().catch(() => {})
+    }
+
+    if (shouldCacheAsset(url, t)) {
       try {
         const got = await cacheGetOrLoad(url, async () => {
-          // 공용 CDN은 프록시 없이 직행(대역폭 절약). 실패 시만 브라우저 프록시.
           const direct = await fetchAssetDirect(url)
           if (direct?.body?.length) {
             traffic?.addDirect?.(direct.body.length)
@@ -318,7 +354,6 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
         if (got.source === 'cache' || got.source === 'peer') {
           traffic?.addCache?.(got.bytes)
         }
-        // fulfill 바이트는 CDP에도 잡히므로 proxy 집계에서 제외
         traffic?.markLocal?.(url)
         return route.fulfill({
           status: 200,
@@ -528,26 +563,31 @@ async function searchEngine(human, engine, query, actions, mobile, note) {
   return true
 }
 
+function isCommunityHref(href) {
+  return /dcinside\.com|fmkorea\.com|youtube\.com|youtu\.be/i.test(href || '')
+}
+
 function usableLinks(links, visited) {
   return links
     .filter((h) => !isAdHref(h) && !isJunkHref(h) && !visited.has(h))
-    .filter((h) => !/youtube\.com|youtu\.be/.test(h))
-    .filter((h) => !/google\.[a-z.]+\/(search|maps|aclk|url\?|advanced_search|advanced_image_search)/.test(h))
-    .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver/.test(h))
+    .filter((h) => !/google\.[a-z.]+\/(maps|aclk|advanced_search|advanced_image_search)/.test(h))
+    .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver|help\.pay\.naver|help\.naver/.test(h))
 }
 
 function pickOpenHref(links, visited, rng) {
   const all = usableLinks(links, visited)
   const places = all.filter(isPlaceHref)
-  if (places.length && rng() < 0.7) return pick(rng, places.slice(0, 12))
+  if (places.length && rng() < 0.55) return pick(rng, places.slice(0, 12))
+  const community = all.filter(isCommunityHref)
+  if (community.length && rng() < 0.6) return pick(rng, community.slice(0, 15))
   return all.length ? pick(rng, all.slice(0, 20)) : ''
 }
 
-// One human-ish bout: search → scroll → open (플레이스 우선). 구글 10% · 네이버 90%, 유튜브 없음.
+// 둘러보기: 구글 ~40% · 네이버 ~60%. 유튜브·디시·펨코 클릭 OK(비네이버 트래픽은 직행).
 async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
   const page = human.page
   const query = pick(rng, RANDOM_KEYWORDS)
-  const firstEngine = rng() < 0.1 ? 'google' : 'naver'
+  const firstEngine = rng() < 0.4 ? 'google' : 'naver'
   let landed = await searchEngine(human, firstEngine, query, actions, mobile, note)
   if (!landed) {
     await sleep(between(rng, 2200, 5000), signal)
