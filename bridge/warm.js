@@ -154,6 +154,49 @@ function fmtMB(n) {
   return `${(Number(n || 0) / (1024 * 1024)).toFixed(2)} MB`
 }
 
+function shortUrl(url) {
+  try {
+    const u = new URL(url)
+    const s = u.origin + u.pathname
+    return s.length > 120 ? s.slice(0, 117) + '…' : s
+  } catch {
+    return String(url || '').slice(0, 120)
+  }
+}
+
+// 페이지 안 XHR/스크립트 실패를 활동 로그에 (의도적 abort·이미지 차단은 제외, 앞쪽만).
+function installNetErrorLog(page, note, { allowImages }) {
+  let n = 0
+  const say = (msg) => {
+    n++
+    if (n <= 15 || n % 25 === 0) note?.(`네트워크 · ${msg}`, false)
+  }
+  const skipType = (t) => !allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')
+  page.on('requestfailed', (req) => {
+    try {
+      const t = req.resourceType()
+      if (skipType(t)) return
+      const url = req.url()
+      if (isTrackerUrl(url)) return
+      const err = req.failure()?.errorText || 'failed'
+      if (/ERR_ABORTED/i.test(err)) return
+      say(`${t} ${err} · ${shortUrl(url)}`)
+    } catch { /* */ }
+  })
+  page.on('response', (res) => {
+    try {
+      const status = res.status()
+      if (status < 400) return
+      const req = res.request()
+      const t = req.resourceType()
+      if (skipType(t)) return
+      const url = res.url()
+      if (isTrackerUrl(url)) return
+      say(`${t} HTTP ${status} · ${shortUrl(url)}`)
+    } catch { /* */ }
+  })
+}
+
 async function gotoSafe(page, url, timeout = 30000, note) {
   if (isJunkHref(url) || isAdHref(url)) return false
   try {
@@ -525,6 +568,7 @@ export async function warm(params, api) {
   await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
   const routes = await installWarmRoutes(page, { allowImages, traffic })
+  installNetErrorLog(page, note, { allowImages })
   if (!allowImages) note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
   note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
   // createCursor는 첫 goto 전에

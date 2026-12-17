@@ -85,7 +85,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - 고른 프로필의 실시간 화면: SDK가 연결한 CDP로 `Page.startScreencast`, 프레임을 `frame:<이름>` 이벤트로 보낸다 (`LiveScreen.tsx`). 안드로이드는 세로 칸에 보여 준다
 - 시작·정지, 시작 방식(일반/headless) 설정
 - 꺼진 프로필 전체 시작: 하나씩 켜고, 동시 실행 한도면 기다렸다가 이어서 켠다. 중지 가능 (`startall.go`)
-- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다
+- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다. 워밍 중 `requestfailed`·HTTP 4xx/5xx는 `네트워크 ·` 접두로 남김(의도적 abort·이미지/CSS 차단 제외, 앞 15건+25건마다)
   - 실패는 `error: true`로 표시한다. 화면의 "에러만"이 이 값을 보고, 나중에 텔레그램으로 보낼 때도 `activity.sink`에서 이 값으로 고른다
   - 5MB가 넘으면 `activity-날짜-시각.log`로 옮겨 두고 새로 쓴다. 지우지 않는다
   - 프록시 비밀번호, API 키, 브라우저 접속 주소는 `clean`에서 가린다
