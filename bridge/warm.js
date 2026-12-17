@@ -309,8 +309,16 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
       return route.continue().catch(() => {})
     }
 
-    // 네이버 제외(구글·유튜브·디시 등): 프록시 없이 Node 직행. 실패 시만 continue.
+    // 네이버 제외(구글·유튜브·디시 등): Node 직행. 실패해도 프록시로 안 넘김
+    // (continue면 거주지 프록시에 gstatic 수 MB가 그대로 청구됨).
     if (!isNaverRelated(url)) {
+      const heavy =
+        t === 'script' ||
+        t === 'stylesheet' ||
+        t === 'font' ||
+        t === 'image' ||
+        t === 'media' ||
+        /\.wasm(?:\?|$)/i.test(url)
       try {
         const direct = await fetchAssetDirect(url)
         if (direct?.body?.length) {
@@ -327,9 +335,10 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
               'cache-control': 'public, max-age=86400',
               'x-mma-cache': 'DIRECT',
             },
-          }).catch(() => route.continue().catch(() => {}))
+          }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
         }
       } catch { /* */ }
+      if (heavy) return route.abort().catch(() => {})
       return route.continue().catch(() => {})
     }
 
@@ -537,7 +546,7 @@ function placeRankInfo(pool, gdid, pageHint = 0) {
     adCount,
     page,
     pageSize: PLACE_LIST_PAGE,
-    label: rank > 0 ? `${rank}위` : '순위없음',
+    label: rank > 0 ? `일반 ${rank}위` : '일반',
   }
 }
 
@@ -857,7 +866,7 @@ export async function warm(params, api) {
           const org = pool.filter((h) => !h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 목록 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
@@ -974,7 +983,7 @@ export async function warm(params, api) {
           const org = pool.filter((h) => !h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'pc', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 목록 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
