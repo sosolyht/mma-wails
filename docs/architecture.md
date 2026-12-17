@@ -38,12 +38,12 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 
 ## 화면
 
-- 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 사용량(`Traffic.tsx`), 설정(`Settings.tsx`). 사용량은 `warm-logs`의 세션별 proxy/cache 바이트·유형·상위 URL을 보여 준다(`TrafficLogs`, 초기화=`ClearTrafficLogs`). 정적 CDN(`*.pstatic.net` 등)은 프로세스 공유 메모리+디스크(`asset-cache`, 24h TTL, URL 쿼리 무시). 사용량 상세는 proxy miss만. 광고·지도·에디터·쇼핑·wtm·페북/GTM abort. nlog/ntm/lcs/wcs·카페/블로그/검색/플레이스 CDN은 캐시. 동시 세션은 같은 URL을 `inflight`로 한 번만 받고 나머지는 peer hit. 디스크 용량 상한 없음(원자적 rename 저장). 빈 캐시면 `https://delivision.co.kr/mma/releases/asset-cache.tgz` 시드 수신(`ensureRemoteAssetCache`). 시드 업로드: `.\pack-asset-cache.ps1`. 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
+- 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 사용량(`Traffic.tsx`), 로그(`Log.tsx`), 설정(`Settings.tsx`). 사용량은 `warm-logs`의 세션별 proxy/cache 바이트·유형·상위 URL을 보여 준다(`TrafficLogs`, 초기화=`ClearTrafficLogs`). 정적 CDN(`*.pstatic.net` 등)은 프로세스 공유 메모리+디스크(`asset-cache`, 24h TTL, URL 쿼리 무시). 사용량 상세는 proxy miss만. 광고·지도·에디터·쇼핑·wtm·페북/GTM abort. nlog/ntm/lcs/wcs·카페/블로그/검색/플레이스 CDN은 캐시. 동시 세션은 같은 URL을 `inflight`로 한 번만 받고 나머지는 peer hit. 디스크 용량 상한 없음(원자적 rename 저장). 빈 캐시면 `https://delivision.co.kr/mma/releases/asset-cache.tgz` 시드 수신(`ensureRemoteAssetCache`). 시드 업로드: `.\pack-asset-cache.ps1`. 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
 - **작업대는 프로필**: 메인 CTA가 `전체 봇 시작`/`봇 시작`(`WarmSheet.tsx`). 카드 ▶는 팝오버로 **브라우저 열기** / **봇 시작**. 실행 중 모달은 **숨기기** 가능 — 우하단 독. UI 표기는 Antibrow→Browser, Lightning→프록시. 설정에 프록시 잔여 GB(`ProxyBandwidth`). 지역 화면은 키워드·gdid·세션 설정만. 프로필/지역/프록시/설정 비주얼은 Superdesign 초안 톤(둥근 카드 리스트·시트·레일 chosen 상태).
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보와 실시간 화면(`LiveScreen.tsx`).
 - 프로필 폼의 **지역**은 SDK `group`과 같다. 지역 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
-- 로그(`Log.tsx`)는 우하단 플로팅 패널(시스템 로그). 제목 클릭으로 토글, 작은 상태에서 목록 클릭으로 확대, ▾로 접기. 패널에는 최근 `LOG_PANEL`줄만 그려 확대 렉을 줄인다(메모리는 `LOG_LINES`). 시간·[SUCCESS|INFO|ERROR]·메시지. 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆)에 두어 로그와 겹치지 않는다.
+- 로그(`Log.tsx`)는 메뉴 **로그** 탭 전체 화면. 전체/선택 프로필·에러만 필터, 헤더에 CPU·RAM. 최근 `LOG_PANEL`줄(메모리는 `LOG_LINES`). 시간·[SUCCESS|INFO|ERROR]·메시지(줄바꿈 허용). 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆).
 - 입력칸에는 예시 글자(placeholder)를 넣지 않는다. 설명이 필요하면 라벨이나 칸 아래에 쓴다.
 
 ## 프로필 설정이 저장되는 곳
@@ -85,7 +85,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - 고른 프로필의 실시간 화면: SDK가 연결한 CDP로 `Page.startScreencast`, 프레임을 `frame:<이름>` 이벤트로 보낸다 (`LiveScreen.tsx`). 안드로이드는 세로 칸에 보여 준다
 - 시작·정지, 시작 방식(일반/headless) 설정
 - 꺼진 프로필 전체 시작: 하나씩 켜고, 동시 실행 한도면 기다렸다가 이어서 켠다. 중지 가능 (`startall.go`)
-- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 아래 패널과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다
+- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다
   - 실패는 `error: true`로 표시한다. 화면의 "에러만"이 이 값을 보고, 나중에 텔레그램으로 보낼 때도 `activity.sink`에서 이 값으로 고른다
   - 5MB가 넘으면 `activity-날짜-시각.log`로 옮겨 두고 새로 쓴다. 지우지 않는다
   - 프록시 비밀번호, API 키, 브라우저 접속 주소는 `clean`에서 가린다

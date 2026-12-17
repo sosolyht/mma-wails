@@ -3,7 +3,7 @@ import Icon from './Icon';
 import logo from './assets/logo.png';
 import {capitalize, dateText} from './format';
 
-export type Page = 'profiles' | 'regions' | 'proxies' | 'traffic' | 'settings';
+export type Page = 'profiles' | 'regions' | 'proxies' | 'traffic' | 'log' | 'settings';
 
 // 메뉴 순서와 이름은 여기서 바꾼다.
 const MENU = [
@@ -11,6 +11,7 @@ const MENU = [
     {page: 'regions', icon: 'map', label: '지역'},
     {page: 'proxies', icon: 'proxy', label: '프록시'},
     {page: 'traffic', icon: 'note', label: '사용량'},
+    {page: 'log', icon: 'log', label: '로그'},
     {page: 'settings', icon: 'settings', label: '설정'},
 ] as const;
 

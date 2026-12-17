@@ -412,6 +412,11 @@ function App() {
                 <div className="page" hidden={page !== 'traffic'}>
                     <Traffic/>
                 </div>
+                <div className="page page-log" hidden={page !== 'log'}>
+                    <Log entries={entries} name={nameOf} selected={open}>
+                        <Usage usage={usage}/>
+                    </Log>
+                </div>
                 <div className="page" hidden={page !== 'settings'}>
                     <Settings account={account} connection={connection} headless={headless} onMode={chooseMode}/>
                 </div>
@@ -422,9 +427,6 @@ function App() {
                         <button aria-label="알림 닫기" onClick={clearMessages}>✕</button>
                     </div>
                 )}
-                <Log entries={entries} name={nameOf} selected={open}>
-                    <Usage usage={usage}/>
-                </Log>
             </main>
         </div>
     );

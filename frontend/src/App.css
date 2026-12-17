@@ -1,4 +1,4 @@
-/* A rail, then what it opens; activity log floats bottom-right. */
+/* A rail, then what it opens. */
 #App {
     box-sizing: border-box;
     height: 100vh;
@@ -1400,162 +1400,96 @@ textarea:focus,
     color: inherit;
 }
 
-.logbox {
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    z-index: 50;
-    width: 320px;
-    height: 200px;
+.page-log {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid rgb(215 220 228 / 0.2);
-    border-radius: 12px;
-    background: #161a21;
-    color: #d7dce4;
-    box-shadow: 0 10px 28px rgb(22 26 33 / 0.28);
-    font-family: var(--mono);
-    contain: layout paint style;
 }
 
-.logbox.closed {
-    height: auto;
-}
-
-.logbox.big {
-    width: min(720px, calc(100vw - 104px));
-    height: min(62vh, 520px);
-}
-
-.logbox header {
-    flex-wrap: wrap;
-    gap: 6px;
+.log-sheet {
+    flex: 1;
+    max-width: none;
     min-height: 0;
-    padding: 6px 10px;
-    border-bottom: 1px solid rgb(215 220 228 / 0.2);
-    background: var(--text);
+    font-family: var(--mono);
 }
 
-.logbox.closed header {
-    border-bottom: 0;
-}
-
-.log-title {
+.log-sheet > header {
     flex: none;
-    border: 0;
-    padding: 0;
-    background: none;
-    font: inherit;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-    cursor: pointer;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
-.log-title:hover {
-    color: #fff;
-}
-
-.logbox .segmented {
-    border-color: rgb(215 220 228 / 0.22);
-    background: transparent;
-}
-
-.logbox .segmented button {
-    padding: 0 6px;
-    color: #d7dce4;
-    font-size: 10px;
-    line-height: 18px;
-}
-
-.logbox .segmented button:hover:not([aria-pressed='true']) {
-    background: rgb(255 255 255 / 0.08);
-}
-
-.logbox .segmented button[aria-pressed='true'] {
-    background: rgb(255 255 255 / 0.14);
-    color: #fff;
-}
-
-.log-toggle {
-    flex: none;
+.log-sheet .meters {
     margin-left: auto;
-    border: 0;
-    padding: 0 2px;
-    background: none;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1;
 }
 
-.log-toggle:hover {
-    color: #fff;
-}
-
-.logbox ol {
+.log-sheet ol {
     flex: 1;
     min-height: 0;
     margin: 0;
-    padding: 10px 12px;
+    padding: 12px 16px 20px;
     overflow-y: auto;
     list-style: none;
-    font-size: 10px;
-    line-height: 1.45;
-    color-scheme: dark;
+    font-size: 12px;
+    line-height: 1.5;
     user-select: text;
+    background: #161a21;
+    color: #d7dce4;
+    color-scheme: dark;
 }
 
-.logbox li {
+.log-sheet li {
     display: flex;
-    gap: 8px;
-    margin-bottom: 6px;
-    contain: layout style;
+    gap: 10px;
+    margin-bottom: 8px;
+    align-items: flex-start;
 }
 
-.logbox li:last-child {
+.log-sheet li:last-child {
     margin-bottom: 0;
 }
 
-.logbox time,
-.logbox .empty {
+.log-sheet li.err .msg {
+    color: #fecaca;
+}
+
+.log-sheet time,
+.log-sheet .empty {
     flex: none;
     color: var(--muted);
 }
 
-.logbox .tag {
+.log-sheet .tag {
     flex: none;
     font-weight: 600;
 }
 
-.logbox .tag.info {
+.log-sheet .tag.info {
     color: var(--accent);
 }
 
-.logbox .tag.good {
+.log-sheet .tag.good {
     color: var(--ok);
 }
 
-.logbox .tag.bad {
+.log-sheet .tag.bad {
     color: var(--bad);
 }
 
-.logbox .msg {
+.log-sheet .msg {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex: 1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
-.logbox .who {
+.log-sheet .who {
     color: #93c5fd;
 }
 
 .meters {
-    display: none;
-    gap: 10px;
+    display: flex;
+    gap: 12px;
     font-variant-numeric: tabular-nums;
 }
 
@@ -1568,15 +1502,15 @@ textarea:focus,
 
 .meter-label {
     color: var(--muted);
-    font-size: 10px;
+    font-size: 11px;
 }
 
 .track {
-    width: 40px;
+    width: 48px;
     height: 4px;
     overflow: hidden;
     border-radius: 2px;
-    background: rgb(255 255 255 / 0.16);
+    background: var(--line);
 }
 
 .fill {
@@ -1591,8 +1525,8 @@ textarea:focus,
 }
 
 .meter-value {
-    color: #d7dce4;
-    font-size: 10px;
+    color: var(--text);
+    font-size: 11px;
 }
 
 /* 프록시 받아오기 */

@@ -12,7 +12,7 @@ function Meter({label, percent, detail}: {label: string, percent: number, detail
     );
 }
 
-// 로그 제목 오른쪽의 CPU·RAM 게이지. 값을 모르면 '-'로 보인다.
+// 로그 탭 헤더의 CPU·RAM 게이지. 값을 모르면 '-'로 보인다.
 export default function Usage({usage}: {usage?: main.Usage}) {
     const cpu = usage && usage.cpu >= 0 ? usage.cpu : undefined;
     const used = usage?.memUsed ?? 0;
