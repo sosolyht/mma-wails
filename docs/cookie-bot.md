@@ -124,8 +124,8 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 | `wanderRatio` | 세션 중 둘러보기 비율(희망). **목표 gdid가 있으면** 헌트에 최소 ~2.5분·세션의 35%를 먼저 확보하고 나머지만 둘러보기. 목표 발견 후에는 진입 끝날 때까지 시계 연장 | 0.65 | 0.4~0.85 |
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
 | `images` | 끄면 image/media/font/stylesheet 요청 abort(프록시 절약) | **끔** | |
-| (내부) 정적 캐시 | `*.pstatic.net` 등 CDN을 `%AppData%\mma\asset-cache`에 저장(24h, 쿼리 무시). 미스는 Node 직행(`direct`). fulfill은 CDP proxy 집계에서 제외. HTML/API·비콘·직행 실패 폴백만 proxy | 항상 | |
-| (내부) abort | 광고(ader·tveta/gfp/glad)·지도·에디터(`editor-static`)·쇼핑 위젯·`wtm`·페북/GTM. **유지(캐시)**: nlog/ntm/lcs/wcs·카페/블로그/검색/플레이스 CDN | 항상 | |
+| (내부) 직행/캐시 | **네이버 제외**는 Node 직행(`direct`). 네이버는 `*.pstatic` 캐시+직행. 네이버 HTML/API·비콘은 프록시 | 항상 | |
+| (내부) abort | 광고·지도·에디터·쇼핑·`wtm`·페북/GTM·`help.pay.naver`. **유지**: nlog/ntm/lcs/wcs·카페/블로그/플레이스 | 항상 | |
 
 - `exclude` / `sites` 필드는 **없다.**
 - 파일은 임시 파일에 쓴 뒤 이름을 바꾼다. 깨진 파일은 빈 목록으로 덮지 않는다.
