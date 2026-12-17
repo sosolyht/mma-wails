@@ -51,7 +51,7 @@ function pathsFor(url) {
   }
 }
 
-/** 네이버·pstatic 계열 — 마케팅 IP는 프록시 유지. */
+/** 네이버·pstatic 계열. */
 export function isNaverRelated(url) {
   try {
     const h = new URL(url).hostname
@@ -62,12 +62,31 @@ export function isNaverRelated(url) {
 }
 
 /**
+ * 거주지 프록시 필수(마케팅 신호).
+ * HTML 문서 · nlog/ntm/lcs/wcs · 네이버 1st-party XHR/fetch(쿠키 API).
+ * pstatic CDN·일반 스크립트는 false → 직행.
+ */
+export function mustProxyNaver(url, resourceType) {
+  if (!url || !isNaverRelated(url)) return false
+  const t = String(resourceType || '').toLowerCase()
+  if (t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest') return true
+  if (t === 'ping') return true
+  let host = ''
+  try {
+    host = new URL(url).hostname
+  } catch {
+    return true
+  }
+  if (/^(?:nlog|ntm|lcs|wcs)\./i.test(host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return true
+  // CDN은 쿠키 API 아님
+  if (/(?:^|\.)pstatic\.net$/i.test(host)) return false
+  if (t === 'xhr' || t === 'fetch') return true
+  return false
+}
+
+/**
  * Node 직행 가능 여부.
- * 네이버 제외(구글·유튜브·디시·펨코 등)는 전부 직행 OK.
- * 네이버는 pstatic 정적만.
- *
- * 주의: gstatic 검색 번들은 `/_/mss/.../js/k=.../m=...` 처럼 확장자 없음.
- * 예전 `.js$|/static/` 가드만 있으면 canDirectFetch=false → route.fetch 프록시로 수 MB 청구.
+ * 마케팅 mustProxy 제외 — 비네이버 전부 + pstatic + 네이버 공개 정적(js/css/wasm).
  */
 export function canDirectFetch(url) {
   if (!url || !/^https?:/i.test(url)) return false
@@ -83,10 +102,17 @@ export function canDirectFetch(url) {
   if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
     return false
   }
+  if (/(?:^|\.)(?:nlog|ntm|lcs|wcs)\./i.test(host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return false
   // 네이버 제외는 확장자 무관 직행 (구글 xjs·gstatic 검색 번들 포함)
   if (!isNaverRelated(url)) return true
   if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
-  return false
+  // 네이버 1st-party 공개 정적만 (HTML/API 경로 제외)
+  if (/\/(?:graphql|nidlogin|signin)\b/i.test(path + url)) return false
+  return (
+    /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) ||
+    /\/(?:static|assets|dist|chunks|js)\//i.test(path) ||
+    /\/js\//i.test(path)
+  )
 }
 
 /** 브라우저 프록시 우회. 실패 시 null. */
@@ -116,10 +142,13 @@ export async function fetchAssetDirect(url, timeoutMs = 45000) {
   }
 }
 
+/** 공개 정적만 캐시. HTML·비콘·쿠키 API·xhr/fetch 는 절대 캐시 안 함. */
 export function shouldCacheAsset(url, resourceType) {
   if (!url || !/^https?:/i.test(url)) return false
+  if (mustProxyNaver(url, resourceType)) return false
   const t = String(resourceType || '').toLowerCase()
   if (t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest' || t === 'ping') return false
+  if (t === 'xhr' || t === 'fetch') return false
   if (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet') return false
 
   let host = ''
@@ -132,23 +161,20 @@ export function shouldCacheAsset(url, resourceType) {
     return false
   }
 
-  // abort 대상은 캐시하지 않음. nlog/ntm·카페/블로그·검색·플레이스 CDN은 통과.
   if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|editor-static\.pstatic\.net|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js/i.test(host + url)) {
     return false
   }
+  if (/(?:^|\.)(?:nlog|ntm|lcs|wcs)\./i.test(host)) return false
 
-  if (/(?:^|\.)(?:naver\.com|google\.[a-z.]+|youtube\.com|youtu\.be)$/i.test(host)) {
-    if (/\/search|\/graphql|\/nidlogin|\/signin|\/complete\/search/i.test(path + url)) return false
-    if (/^(?:www|m|search|m\.search|map|pcmap|m\.place|place|nid)\./i.test(host)) return false
+  // 공개 CDN·스크립트만
+  if (/(?:^|\.)pstatic\.net$/i.test(host)) {
+    return t === 'script' || t === 'other' || /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path)
   }
-
-  if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
   if (/(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i.test(host)) {
     return t === 'script' || /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) || /\/static\/|\/assets\//i.test(path)
   }
-
-  if (t === 'script') return true
-  if ((t === 'xhr' || t === 'fetch' || t === 'other') && /\.(?:js|mjs|wasm|css|map)(?:$|\?)/i.test(path)) return true
+  if (t === 'script' && !isNaverRelated(url)) return true
+  if (t === 'script' && /\/(?:static|assets|dist|chunks|js)\//i.test(path)) return true
   return false
 }
 

@@ -29,7 +29,7 @@ import {
   cacheStats,
   ensureRemoteAssetCache,
   fetchAssetDirect,
-  isNaverRelated,
+  mustProxyNaver,
   shouldCacheAsset,
 } from './asset-cache.js'
 
@@ -304,43 +304,23 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
       return route.abort().catch(() => {})
     }
     const method = req.method()
+    // POST 등·마케팅 필수(HTML·비콘·쿠키 API)만 거주지 프록시. 캐시 없음.
     if (method !== 'GET' && method !== 'HEAD') {
       return route.continue().catch(() => {})
     }
-
-    // 네이버 제외(구글·유튜브·디시 등): Node 직행. 실패해도 프록시로 안 넘김
-    // (continue면 거주지 프록시에 gstatic 수 MB가 그대로 청구됨).
-    if (!isNaverRelated(url)) {
-      const heavy =
-        t === 'script' ||
-        t === 'stylesheet' ||
-        t === 'font' ||
-        t === 'image' ||
-        t === 'media' ||
-        /\.wasm(?:\?|$)/i.test(url)
-      try {
-        const direct = await fetchAssetDirect(url)
-        if (direct?.body?.length) {
-          traffic?.addDirect?.(direct.body.length)
-          traffic?.markLocal?.(url)
-          if (shouldCacheAsset(url, t)) cachePut(url, direct.body, direct.contentType)
-          cacheNetwork++
-          return route.fulfill({
-            status: 200,
-            contentType: direct.contentType,
-            body: direct.body,
-            headers: {
-              'content-type': direct.contentType,
-              'cache-control': 'public, max-age=86400',
-              'x-mma-cache': 'DIRECT',
-            },
-          }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
-        }
-      } catch { /* */ }
-      if (heavy) return route.abort().catch(() => {})
+    if (mustProxyNaver(url, t)) {
       return route.continue().catch(() => {})
     }
 
+    const heavy =
+      t === 'script' ||
+      t === 'stylesheet' ||
+      t === 'font' ||
+      t === 'image' ||
+      t === 'media' ||
+      /\.wasm(?:\?|$)/i.test(url)
+
+    // 공개 정적: 디스크 캐시 → 없으면 Node 직행. 실패 시 프록시로 안 넘김(heavy는 abort).
     if (shouldCacheAsset(url, t)) {
       try {
         const got = await cacheGetOrLoad(url, async () => {
@@ -349,34 +329,50 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
             traffic?.addDirect?.(direct.body.length)
             return { ...direct, via: 'direct' }
           }
-          const res = await route.fetch()
-          const body = Buffer.from(await res.body())
-          if (!(res.status() >= 200 && res.status() < 400) || !body.length) return null
-          traffic?.addProxy?.(url, t, body.length)
-          return { body, contentType: res.headers()['content-type'] || guessType(url, t), via: 'proxy' }
+          return null
         })
-        if (!got) return route.continue().catch(() => {})
-        if (got.source === 'cache') cacheHits++
-        else if (got.source === 'peer') cachePeers++
-        else cacheNetwork++
-        if (got.source === 'cache' || got.source === 'peer') {
-          traffic?.addCache?.(got.bytes)
+        if (got) {
+          if (got.source === 'cache') cacheHits++
+          else if (got.source === 'peer') cachePeers++
+          else cacheNetwork++
+          if (got.source === 'cache' || got.source === 'peer') traffic?.addCache?.(got.bytes)
+          traffic?.markLocal?.(url)
+          return route.fulfill({
+            status: 200,
+            contentType: got.contentType,
+            body: got.body,
+            headers: {
+              'content-type': got.contentType,
+              'cache-control': 'public, max-age=86400',
+              'x-mma-cache': got.source === 'network' ? 'MISS' : 'HIT',
+            },
+          }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
         }
+      } catch { /* */ }
+      if (heavy) return route.abort().catch(() => {})
+      return route.continue().catch(() => {})
+    }
+
+    // 캐시 대상 아닌 공개 리소스도 직행 시도
+    try {
+      const direct = await fetchAssetDirect(url)
+      if (direct?.body?.length) {
+        traffic?.addDirect?.(direct.body.length)
         traffic?.markLocal?.(url)
+        cacheNetwork++
         return route.fulfill({
           status: 200,
-          contentType: got.contentType,
-          body: got.body,
+          contentType: direct.contentType,
+          body: direct.body,
           headers: {
-            'content-type': got.contentType,
+            'content-type': direct.contentType,
             'cache-control': 'public, max-age=86400',
-            'x-mma-cache': got.source === 'network' ? 'MISS' : 'HIT',
+            'x-mma-cache': 'DIRECT',
           },
-        }).catch(() => route.continue().catch(() => {}))
-      } catch {
-        return route.continue().catch(() => {})
+        }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
       }
-    }
+    } catch { /* */ }
+    if (heavy) return route.abort().catch(() => {})
     return route.continue().catch(() => {})
   }).catch(() => {})
   return {
