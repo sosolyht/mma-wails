@@ -202,6 +202,10 @@ export function SystemUsage() {
   return window['go']['main']['App']['SystemUsage']();
 }
 
+export function TrafficLogs() {
+  return window['go']['main']['App']['TrafficLogs']();
+}
+
 export function UnwatchProfile(arg1) {
   return window['go']['main']['App']['UnwatchProfile'](arg1);
 }

@@ -85,6 +85,58 @@ function proxyHost(proxy) {
   }
 }
 
+// 프록시로 실제 받은 바이트(CDP encodedDataLength). abort/캐시는 거의 0.
+async function attachTrafficMeter(page) {
+  const byType = Object.create(null)
+  const byUrl = new Map()
+  const meta = new Map() // requestId → { url, type }
+  let proxyBytes = 0
+  let client
+  const add = (id, n) => {
+    if (!n || n < 0) return
+    proxyBytes += n
+    const m = meta.get(id) || { url: '(unknown)', type: 'other' }
+    byType[m.type] = (byType[m.type] || 0) + n
+    const key = m.url
+    const prev = byUrl.get(key) || { url: key, bytes: 0, type: m.type }
+    prev.bytes += n
+    byUrl.set(key, prev)
+  }
+  try {
+    client = await page.context().newCDPSession(page)
+    await client.send('Network.enable')
+    client.on('Network.requestWillBeSent', (e) => {
+      const raw = e.request?.url || ''
+      let url = raw
+      try { url = new URL(raw).origin + new URL(raw).pathname } catch { /* */ }
+      const type = String(e.type || e.resourceType || 'Other').toLowerCase()
+      meta.set(e.requestId, { url, type })
+    })
+    client.on('Network.responseReceived', (e) => {
+      const cur = meta.get(e.requestId) || { url: '(unknown)', type: 'other' }
+      const raw = e.response?.url || cur.url
+      let url = raw
+      try { url = new URL(raw).origin + new URL(raw).pathname } catch { /* */ }
+      const type = String(e.type || cur.type || 'Other').toLowerCase()
+      meta.set(e.requestId, { url, type })
+    })
+    client.on('Network.loadingFinished', (e) => add(e.requestId, e.encodedDataLength || 0))
+  } catch { /* CDP 불가 시 집계 생략 */ }
+  return {
+    snapshot() {
+      const top = [...byUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
+      return { proxyBytes, byType: { ...byType }, top }
+    },
+    async detach() {
+      try { await client?.detach() } catch { /* */ }
+    },
+  }
+}
+
+function fmtMB(n) {
+  return `${(Number(n || 0) / (1024 * 1024)).toFixed(2)} MB`
+}
+
 async function gotoSafe(page, url, timeout = 30000, note) {
   if (isJunkHref(url) || isAdHref(url)) return false
   try {
@@ -365,6 +417,7 @@ export async function warm(params, api) {
   await allowLocation(context)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
+  const traffic = await attachTrafficMeter(page)
   let blocked = null
   if (!allowImages) {
     blocked = await blockHeavyResources(page)
@@ -379,6 +432,7 @@ export async function warm(params, api) {
   let netSkips = 0
   let netFails = 0
   let netLogged = 0
+  let trafficSnap = null
   // 연결 실패는 활동 로그에만 (텔레그램 스팸 방지). 치명적일 때만 fail.
   const noteNet = (msg) => {
     netFails++
@@ -584,15 +638,21 @@ export async function warm(params, api) {
     if (blocked) {
       note(`차단 집계 · css ${blocked.stylesheet} · img ${blocked.image} · font ${blocked.font} · media ${blocked.media}`, false)
     }
+    trafficSnap = traffic.snapshot()
+    note(`트래픽 · ${fmtMB(trafficSnap.proxyBytes)} · script ${fmtMB(trafficSnap.byType.script)} · xhr ${fmtMB(trafficSnap.byType.xhr)}`, false)
+    await traffic.detach()
     await page.close().catch(() => {})
     if (netFails > 0) note(`연결 실패 ${netFails}회 · 프록시 ${usingProxy}`, netFails >= 3)
   } catch (e) {
     aborted = e?.name === 'AbortError' || signal?.aborted
     lastResult = aborted ? 'stopped' : 'failed'
+    trafficSnap = traffic.snapshot()
+    if (trafficSnap?.proxyBytes) note(`트래픽 · ${fmtMB(trafficSnap.proxyBytes)}`, false)
     if (aborted) {
       note(`쿠키 쌓기 중지 · 연결실패 ${netFails}회 · 프록시 ${usingProxy}`, false)
     }
     // 실패 메시지는 Go noted()가 한 번만 남김 (중복 로그 방지)
+    await traffic.detach()
     await page.close().catch(() => {})
     if (weStarted) await api.stop({ profile }).catch(() => {})
     if (aborted) throw e
@@ -654,5 +714,6 @@ export async function warm(params, api) {
     actions,
     targetsHit,
     targetsMissed,
+    traffic: trafficSnap || traffic.snapshot(),
   }
 }

@@ -12,6 +12,7 @@ import Proxies from './Proxies';
 import QuickCreate from './QuickCreate';
 import Regions from './Regions';
 import Settings from './Settings';
+import Traffic from './Traffic';
 import Usage from './Usage';
 import ConfirmModal from './ConfirmModal';
 import WarmSheet, {WarmTarget} from './WarmSheet';
@@ -407,6 +408,9 @@ function App() {
                         loadProxies();
                         refreshProfiles().catch(() => {});
                     }}/>
+                </div>
+                <div className="page" hidden={page !== 'traffic'}>
+                    <Traffic/>
                 </div>
                 <div className="page" hidden={page !== 'settings'}>
                     <Settings account={account} connection={connection} headless={headless} onMode={chooseMode}/>

@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +28,20 @@ type WarmProgress struct {
 	Message string `json:"message"`
 }
 
+// WarmTrafficURL is one URL's downloaded bytes in a warm session.
+type WarmTrafficURL struct {
+	URL   string `json:"url"`
+	Bytes int64  `json:"bytes"`
+	Type  string `json:"type"`
+}
+
+// WarmTraffic is CDP-measured proxy download for one session.
+type WarmTraffic struct {
+	ProxyBytes int64            `json:"proxyBytes"`
+	ByType     map[string]int64 `json:"byType"`
+	Top        []WarmTrafficURL `json:"top"`
+}
+
 // WarmReport is one session's work log (also written under warm-logs/).
 type WarmReport struct {
 	Profile       string           `json:"profile"`
@@ -40,6 +56,78 @@ type WarmReport struct {
 	Actions       []map[string]any `json:"actions"`
 	TargetsHit    []string         `json:"targetsHit"`
 	TargetsMissed []string         `json:"targetsMissed"`
+	Traffic       *WarmTraffic     `json:"traffic,omitempty"`
+}
+
+// TrafficLog is the 사용량 tab row (warm-logs 요약).
+type TrafficLog struct {
+	File       string             `json:"file"`
+	Profile    string             `json:"profile"`
+	Region     string             `json:"region"`
+	StartedAt  string             `json:"startedAt"`
+	Seconds    int                `json:"seconds"`
+	LastResult string             `json:"lastResult"`
+	ProxyBytes int64              `json:"proxyBytes"`
+	ByType     map[string]int64   `json:"byType"`
+	Top        []WarmTrafficURL   `json:"top"`
+}
+
+// TrafficLogs returns recent warm sessions that recorded proxy traffic (newest first).
+func (a *App) TrafficLogs() ([]TrafficLog, error) {
+	dir := warmLogsDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	type fileInfo struct {
+		name string
+		mod  time.Time
+	}
+	files := make([]fileInfo, 0, len(ents))
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, fileInfo{name: e.Name(), mod: info.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	const limit = 80
+	if len(files) > limit {
+		files = files[:limit]
+	}
+	out := make([]TrafficLog, 0, len(files))
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(dir, f.name))
+		if err != nil {
+			continue
+		}
+		var r WarmReport
+		if err := json.Unmarshal(data, &r); err != nil {
+			continue
+		}
+		log := TrafficLog{
+			File:       f.name,
+			Profile:    r.Profile,
+			Region:     r.Region,
+			StartedAt:  r.StartedAt,
+			Seconds:    r.Seconds,
+			LastResult: r.LastResult,
+		}
+		if r.Traffic != nil {
+			log.ProxyBytes = r.Traffic.ProxyBytes
+			log.ByType = r.Traffic.ByType
+			log.Top = r.Traffic.Top
+		}
+		out = append(out, log)
+	}
+	return out, nil
 }
 
 type warmTask struct {

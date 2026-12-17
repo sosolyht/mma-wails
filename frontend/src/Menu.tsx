@@ -3,13 +3,14 @@ import Icon from './Icon';
 import logo from './assets/logo.png';
 import {capitalize, dateText} from './format';
 
-export type Page = 'profiles' | 'regions' | 'proxies' | 'settings';
+export type Page = 'profiles' | 'regions' | 'proxies' | 'traffic' | 'settings';
 
 // 메뉴 순서와 이름은 여기서 바꾼다.
 const MENU = [
     {page: 'profiles', icon: 'profiles', label: '프로필'},
     {page: 'regions', icon: 'map', label: '지역'},
     {page: 'proxies', icon: 'proxy', label: '프록시'},
+    {page: 'traffic', icon: 'note', label: '사용량'},
     {page: 'settings', icon: 'settings', label: '설정'},
 ] as const;
 
