@@ -13,6 +13,7 @@ import QuickCreate from './QuickCreate';
 import Regions from './Regions';
 import Settings from './Settings';
 import Usage from './Usage';
+import ConfirmModal from './ConfirmModal';
 import WarmSheet, {WarmTarget} from './WarmSheet';
 import {CHECK_AT_ONCE, CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
 import {copyName} from './format';
@@ -219,7 +220,9 @@ function App() {
             return next;
         });
     };
-    const deletePicked = async () => {
+    const [deleteAsk, setDeleteAsk] = useState<main.Profile[]>();
+    const [deleting, setDeleting] = useState(false);
+    const askDeletePicked = () => {
         const targets = shown.filter((p) => picked[p.uuid]);
         if (!targets.length) return;
         const running = targets.filter((p) => p.running);
@@ -227,7 +230,12 @@ function App() {
             setError(`켜진 프로필은 먼저 정지하세요: ${running.map((p) => p.name).join(', ')}`);
             return;
         }
-        if (!confirm(`선택한 ${targets.length}개 프로필을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+        setDeleteAsk(targets);
+    };
+    const confirmDeletePicked = async () => {
+        const targets = deleteAsk;
+        if (!targets?.length) return;
+        setDeleting(true);
         clearMessages();
         let fail = 0;
         for (const p of targets) {
@@ -238,6 +246,8 @@ function App() {
             }
         }
         setPicked({});
+        setDeleteAsk(undefined);
+        setDeleting(false);
         if (targets.some((p) => p.uuid === open)) show('');
         await refreshProfiles().catch(() => {});
         if (fail) setError(`${fail}개 삭제 실패`);
@@ -365,7 +375,7 @@ function App() {
                                     브라우저 열기{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
                                 </button>
                             )}
-                            <button className="act danger" disabled={!pickedIds.length || !!batch} onClick={deletePicked}
+                            <button className="act danger" disabled={!pickedIds.length || !!batch} onClick={askDeletePicked}
                                     title="선택한 프로필 삭제">
                                 선택 삭제{pickedIds.length > 0 && ` ${pickedIds.length}`}
                             </button>
@@ -430,6 +440,12 @@ function App() {
                 <WarmSheet open={!!warmTarget} target={warmTarget} profiles={profiles ?? []} regions={regionList}
                            onClose={() => setWarmTarget(null)}
                            onError={(msg) => setError(msg)}/>
+
+                <ConfirmModal open={!!deleteAsk} title="프로필 삭제"
+                              message={`선택한 ${deleteAsk?.length ?? 0}개 프로필을 삭제할까요? 되돌릴 수 없습니다.`}
+                              confirmLabel="삭제" danger busy={deleting}
+                              onConfirm={confirmDeletePicked}
+                              onCancel={() => { if (!deleting) setDeleteAsk(undefined); }}/>
                 <div className="page" hidden={page !== 'proxies'}>
                     <Proxies onChanged={() => {
                         loadProxies();

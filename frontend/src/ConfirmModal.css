@@ -1,0 +1,38 @@
+.confirm-back {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(22, 26, 33, 0.35);
+}
+
+.confirm-modal {
+    width: min(360px, 100%);
+    padding: 16px 18px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: 0 16px 40px rgba(22, 26, 33, 0.18);
+}
+
+.confirm-modal h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.confirm-modal p {
+    margin: 0 0 16px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.confirm-modal footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}

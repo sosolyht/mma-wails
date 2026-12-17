@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {DeleteRegion, Regions as ListRegions, SaveRegion} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
+import ConfirmModal from './ConfirmModal';
 import './Regions.css';
 
 type WarmSettings = {
@@ -29,6 +30,8 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     const [kwText, setKwText] = useState('');
     const [gdidText, setGdidText] = useState('');
     const [error, setError] = useState('');
+    const [askDelete, setAskDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
 
     const asDraft = (r: main.Region | RegionDraft): RegionDraft => ({
         id: r.id || '',
@@ -79,8 +82,8 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     };
 
     const remove = async () => {
-        if (!draft.id) return;
-        if (!confirm(`「${draft.name || '이 지역'}」을 삭제할까요?`)) return;
+        if (!draft.id || !askDelete) return;
+        setDeleting(true);
         setError('');
         try {
             await DeleteRegion(draft.id);
@@ -88,10 +91,12 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             setDraft(blank());
             setKwText('');
             setGdidText('');
+            setAskDelete(false);
             await reload();
         } catch (e) {
             setError(String(e));
         }
+        setDeleting(false);
     };
 
     const w = draft.warm || emptyWarm();
@@ -123,7 +128,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                 <header>
                     <h1>{draft.id ? draft.name || '지역' : '새 지역'}</h1>
                     <button type="button" className="act" onClick={save}>저장</button>
-                    {draft.id && <button type="button" className="act danger" onClick={remove}>삭제</button>}
+                    {draft.id && <button type="button" className="act danger" onClick={() => setAskDelete(true)}>삭제</button>}
                 </header>
 
                 <label>이름
@@ -158,6 +163,12 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                 {error && <p className="error" role="alert">{error}</p>}
                 <p className="hint">프로필 폼의 지역을 이 이름과 같게 고르면 대상이 됩니다. 쿠키쌓기는 프로필 화면에서 실행합니다.</p>
             </section>
+
+            <ConfirmModal open={askDelete} title="지역 삭제"
+                          message={`「${draft.name || '이 지역'}」을 삭제할까요?`}
+                          confirmLabel="삭제" danger busy={deleting}
+                          onConfirm={remove}
+                          onCancel={() => { if (!deleting) setAskDelete(false); }}/>
         </div>
     );
 }
