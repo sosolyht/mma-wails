@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {ClearTrafficLogs, TrafficLogs} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
+import ConfirmModal from './ConfirmModal';
 
 function mb(n: number) {
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
@@ -19,7 +20,7 @@ export default function Traffic() {
     const [rows, setRows] = useState<main.TrafficLog[] | null>(null);
     const [open, setOpen] = useState<string>('');
     const [error, setError] = useState('');
-
+    const [askClear, setAskClear] = useState(false);
     const [clearing, setClearing] = useState(false);
 
     const load = () => {
@@ -32,10 +33,10 @@ export default function Traffic() {
 
     const clear = async () => {
         if (clearing) return;
-        if (!window.confirm('사용량 기록(warm-logs)을 모두 지울까요? 정적 캐시 파일은 그대로 둡니다.')) return;
         setClearing(true);
         try {
             await ClearTrafficLogs();
+            setAskClear(false);
             setOpen('');
             load();
         } catch (e) {
@@ -63,7 +64,7 @@ export default function Traffic() {
                 <h1>사용량</h1>
                 <span className="traffic-actions">
                     <button type="button" className="act" onClick={load}>새로고침</button>
-                    <button type="button" className="act danger" disabled={clearing} onClick={clear}>
+                    <button type="button" className="act danger" disabled={clearing} onClick={() => setAskClear(true)}>
                         {clearing ? '지우는 중…' : '기록 초기화'}
                     </button>
                 </span>
@@ -123,6 +124,12 @@ export default function Traffic() {
                 })}
                 {rows?.length === 0 && <li className="dim">아직 기록이 없습니다. 봇을 한 번 돌려 보세요.</li>}
             </ul>
+
+            <ConfirmModal open={askClear} title="사용량 기록 초기화"
+                          message="사용량 기록(warm-logs)을 모두 지울까요? 정적 캐시 파일은 그대로 둡니다."
+                          confirmLabel="지우기" danger busy={clearing}
+                          onConfirm={clear}
+                          onCancel={() => { if (!clearing) setAskClear(false); }}/>
         </section>
     );
 }
