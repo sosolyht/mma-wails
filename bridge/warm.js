@@ -416,6 +416,9 @@ function isPlaceHref(href) {
   )
 }
 
+// 모바일 플레이스 목록 한 화면에 대략 이만큼(페이지·무한스크롤 추정용).
+const PLACE_LIST_PAGE = 15
+
 // m.place 목록은 업체를 ader.naver ?fu= 로 감싸는 경우가 많음. gdid만 뽑아 깨끗한 place URL로 들어간다(광고 클릭 아님).
 function collectMobilePlaceHits(page) {
   return page.$$eval('a[href]', (as) => {
@@ -440,6 +443,75 @@ function collectMobilePlaceHits(page) {
     }
     return out
   }).catch(() => [])
+}
+
+/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서 유지. */
+function mergePlaceHits(acc, next) {
+  const out = acc ? [...acc] : []
+  const seen = new Set(out.map((h) => h.gdid))
+  for (const h of next || []) {
+    if (!h?.gdid || seen.has(h.gdid)) continue
+    seen.add(h.gdid)
+    out.push(h)
+  }
+  return out
+}
+
+function placeRankInfo(pool, gdid, pageHint = 0) {
+  const onPage = pool.findIndex((h) => h.gdid === gdid) + 1
+  const listed = pool.length
+  // 스크롤·다음페이지로 누적된 풀이면 onPage가 곧 전체 순위. UI 페이지 힌트만 있으면 보정.
+  let rank = onPage
+  let page = pageHint > 0 ? pageHint : (rank > 0 ? Math.ceil(rank / PLACE_LIST_PAGE) : 0)
+  if (pageHint > 1 && onPage > 0 && listed <= PLACE_LIST_PAGE + 2) {
+    rank = (pageHint - 1) * PLACE_LIST_PAGE + onPage
+    page = pageHint
+  }
+  return { rank, listed: Math.max(listed, rank), page, pageSize: PLACE_LIST_PAGE }
+}
+
+/** URL·페이지네이션 UI에서 현재 페이지 번호(없으면 0). */
+function listPageHint(page) {
+  return page.evaluate(() => {
+    try {
+      const m = String(location.href || '').match(/[?&]page=(\d+)/i)
+      if (m) return Number(m[1]) || 0
+    } catch { /* */ }
+    const cur = document.querySelector('[aria-current="page"], .pagination .active, .Pagination .active, .Pager .on, a.on[href*="page"]')
+    if (cur) {
+      const n = parseInt(String(cur.textContent || '').replace(/\D/g, ''), 10)
+      if (n > 0) return n
+    }
+    return 0
+  }).catch(() => 0)
+}
+
+/** 다음 페이지·더보기 있으면 한 번 시도(실패해도 무시). */
+async function advancePlaceList(page, human, rng, signal) {
+  const clicked = await page.evaluate(() => {
+    const cands = [
+      ...document.querySelectorAll('a, button'),
+    ]
+    for (const el of cands) {
+      const t = `${el.getAttribute('aria-label') || ''} ${el.textContent || ''}`.replace(/\s+/g, ' ')
+      if (/다음|더보기|더 보기|next/i.test(t) && !/이전|prev/i.test(t)) {
+        el.click()
+        return t.trim().slice(0, 24)
+      }
+    }
+    const next = document.querySelector('a[rel="next"], .pagination a.next, .Pagination a.next')
+    if (next) {
+      next.click()
+      return 'next'
+    }
+    return ''
+  }).catch(() => '')
+  if (clicked) {
+    await sleep(between(rng, 900, 1800), signal)
+    await human.think(400, 900)
+    return true
+  }
+  return false
 }
 
 async function searchEngine(human, engine, query, actions, mobile, note) {
@@ -656,20 +728,36 @@ export async function warm(params, api) {
           return false
         }, { timeout: 12000 }).catch(() => {})
         await human.scroll(between(rng, 2, 5))
-        let found = await collectMobilePlaceHits(page)
-        let hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
+        let pool = mergePlaceHits([], await collectMobilePlaceHits(page))
+        let hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
         if (!hit) {
-          // 못 찾으면 같은 목록에서 더 스크롤 — 바로 goto 새로고침하지 않음
+          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 누적 순서)
           await human.scroll(between(rng, 3, 6))
           await human.think(800, 1600)
-          found = await collectMobilePlaceHits(page)
-          hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
+          pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
+          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
         }
         if (!hit) {
-          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: found.length })
+          await advancePlaceList(page, human, rng, signal)
+          pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
+          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+        }
+        const pageHint = await listPageHint(page)
+        if (!hit) {
+          actions.push({
+            do: 'huntMiss', ui: 'mobile', query, listed: pool.length,
+            page: pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0),
+          })
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
+        const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
+        note(
+          `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
+            (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
+            ` · ${query}`,
+          false,
+        )
         const home = `https://m.place.naver.com/place/${hit.gdid}/home?entry=pll`
         if (!(await gotoSafe(page, home, 30000, noteNet))) {
           huntFails++
@@ -709,7 +797,8 @@ export async function warm(params, api) {
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
           entry: home, tabsPresent, tabsVisited, tabsMissing: [],
-          call: taps.called, way: taps.way,
+          call: taps.called, way: taps.way, query,
+          rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
         })
         if (missed.includes(hit.gdid)) {
           targetsHit.push(hit.gdid)
@@ -729,10 +818,12 @@ export async function warm(params, api) {
         }).catch(() => {})
         actions.push({ do: 'search', engine: 'naver', ui: 'pc', query, placeHunt: true })
         await human.scroll(between(rng, 3, 7))
-        const found = await page.$$eval(
+        const collectPc = () => page.$$eval(
           '#place-main-section-root a[data-nlog-params], a[href*="map.naver.com/p/entry/place/"], a[href*="place.naver.com/place/"]',
-          (as) =>
-            as.map((a) => {
+          (as) => {
+            const out = []
+            const seen = new Set()
+            for (const a of as) {
               let gdid = ''
               try {
                 gdid = String(JSON.parse(a.getAttribute('data-nlog-params') || '{}').gdid || '')
@@ -741,15 +832,41 @@ export async function warm(params, api) {
                 const m = (a.href || '').match(/place\/(\d+)/)
                 gdid = m ? m[1] : ''
               }
-              return gdid ? { gdid, href: a.href } : null
-            }).filter(Boolean),
-        )
-        const hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
+              if (!gdid || seen.has(gdid)) continue
+              seen.add(gdid)
+              out.push({ gdid, href: a.href })
+            }
+            return out
+          },
+        ).catch(() => [])
+        let pool = mergePlaceHits([], await collectPc())
+        let hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
         if (!hit) {
           await human.scroll(between(rng, 2, 4))
           await human.think(800, 1600)
+          pool = mergePlaceHits(pool, await collectPc())
+          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+        }
+        if (!hit) {
+          await advancePlaceList(page, human, rng, signal)
+          pool = mergePlaceHits(pool, await collectPc())
+          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+        }
+        const pageHint = await listPageHint(page)
+        if (!hit) {
+          actions.push({
+            do: 'huntMiss', ui: 'pc', query, listed: pool.length,
+            page: pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0),
+          })
           continue
         }
+        const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
+        note(
+          `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
+            (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
+            ` · ${query}`,
+          false,
+        )
         const entryUrl = `https://map.naver.com/p/entry/place/${hit.gdid}`
         if (!(await gotoSafe(page, entryUrl, 30000, noteNet))) {
           huntFails++
@@ -793,7 +910,8 @@ export async function warm(params, api) {
         }
         actions.push({
           do: 'place', gdid: hit.gdid, target: true, ui: 'pc',
-          entry: entryUrl, tabsPresent, tabsVisited, tabsMissing,
+          entry: entryUrl, tabsPresent, tabsVisited, tabsMissing, query,
+          rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
         })
         targetsHit.push(hit.gdid)
         missed.splice(missed.indexOf(hit.gdid), 1)
