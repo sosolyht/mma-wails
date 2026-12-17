@@ -19,10 +19,13 @@ import (
 // LightningProxies 주거용 프록시(한국)를 받아 온다.
 // API 문서: https://app.lightningproxies.net/docs/api/residential
 //
-// 키는 .env의 LIGHTNING_API_KEY, 없으면 AppData의 lightning.json에 둔다.
+// 키 우선순위: .env LIGHTNING_API_KEY → AppData lightning.json → 하드코딩.
 // 키는 URL 경로에 들어가므로 오류 메시지에 나가지 않게 hide를 거친다.
 
 const lightningAPI = "https://app.lightningproxies.net/api/v1/residential-v2"
+
+// ponytail: 하드코딩. 나중에 credentials로 옮기면 됨.
+const lightningHardKey = "jsq1L5eGgi5kQmvYtcKy4XzckmH8xrdJBpvszYOqVM"
 
 type lightning struct {
 	api    string
@@ -45,14 +48,16 @@ func loadLightningKey() string {
 		return v
 	}
 	data, err := os.ReadFile(lightningKeyPath())
-	if err != nil {
-		return ""
+	if err == nil {
+		var body struct {
+			APIKey string `json:"apiKey"`
+		}
+		_ = json.Unmarshal(data, &body)
+		if k := strings.TrimSpace(body.APIKey); k != "" {
+			return k
+		}
 	}
-	var body struct {
-		APIKey string `json:"apiKey"`
-	}
-	_ = json.Unmarshal(data, &body)
-	return strings.TrimSpace(body.APIKey)
+	return lightningHardKey
 }
 
 func saveLightningKey(key string) error {

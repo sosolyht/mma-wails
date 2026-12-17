@@ -671,7 +671,7 @@ export async function warm(params, api) {
       settings.warm = {
         ...(settings.warm || {}),
         resetAt: Math.floor(Date.now() / 1000),
-        reset: 'clean+persona',
+        reset: 'clean+persona+ip',
       }
       writeSettings(dir, settings)
       note('클린 + 지문 재생성 완료', false)

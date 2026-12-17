@@ -21,22 +21,34 @@ function Exit({p, checking}: {p: main.Profile, checking: boolean}) {
     );
 }
 
-export default function Card({p, open, busy, checking, locked, onOpen, onToggle}: {
-    p: main.Profile, open: boolean, busy: boolean, checking: boolean, locked: boolean, onOpen: () => void, onToggle: () => void,
+export default function Card({p, open, busy, checking, locked, selected, onSelect, onOpen, onToggle}: {
+    p: main.Profile, open: boolean, busy: boolean, checking: boolean, locked: boolean,
+    selected: boolean, onSelect: (on: boolean) => void,
+    onOpen: () => void, onToggle: () => void,
 }) {
     const what = busy ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작';
     return (
         <li className="card" tabIndex={0} aria-current={open || undefined} onClick={onOpen}
             onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen()}>
+            <label className="card-check" onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={selected} disabled={locked}
+                       aria-label={`${p.name} 선택`}
+                       onChange={(e) => onSelect(e.target.checked)}/>
+            </label>
             <span className="card-device" title={p.device === 'android' ? '안드로이드' : 'Windows'}>
                 <Icon name={p.device === 'android' ? 'phone' : 'desktop'}/>
             </span>
             <span className="card-body">
                 <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
                 <Exit p={p} checking={checking}/>
-                {p.running && (
+                {(p.group || p.running) && (
                     <span className="pills">
-                        <span className={p.paused ? 'pill wait' : 'pill live'}>{p.paused ? '일시정지' : `켜짐 ${clockTime(p.startTime)}`}</span>
+                        {p.group && <span className="pill region" title="지역">{p.group}</span>}
+                        {p.running && (
+                            <span className={p.paused ? 'pill wait' : 'pill live'}>
+                                {p.paused ? '일시정지' : `켜짐 ${clockTime(p.startTime)}`}
+                            </span>
+                        )}
                     </span>
                 )}
             </span>

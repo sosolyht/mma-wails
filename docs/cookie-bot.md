@@ -1,6 +1,6 @@
 # 지역그룹과 쿠키봇 설계
 
-상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · 성공 후 클린+지문 재생성 · 느린 타자 · 일반 키워드 풀  
+상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · 성공 후 클린+지문 재생성+Lightning IP 초기화 · 느린 타자 · 일반 키워드 풀  
 UI/UX: `docs/cookie-bot-ux.md`
 
 참고 행동 기록:
@@ -335,7 +335,8 @@ AI 없음. 프로필마다 버릇(타자·스크롤·읽는 속도)을 한 번 �
 | `warmup.go` | N개 대기열, 동시 실행, 진행, **작업 기록 JSON** 저장 |
 | bridge + Antibrow SDK | 세션 기동, PC/모바일 루틴, Live View |
 | `routines` / `human` | 구글·네이버(PC·m)·`m.place` 탭 탐지, 입력·스크롤 |
-| frontend 지역 화면 | 키워드, 목표 gdid, 쿠키 쌓기 N, 최근 작업 요약 |
+| frontend 프로필 화면 | 전체실행/쿠키쌓기(`WarmSheet`), 지역 필터 |
+| frontend 지역 화면 | 키워드, 목표 gdid, 세션 분·초 설정만 |
 
 ```go
 StartWarmup(regionID string, names []string) error // names 비면 지역 전체

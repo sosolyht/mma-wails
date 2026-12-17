@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, Regions as ListRegions, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Card from './Card';
@@ -13,6 +13,7 @@ import QuickCreate from './QuickCreate';
 import Regions from './Regions';
 import Settings from './Settings';
 import Usage from './Usage';
+import WarmSheet, {WarmTarget} from './WarmSheet';
 import {CHECK_AT_ONCE, CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
 import {copyName} from './format';
 import './App.css';
@@ -72,10 +73,17 @@ function App() {
 
     const [proxies, setProxies] = useState<string[]>([]);
     const loadProxies = () => ProxyLabels().then(setProxies).catch(() => {});
+    const [regionList, setRegionList] = useState<{id: string, name: string}[]>([]);
+    const loadRegions = () => ListRegions().then((list) => {
+        setRegionList((list ?? []).map((r) => ({id: r.id, name: r.name})));
+    }).catch(() => {});
+    const [regionFilter, setRegionFilter] = useState(''); // '' = 전체
+    const [warmTarget, setWarmTarget] = useState<WarmTarget | null>(null);
     // 요금제. 아직 모르거나 연결이 안 되면 undefined
     const [account, setAccount] = useState<main.Account>();
     useEffect(() => {
         loadProxies();
+        loadRegions();
         Account().then(setAccount).catch(() => {});
     }, []);
 
@@ -187,10 +195,67 @@ function App() {
     // ---- 프로필 목록 ----
 
     const [query, setQuery] = useState('');
+    const [picked, setPicked] = useState<Record<string, boolean>>({});
     const q = query.trim().toLowerCase();
-    const shown = (profiles ?? []).filter((p) => !q || [p.name, p.note].some((t) => t?.toLowerCase().includes(q)));
-    // 전체 시작은 검색에 걸린 프로필만 켠다
+    const shown = (profiles ?? []).filter((p) => {
+        if (regionFilter && p.group !== regionFilter) return false;
+        return !q || [p.name, p.note].some((t) => t?.toLowerCase().includes(q));
+    });
+    const pickedIds = shown.filter((p) => picked[p.uuid]).map((p) => p.uuid);
+    const allShownPicked = shown.length > 0 && shown.every((p) => picked[p.uuid]);
+    const togglePick = (uuid: string, on: boolean) => setPicked((m) => ({...m, [uuid]: on}));
+    const togglePickAll = () => {
+        if (allShownPicked) {
+            setPicked((m) => {
+                const next = {...m};
+                for (const p of shown) delete next[p.uuid];
+                return next;
+            });
+            return;
+        }
+        setPicked((m) => {
+            const next = {...m};
+            for (const p of shown) next[p.uuid] = true;
+            return next;
+        });
+    };
+    const deletePicked = async () => {
+        const targets = shown.filter((p) => picked[p.uuid]);
+        if (!targets.length) return;
+        const running = targets.filter((p) => p.running);
+        if (running.length) {
+            setError(`켜진 프로필은 먼저 정지하세요: ${running.map((p) => p.name).join(', ')}`);
+            return;
+        }
+        if (!confirm(`선택한 ${targets.length}개 프로필을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+        clearMessages();
+        let fail = 0;
+        for (const p of targets) {
+            try {
+                await DeleteProfile(p.uuid);
+            } catch {
+                fail++;
+            }
+        }
+        setPicked({});
+        if (targets.some((p) => p.uuid === open)) show('');
+        await refreshProfiles().catch(() => {});
+        if (fail) setError(`${fail}개 삭제 실패`);
+        else setNotice(`${targets.length}개 삭제했습니다`);
+    };
+    // 브라우저 전체 시작은 검색·지역 필터에 걸린 프로필만
     const stoppedIds = shown.filter((p) => !p.running).map((p) => p.uuid);
+    const warmableCount = regionFilter
+        ? (profiles ?? []).filter((p) => p.group === regionFilter).length
+        : (profiles ?? []).filter((p) => regionList.some((r) => r.name === p.group)).length;
+    const openWarm = () => {
+        if (regionFilter) {
+            const r = regionList.find((x) => x.name === regionFilter);
+            if (r) setWarmTarget({kind: 'region', id: r.id, name: r.name});
+            return;
+        }
+        setWarmTarget({kind: 'all'});
+    };
     // 전체 시작 중일 때만 값이 있다
     const [batch, setBatch] = useState<StartProgress>();
     const startAll = async () => {
@@ -242,7 +307,10 @@ function App() {
 
     return (
         <div id="App">
-            <Menu page={page} onPage={setPage} account={account} connection={connection}/>
+            <Menu page={page} onPage={(p) => {
+                setPage(p);
+                if (p === 'profiles') loadRegions();
+            }} account={account} connection={connection}/>
 
             <main>
                 {/* 메뉴를 옮겨도 입력하던 내용이 남도록 숨기기만 한다 */}
@@ -257,9 +325,27 @@ function App() {
                                 <Icon name="search"/>
                                 <input type="search" aria-label="프로필 검색" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)}/>
                             </label>
+                            <select className="region-filter" aria-label="지역 필터" value={regionFilter}
+                                    onChange={(e) => setRegionFilter(e.target.value)}
+                                    onFocus={() => loadRegions()}>
+                                <option value="">전체 지역</option>
+                                {regionList.map((r) => (
+                                    <option key={r.id} value={r.name}>{r.name}</option>
+                                ))}
+                            </select>
                         </div>
                         <div className="list-tools">
-                            <button className="primary grow" disabled={profiles === null} onClick={() => go('')}><Icon name="plus"/>새 프로필</button>
+                            <button className="primary grow" disabled={!warmableCount} onClick={openWarm}
+                                    title={regionFilter ? `「${regionFilter}」 쿠키쌓기` : '모든 지역 쿠키쌓기 (전체실행)'}>
+                                {regionFilter ? '쿠키쌓기' : '전체 쿠키쌓기'}{warmableCount > 0 && ` ${warmableCount}`}
+                            </button>
+                            <button className="act grow" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
+                                    title="보이는 프로필의 프록시를 모두 확인합니다">
+                                {checkAll ? `확인 ${checkAll.done}/${checkAll.total}` : '프록시 확인'}
+                            </button>
+                        </div>
+                        <div className="list-tools">
+                            <button className="act grow" disabled={profiles === null} onClick={() => go('')}><Icon name="plus"/>새 프로필</button>
                             <QuickCreate profiles={profiles ?? []} proxies={proxies} disabled={!profiles}
                                          onStep={() => refreshProfiles().catch(() => {})} onDone={quickDone}/>
                             <button className="square" disabled={importing || profiles === null} onClick={importProfile}
@@ -272,22 +358,35 @@ function App() {
                                     {batch.done}/{batch.total} {batch.wait > 0 ? `대기 ${batch.wait}초` : '시작 중'} · 중지
                                 </button>
                             ) : (
-                                <button className="act start grow" disabled={!stoppedIds.length} onClick={startAll}>
-                                    전체 시작{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
+                                <button className="act grow" disabled={!stoppedIds.length} onClick={startAll}
+                                        title="쿠키쌓기 없이 브라우저만 엽니다">
+                                    브라우저 열기{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
                                 </button>
                             )}
-                            <button className="act grow" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
-                                    title="보이는 프로필의 프록시를 모두 확인합니다">
-                                {checkAll ? `확인 ${checkAll.done}/${checkAll.total}` : '프록시 확인'}
+                            <button className="act danger grow" disabled={!pickedIds.length || !!batch} onClick={deletePicked}
+                                    title="선택한 프로필 삭제">
+                                선택 삭제{pickedIds.length > 0 && ` ${pickedIds.length}`}
                             </button>
                         </div>
+                        {!!shown.length && (
+                            <div className="list-tools pick-bar">
+                                <label className="pick-all">
+                                    <input type="checkbox" checked={allShownPicked} onChange={togglePickAll}
+                                           aria-label="보이는 프로필 전체 선택"/>
+                                    전체 선택
+                                </label>
+                                {pickedIds.length > 0 && <span className="hint">{pickedIds.length}개 선택</span>}
+                            </div>
+                        )}
                         {profiles === null && <p className="message"><b>Antibrow에 연결할 수 없습니다</b>Node와 Browser SDK 설치를 확인해 주세요.</p>}
                         {profiles?.length === 0 && <p className="message"><b>아직 프로필이 없습니다</b>오른쪽에서 첫 프로필을 만들어 보세요.</p>}
                         {!!profiles?.length && !shown.length && <p className="message"><b>찾는 프로필이 없습니다</b>검색어를 바꿔 보세요.</p>}
                         <ul className="cards">
                             {shown.map((p) => (
                                 <Card key={p.uuid} p={p} open={p.uuid === open} busy={!!busy[p.uuid]} checking={!!checking[p.uuid]}
-                                      locked={!!batch && !p.running} onOpen={() => go(p.uuid)} onToggle={() => toggle(p)}/>
+                                      locked={!!batch && !p.running} selected={!!picked[p.uuid]}
+                                      onSelect={(on) => togglePick(p.uuid, on)}
+                                      onOpen={() => go(p.uuid)} onToggle={() => toggle(p)}/>
                             ))}
                         </ul>
                     </section>
@@ -325,6 +424,10 @@ function App() {
                 <div className="page" hidden={page !== 'regions'}>
                     <Regions profiles={profiles ?? []}/>
                 </div>
+
+                <WarmSheet open={!!warmTarget} target={warmTarget} profiles={profiles ?? []} regions={regionList}
+                           onClose={() => setWarmTarget(null)}
+                           onError={(msg) => setError(msg)}/>
                 <div className="page" hidden={page !== 'proxies'}>
                     <Proxies onChanged={() => {
                         loadProxies();

@@ -263,6 +263,39 @@ h2 {
     font: inherit;
 }
 
+.region-filter {
+    flex: none;
+    max-width: 120px;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--field);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.pick-bar {
+    align-items: center;
+    padding-bottom: 6px;
+}
+
+.pick-all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.pick-all input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
 .message {
     margin: 0;
     padding: 28px 14px 0 0;
@@ -291,11 +324,27 @@ h2 {
 .card {
     display: flex;
     gap: 8px;
+    align-items: flex-start;
     padding: 10px 12px 10px 11px;
     border-bottom: 1px solid var(--line);
     border-left: 3px solid transparent;
     background: var(--card);
     cursor: pointer;
+}
+
+.card-check {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding-top: 2px;
+    cursor: pointer;
+}
+
+.card-check input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
 }
 
 .card:hover {
@@ -373,6 +422,7 @@ h2 {
 
 .pill.live { background: #d3f5e7; color: #066044; }
 .pill.wait { background: #fef3c7; color: #92400e; }
+.pill.region { background: var(--chosen); color: var(--accent-deep); }
 
 /* ---- buttons and fields ---- */
 

@@ -4,3 +4,5 @@ bridge/node_modules
 frontend/dist
 _scaffold
 .env
+
+.superdesign/

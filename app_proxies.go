@@ -113,15 +113,17 @@ func (a *App) SetLightningKey(key string) error {
 	return a.log.failed("", "LightningProxies 키 저장", saveLightningKey(key))
 }
 
-// LightningRequest는 받아오기 창에서 고른 값이다.
+// LightningRequest는 받아오기 창의 개수. Minutes는 무시하고 60분 sticky로 고정한다.
 type LightningRequest struct {
 	Count   int `json:"count"`
-	Minutes int `json:"minutes"` // 한 줄이 같은 IP를 유지하는 시간
+	Minutes int `json:"minutes"` // 호환용, 서버는 항상 60 사용
 }
+
+const lightningFetchTTL = 60
 
 // FetchLightningProxies는 한국 프록시를 받아 프록시 목록 끝에 붙여 저장한다.
 func (a *App) FetchLightningProxies(req LightningRequest) (ProxySave, error) {
-	lines, err := a.lp.fetch(a.ctx, req.Count, req.Minutes)
+	lines, err := a.lp.fetch(a.ctx, req.Count, lightningFetchTTL)
 	if err != nil {
 		return ProxySave{}, a.log.failed("", "프록시 받아오기", err)
 	}
@@ -131,7 +133,7 @@ func (a *App) FetchLightningProxies(req LightningRequest) (ProxySave, error) {
 	}
 	saved, err := a.SetProxyText(text + strings.Join(lines, "\n"))
 	if err == nil {
-		a.log.add("", fmt.Sprintf("프록시 받아오기: %d개 (%d분 유지)", len(lines), req.Minutes))
+		a.log.add("", fmt.Sprintf("프록시 받아오기: %d개 (%d분 유지)", len(lines), lightningFetchTTL))
 	}
 	return saved, err
 }

@@ -282,6 +282,9 @@ loop:
 				return
 			}
 			_ = writeWarmLog(report)
+			if report.LastResult == "done" {
+				a.resetWarmProxy(ctx, t.profile)
+			}
 			hit := len(report.TargetsHit)
 			a.log.add(t.profile, fmt.Sprintf("쿠키 쌓기 끝: %d분, 방문 %d, 목표 %d",
 				report.Seconds/60, len(report.Actions), hit))
@@ -388,4 +391,24 @@ func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(W
 	}
 	a.log.add("", fmt.Sprintf("프록시 갈아엎기 완료: %d개 · 중복 없음", len(tasks)))
 	return nil
+}
+
+// resetWarmProxy는 워밍 성공 후 Lightning으로 새 sid(한국 IP)를 받아 프로필에 붙인다.
+// 지문 초기화(bridge/warm.js)와 짝으로, 다음 시작부터 다른 출구 IP를 쓴다.
+func (a *App) resetWarmProxy(ctx context.Context, profile string) {
+	lines, err := a.lp.fetch(ctx, 1, 60)
+	if err != nil {
+		a.log.fail(profile, "워밍 후 IP 초기화 실패: "+err.Error())
+		return
+	}
+	u, label, err := parseProxy(lines[0])
+	if err != nil {
+		a.log.fail(profile, "워밍 후 IP 초기화 실패: "+err.Error())
+		return
+	}
+	if err := a.ab.SetProxy(ctx, profile, u); err != nil {
+		a.log.fail(profile, "워밍 후 IP 초기화 실패: "+err.Error())
+		return
+	}
+	a.log.add(profile, "워밍 후 IP 초기화: "+label)
 }

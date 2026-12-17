@@ -37,7 +37,8 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 
 ## 화면
 
-- 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 설정(`Settings.tsx`). 로고의 점은 Antibrow 연결 상태, 아래에는 요금제.
+- 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 설정(`Settings.tsx`). 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
+- **작업대는 프로필**: 메인 CTA가 `전체 쿠키쌓기`/`쿠키쌓기`(`WarmSheet.tsx`, 둘 다 워밍). 카드에 지역 태그·체크박스, 선택 삭제. 지역 필터로 목록·실행 범위를 고른다. `브라우저 열기`는 수동 launch 보조. 지역 화면은 키워드·gdid·세션 설정만.
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보와 실시간 화면(`LiveScreen.tsx`).
 - 프로필 폼의 **지역**은 SDK `group`과 같다. 지역 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
@@ -70,7 +71,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프록시 자동 배정은 어떤 프로필도 쓰지 않는 것만 넣는다(켜져 있는 프로필은 지금 쓰는 것과 다음 시작에 쓸 것 모두). 모자라면 겹쳐 넣지 않고 만들지 않는다
   - 중간에 실패하거나 중지하면 만든 것은 남는다
 - 이름 변경: 꺼진 프로필만. SDK 프로필 기록(`profile.json`)의 이름을 바꾸고, 클라우드 프로필이면 `updateProfile`도 호출
-- 프록시: 목록은 `%AppData%\mma\proxies.txt` (`proxy.go`). 프로필별 배정은 SDK 프로필 기록의 `proxy` (`{kind:'url'}`, Antibrow 데스크톱 앱과 같은 자리)에 두고, 시작할 때 `launch({proxy})`로 넘긴다. 자동 배정은 프록시 없는 프로필에 가장 적게 쓰인 것을 준다. 화면에는 주소:포트만 보낸다
+- 프록시: 목록은 `%AppData%\mma\proxies.txt` (`proxy.go`). 프로필별 배정은 SDK 프로필 기록의 `proxy` (`{kind:'url'}`, Antibrow 데스크톱 앱과 같은 자리)에 두고, 시작할 때 `launch({proxy})`로 넘긴다. 자동 배정은 프록시 없는 프로필에 가장 적게 쓰인 것을 준다. 화면에는 주소:포트만 보낸다. 전체삭제는 목록을 비우고 저장한다
 - 일시정지: SDK에 없어서 각 탭에 CDP `Debugger.pause`. 스크립트·타이머가 멈추고 창은 열려 있다. `계속`으로 `Debugger.resume`
 - 시작은 SDK `launch({restoreTabs:false})`. SDK의 라이브뷰(Antibrow 웹페이지)는 켜지 않는다
 - 창 두 개 문제의 근본 원인: 병무청은 관리자 권한으로 돈다. 관리자 권한으로 시작된 Chromium은 일반 권한으로 자신을 다시 띄우고(`--do-not-de-elevate`) 처음 프로세스는 끝난다. SDK는 이를 엔진이 죽은 것으로 보고 다시 띄우고, 이미 열린 브라우저가 그 실행을 받아 창을 하나 더 연다. 그래서 브리지(와 브라우저)는 Windows 탐색기를 부모로 해서 일반 사용자 권한으로 띄운다 (`elevation_windows.go`)
@@ -90,7 +91,8 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프로필을 켤 때마다 프록시를 확인해 안 되면 "프록시 연결 실패"를 남긴다 (Antibrow 프록시는 확인한 적 없을 때만)
 - 실행 때 Node.js·Browser SDK 설치 확인, API 키 입력(AppData), 로그 표시 (`setup.go`, `Setup.tsx`)
 - 자격 증명은 바이너리에 넣지 않는다. 이후 서버 로그인 시 `loadAPIKey`를 토큰 조회로 교체 예정
-- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `Regions.tsx`): **WIP.** 지역 화면은 설정만, 실행은 모달. **전체실행**(`StartWarmup("*")`)은 모든 지역 프로필을 한 대기열·한 `warmConcurrency` 풀로 돌린다. 시작 직전 `proxies.txt`에서 대상 프로필 프록시를 **중복 없이** 재배정·확인(`phase: proxy`). 쓴 주소는 목록 **맨 아래**로 내려 다음엔 위를 먼저 씀. Check 지연 8초 초과는 버림. 네이버는 홈 왕복 없이 검색/플레이스 URL 직접. 세션: 둘러보기(~65%) → 목표 gdid → stop → `user-data` 쿠키·스토리지 삭제 → `generatePersona` 재생성(성공 시만). 중지는 ctx cancel + 실행 중 프로필 `stop` + Node `AbortSignal`. 둘러보기: 랜덤 키워드 검색 → 스크롤(짧은 휠·가끔 위로·멈춤) → 결과 클릭 → 다른 검색/사이트로 이동(구글·네이버·유튜브는 예시). 목표 gdid는 지역 키워드. 타자 120~320ms. Place 진입 전 `geolocation` 권한 자동 허용. 모바일 home은 전화→~10초→길찾기 무조건 탭. `goto` 타임아웃·프록시 끊김은 엔진 전환/스킵 후 연속 실패 시 종료. 워밍 중 연결 실패는 브리지 `note` 이벤트로 활동 로그에 남김. 상세 `warm-logs/`, UX: `docs/cookie-bot-ux.md`, 루틴: `docs/cookie-bot.md`
+- 쿠키봇 (`regions.go`, `warmup.go`, `bridge/warm.js`, `WarmSheet.tsx`, `Regions.tsx`): **WIP.** 실행은 프로필 화면(`WarmSheet`). 지역 화면은 설정만. **전체실행**(`StartWarmup("*")`)은 모든 지역 프로필을 한 대기열·한 `warmConcurrency` 풀로 돌린다. 시작 직전 `proxies.txt`에서 대상 프로필 프록시를 **중복 없이** 재배정·확인(`phase: proxy`). 쓴 주소는 목록 **맨 아래**로 내려 다음엔 위를 먼저 씀. Check 지연 8초 초과는 버림. 네이버는 홈 왕복 없이 검색/플레이스 URL 직접. 세션: 둘러보기(~65%) → 목표 gdid → stop → `user-data` 쿠키·스토리지 삭제 → `generatePersona` 재생성(성공 시만) → **LightningProxies로 새 한국 sticky IP(`sid`) 배정**(`lightning.go`, 60분 유지). 중지는 ctx cancel + 실행 중 프로필 `stop` + Node `AbortSignal`. 둘러보기: 랜덤 키워드 검색 → 스크롤(짧은 휠·가끔 위로·멈춤) → 결과 클릭 → 다른 검색/사이트로 이동(구글·네이버·유튜브는 예시). 목표 gdid는 지역 키워드. 타자 120~320ms. Place 진입 전 `geolocation` 권한 자동 허용. 모바일 home은 전화→~10초→길찾기 무조건 탭. `goto` 타임아웃·프록시 끊김은 엔진 전환/스킵 후 연속 실패 시 종료. 워밍 중 연결 실패는 브리지 `note` 이벤트로 활동 로그에 남김. 상세 `warm-logs/`, UX: `docs/cookie-bot-ux.md`, 루틴: `docs/cookie-bot.md`
+- LightningProxies (`lightning.go`, `app_proxies.go`): Residential V2 `get-proxy`로 한국(`country=kr`) sticky 프록시를 받는다. 키는 `.env` / AppData / 하드코딩 순. 프록시 화면에서 일괄 받기(`FetchLightningProxies`, TTL 60분 고정)·전체삭제·자동 배정과, 워밍 성공 후 프로필 IP 초기화에 쓴다.
 
 ## 브랜딩
 
