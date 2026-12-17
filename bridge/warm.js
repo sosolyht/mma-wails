@@ -87,10 +87,11 @@ function proxyHost(proxy) {
   }
 }
 
-// 프록시로 실제 받은 바이트(CDP encodedDataLength). abort/캐시는 거의 0.
+// 프록시로 실제 받은 바이트(CDP encodedDataLength). abort/캐시 fulfill은 거의 0.
+// top 은 proxy miss만 (캐시 hit는 cacheBytes/cacheHits로만).
 async function attachTrafficMeter(page) {
   const byType = Object.create(null)
-  const byUrl = new Map()
+  const proxyByUrl = new Map()
   const meta = new Map() // requestId → { url, type }
   let proxyBytes = 0
   let client
@@ -100,9 +101,9 @@ async function attachTrafficMeter(page) {
     const m = meta.get(id) || { url: '(unknown)', type: 'other' }
     byType[m.type] = (byType[m.type] || 0) + n
     const key = m.url
-    const prev = byUrl.get(key) || { url: key, bytes: 0, type: m.type }
+    const prev = proxyByUrl.get(key) || { url: key, bytes: 0, type: m.type }
     prev.bytes += n
-    byUrl.set(key, prev)
+    proxyByUrl.set(key, prev)
   }
   try {
     client = await page.context().newCDPSession(page)
@@ -127,21 +128,14 @@ async function attachTrafficMeter(page) {
   let cacheBytes = 0
   let cacheHits = 0
   return {
-    addCache(n, url, type) {
+    addCache(n) {
       const bytes = Number(n) || 0
       if (bytes <= 0) return
       cacheBytes += bytes
       cacheHits++
-      const key = url || '(cache)'
-      const t = String(type || 'script').toLowerCase()
-      const prev = byUrl.get(key) || { url: key, bytes: 0, type: t }
-      // top 목록에는 캐시 hit도 표기 (음수 아님 — type에 cache: 접두)
-      prev.bytes += bytes
-      prev.type = 'cache:' + t
-      byUrl.set(key, prev)
     },
     snapshot() {
-      const top = [...byUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
+      const top = [...proxyByUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
       return { proxyBytes, cacheBytes, cacheHits, byType: { ...byType }, top }
     },
     async detach() {
@@ -197,7 +191,9 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
-// 광고·페북·외부 추적 abort. 네이버 nlog/ntm/lcs/wcs 는 방문 신호용으로 통과.
+// 대역폭 차단. 판단:
+// ABORT — 광고 SDK(tveta/gfp/glad/ader), 지도 타일·GL, 블로그 에디터, 쇼핑 위젯, wtm(대형 계측), 페북/GTM.
+// PASS  — nlog/ntm/lcs/wcs(방문 신호), 카페·블로그·검색·플레이스 CDN(캐시).
 function isTrackerUrl(url) {
   if (!url) return false
   return (
@@ -205,7 +201,15 @@ function isTrackerUrl(url) {
     /(?:^|\.)(?:facebook\.net|facebook\.com|fbcdn\.net|doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagmanager\.com|google-analytics\.com|googletagservices\.com)\b/i.test(url) ||
     /(?:^|\.)(?:adservice\.google|pagead2\.googlesyndication)\b/i.test(url) ||
     /ader\.naver\.com|adcr\.naver|ad\.naver\.com|siape\.veta\.naver|veta\.naver/i.test(url) ||
-    /(?:scorecardresearch|hotjar|mixpanel|amplitude|segment\.com|braze|appsflyer)/i.test(url)
+    /(?:\/tveta\/|gfp-display|gfp_|\.glad\.|\/glad\/)/i.test(url) ||
+    /(?:scorecardresearch|hotjar|mixpanel|amplitude|segment\.com|braze|appsflyer)/i.test(url) ||
+    /(?:^|\.)(?:map\.pstatic\.net|maps\.pstatic\.net)\b/i.test(url) ||
+    /sstatic\.map|maps3(?:-gl)?\.js|openapi\/maps/i.test(url) ||
+    /(?:map\.naver\.com|pcmap\.place\.naver\.com)\/.*\.(?:js|json|pbf|png|jpg)/i.test(url) ||
+    /editor-static\.pstatic\.net/i.test(url) ||
+    /(?:^|\.)wtm\.pstatic\.net\b/i.test(url) ||
+    /ncp-search\.pstatic\.net\/.*shopping/i.test(url) ||
+    /\/shopping-[a-f0-9]+\.js/i.test(url)
   )
 }
 
@@ -241,7 +245,7 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
         else if (got.source === 'peer') cachePeers++
         else cacheNetwork++
         if (got.source === 'cache' || got.source === 'peer') {
-          traffic?.addCache?.(got.bytes, url.split('?')[0], t)
+          traffic?.addCache?.(got.bytes)
         }
         return route.fulfill({
           status: 200,
@@ -249,7 +253,7 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
           body: got.body,
           headers: {
             'content-type': got.contentType,
-            'cache-control': 'public, max-age=21600',
+            'cache-control': 'public, max-age=86400',
             'x-mma-cache': got.source === 'network' ? 'MISS' : 'HIT',
           },
         }).catch(() => route.continue().catch(() => {}))

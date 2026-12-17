@@ -4,9 +4,19 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const CACHE_TTL_MS = 6 * 60 * 60 * 1000
+export const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_BODY = 32 * 1024 * 1024
 export const REMOTE_CACHE_URL = 'https://delivision.co.kr/mma/releases/asset-cache.tgz'
+
+/** 쿼리·해시는 키에서 제거 (같은 해시 파일명 hit율↑). */
+export function normalizeCacheUrl(url) {
+  try {
+    const u = new URL(String(url))
+    return u.origin + u.pathname
+  } catch {
+    return String(url || '').split('#')[0].split('?')[0]
+  }
+}
 
 /** @type {Map<string, { body: Buffer, contentType: string, savedAt: number, bytes: number }>} */
 const mem = new Map()
@@ -26,7 +36,7 @@ export function assetCacheDir() {
 }
 
 function keyOf(url) {
-  return createHash('sha256').update(String(url)).digest('hex')
+  return createHash('sha256').update(normalizeCacheUrl(url)).digest('hex')
 }
 
 function pathsFor(url) {
@@ -58,8 +68,8 @@ export function shouldCacheAsset(url, resourceType) {
     return false
   }
 
-  // 광고·페북·외부추적은 캐시하지 않음(요청 단계에서 abort). 네이버 nlog/ntm 등은 통과.
-  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver/i.test(host + url)) {
+  // abort 대상은 캐시하지 않음. nlog/ntm·카페/블로그·검색·플레이스 CDN은 통과.
+  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|editor-static\.pstatic\.net|wtm\.pstatic\.net|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js/i.test(host + url)) {
     return false
   }
 
@@ -129,21 +139,23 @@ function writeDisk(url, body, contentType) {
  * @returns {null | { body: Buffer, contentType: string, bytes: number }}
  */
 export function cacheGet(url) {
-  const m = mem.get(url)
+  const key = normalizeCacheUrl(url)
+  const m = mem.get(key)
   if (m && fresh(m.savedAt)) return { body: m.body, contentType: m.contentType, bytes: m.bytes }
-  if (m) mem.delete(url)
-  const d = readDisk(url)
+  if (m) mem.delete(key)
+  const d = readDisk(key)
   return d ? { body: d.body, contentType: d.contentType, bytes: d.bytes } : null
 }
 
 export function cachePut(url, body, contentType) {
   if (!body || !body.length || body.length > MAX_BODY) return
+  const key = normalizeCacheUrl(url)
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(body)
   let savedAt = Date.now()
   try {
-    savedAt = writeDisk(url, buf, contentType)
+    savedAt = writeDisk(key, buf, contentType)
   } catch { /* disk 실패해도 메모리는 공유 */ }
-  mem.set(url, {
+  mem.set(key, {
     body: buf,
     contentType: contentType || 'application/octet-stream',
     savedAt,
@@ -157,10 +169,11 @@ export function cachePut(url, body, contentType) {
  * @param {() => Promise<{ body: Buffer, contentType: string } | null>} fetchFn
  */
 export async function cacheGetOrLoad(url, fetchFn) {
-  const hit = cacheGet(url)
+  const key = normalizeCacheUrl(url)
+  const hit = cacheGet(key)
   if (hit) return { ...hit, source: 'cache' }
 
-  const waiting = inflight.get(url)
+  const waiting = inflight.get(key)
   if (waiting) {
     const shared = await waiting
     return shared ? { ...shared, source: 'peer' } : null
@@ -170,15 +183,15 @@ export async function cacheGetOrLoad(url, fetchFn) {
     try {
       const got = await fetchFn()
       if (!got?.body?.length) return null
-      cachePut(url, got.body, got.contentType)
-      return cacheGet(url)
+      cachePut(key, got.body, got.contentType)
+      return cacheGet(key)
     } catch {
       return null
     } finally {
-      inflight.delete(url)
+      inflight.delete(key)
     }
   })()
-  inflight.set(url, p)
+  inflight.set(key, p)
   const loaded = await p
   return loaded ? { ...loaded, source: 'network' } : null
 }

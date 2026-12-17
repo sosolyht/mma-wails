@@ -124,8 +124,8 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 | `wanderRatio` | 세션 중 둘러보기에 쓸 시간 비율. 나머지는 목표 탐색 | 0.65 | 0.4~0.85 |
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
 | `images` | 끄면 image/media/font/stylesheet 요청 abort(프록시 절약) | **끔** | |
-| (내부) 정적 캐시 | `script`·`*.pstatic.net` 등 CDN을 `%AppData%\mma\asset-cache`에 저장(6h). HTML/검색 API는 캐시 안 함 | 항상 | |
-| (내부) 추적 abort | `ad-creative`·페북·ader·GTM/GA·doubleclick 등 차단. 네이버 nlog/ntm/lcs/wcs 는 유지 | 항상 | |
+| (내부) 정적 캐시 | `script`·`*.pstatic.net` 등 CDN을 `%AppData%\mma\asset-cache`에 저장(24h, 쿼리 무시). HTML/검색 API는 캐시 안 함 | 항상 | |
+| (내부) abort | 광고(ader·tveta/gfp/glad)·지도·에디터(`editor-static`)·쇼핑 위젯·`wtm`·페북/GTM. **유지(캐시)**: nlog/ntm/lcs/wcs·카페/블로그/검색/플레이스 CDN | 항상 | |
 
 - `exclude` / `sites` 필드는 **없다.**
 - 파일은 임시 파일에 쓴 뒤 이름을 바꾼다. 깨진 파일은 빈 목록으로 덮지 않는다.

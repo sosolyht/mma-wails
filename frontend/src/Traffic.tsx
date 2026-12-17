@@ -69,7 +69,7 @@ export default function Traffic() {
             </header>
             <p className="hint">
                 proxy = 프록시로 받은 양(CDP). cache = 로컬 정적 캐시 hit(프록시 안 탐).
-                CDN JS는 `%AppData%\mma\asset-cache`에 6시간 TTL.
+                상세 URL은 proxy miss만. CDN JS는 `%AppData%\mma\asset-cache`에 24시간 TTL.
             </p>
             {error && <p className="error">{error}</p>}
 
