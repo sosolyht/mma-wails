@@ -106,7 +106,7 @@ Go는 대기열·동시 실행, Node/SDK는 프로필 하나 세션. 70개면 70
         "wanderRatio": 0.65,
         "stayMin": 12,
         "stayMax": 55,
-        "images": true
+        "images": false
       },
       "updatedAt": "2026-12-15T19:40:00+09:00"
     }
@@ -123,7 +123,7 @@ Go는 대기열·동시 실행, Node/SDK는 프로필 하나 세션. 70개면 70
 | `minutesMin`, `minutesMax` | 한 세션 길이(분). 사이에서 무작위 | **4, 9** | 1~60 |
 | `wanderRatio` | 세션 중 둘러보기에 쓸 시간 비율. 나머지는 목표 탐색 | 0.65 | 0.4~0.85 |
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
-| `images` | 끄면 이미지 미수신(프록시 절약) | 켬 | |
+| `images` | 끄면 image/media/font 요청 abort(프록시 절약) | **끔** | |
 
 - `exclude` / `sites` 필드는 **없다.**
 - 파일은 임시 파일에 쓴 뒤 이름을 바꾼다. 깨진 파일은 빈 목록으로 덮지 않는다.

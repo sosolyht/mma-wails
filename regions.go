@@ -138,7 +138,7 @@ func cleanGdids(in []string) []string {
 func defaultWarm() WarmSettings {
 	return WarmSettings{
 		MinutesMin: 4, MinutesMax: 9, WanderRatio: 0.65,
-		StayMin: 12, StayMax: 55, Images: true,
+		StayMin: 12, StayMax: 55, Images: false,
 	}
 }
 

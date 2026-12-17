@@ -15,7 +15,7 @@ type RegionDraft = {
 type ProfileLite = {uuid?: string, name?: string, group?: string};
 
 const emptyWarm = (): WarmSettings => ({
-    minutesMin: 4, minutesMax: 9, wanderRatio: 0.65, stayMin: 12, stayMax: 55, images: true,
+    minutesMin: 4, minutesMax: 9, wanderRatio: 0.65, stayMin: 12, stayMax: 55, images: false,
 });
 
 const blank = (): RegionDraft => ({
@@ -160,6 +160,11 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                                    onChange={(e) => setDraft({...draft, warm: {...w, stayMax: Number(e.target.value)}})}/>
                         </label>
                     </div>
+                    <label className="check">
+                        <input type="checkbox" checked={!!w.images}
+                               onChange={(e) => setDraft({...draft, warm: {...w, images: e.target.checked}})}/>
+                        이미지·영상·폰트 받기 <span className="hint">끄면 프록시 절약 · 기본 끔</span>
+                    </label>
                 </div>
 
                 {error && <p className="error" role="alert">{error}</p>}

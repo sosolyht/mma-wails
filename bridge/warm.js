@@ -127,6 +127,17 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
+// 이미지·영상·폰트 미수신 → 프록시 GB 절약. images:true일 때만 통과.
+async function blockHeavyResources(page) {
+  await page.route('**/*', (route) => {
+    const t = route.request().resourceType()
+    if (t === 'image' || t === 'media' || t === 'font') {
+      return route.abort().catch(() => {})
+    }
+    return route.continue().catch(() => {})
+  }).catch(() => {})
+}
+
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
 async function tapPlaceLink(page, selectors) {
   return page.evaluate((sels) => {
@@ -314,6 +325,7 @@ export async function warm(params, api) {
   const wanderRatio = warm.wanderRatio || 0.45
   const stayMin = warm.stayMin || 12
   const stayMax = warm.stayMax || 55
+  const allowImages = warm.images === true
   const targets = (region.targetGdids || []).map(String)
 
   const seed = (Date.now() ^ (profile.length * 2654435761)) >>> 0
@@ -346,6 +358,10 @@ export async function warm(params, api) {
   await allowLocation(context)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
+  if (!allowImages) {
+    await blockHeavyResources(page)
+    note('리소스 절약 · 이미지·영상·폰트 차단', false)
+  }
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal)
   note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
