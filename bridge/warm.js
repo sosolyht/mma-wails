@@ -264,8 +264,8 @@ async function blockAppLaunches(page) {
 }
 
 // 대역폭 차단. 판단:
-// ABORT — 광고 SDK(tveta/gfp/glad/ader), 지도 타일·GL, 블로그 에디터, 쇼핑 위젯, wtm(대형 계측), 페북/GTM.
-// PASS  — nlog/ntm/lcs/wcs(방문 신호), 카페·블로그·검색·플레이스 CDN(캐시).
+// ABORT — 광고 SDK(tveta/gfp/glad/ader), 지도 타일·GL, 블로그 에디터, 쇼핑 위젯, 페북/GTM.
+// PASS  — nlog/ntm/lcs/wcs(방문 신호), wtm(직행·캐시), 카페·블로그·검색·플레이스 CDN(캐시).
 function isTrackerUrl(url) {
   if (!url) return false
   return (
@@ -279,7 +279,6 @@ function isTrackerUrl(url) {
     /sstatic\.map|maps3(?:-gl)?\.js|openapi\/maps/i.test(url) ||
     /(?:map\.naver\.com|pcmap\.place\.naver\.com)\/.*\.(?:js|json|pbf|png|jpg)/i.test(url) ||
     /editor-static\.pstatic\.net/i.test(url) ||
-    /(?:^|\.)wtm\.pstatic\.net\b/i.test(url) ||
     /ncp-search\.pstatic\.net\/.*shopping/i.test(url) ||
     /\/shopping-[a-f0-9]+\.js/i.test(url) ||
     /help\.pay\.naver|m\.help\.pay\.naver|pay\.naver\.com\/(?:faq|help)/i.test(url)

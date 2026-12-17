@@ -80,7 +80,7 @@ export function canDirectFetch(url) {
   } catch {
     return false
   }
-  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|wtm\.pstatic|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
+  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
     return false
   }
   // 네이버 제외는 확장자 무관 직행 (구글 xjs·gstatic 검색 번들 포함)
@@ -133,7 +133,7 @@ export function shouldCacheAsset(url, resourceType) {
   }
 
   // abort 대상은 캐시하지 않음. nlog/ntm·카페/블로그·검색·플레이스 CDN은 통과.
-  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|editor-static\.pstatic\.net|wtm\.pstatic\.net|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js/i.test(host + url)) {
+  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|editor-static\.pstatic\.net|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js/i.test(host + url)) {
     return false
   }
 
