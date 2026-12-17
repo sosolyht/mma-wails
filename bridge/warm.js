@@ -769,7 +769,7 @@ export async function warm(params, api) {
         if (!hit) {
           const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: pool.length, page: missPage })
-          note(`헌트 미발견 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
@@ -880,7 +880,7 @@ export async function warm(params, api) {
         if (!hit) {
           const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'pc', query, listed: pool.length, page: missPage })
-          note(`헌트 미발견 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
