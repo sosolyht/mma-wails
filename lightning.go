@@ -178,17 +178,25 @@ func newSid() string {
 	return string(b)
 }
 
+type lightningSubs struct {
+	Subscriptions []struct {
+		ID        string `json:"id"`
+		Resources struct {
+			BandwidthLeft float64 `json:"bandwidthLeft"`
+		} `json:"resources"`
+	} `json:"subscriptions"`
+}
+
+func (l *lightning) activeSubs(ctx context.Context) (lightningSubs, error) {
+	var got lightningSubs
+	err := l.call(ctx, "active-subscriptions", nil, &got)
+	return got, err
+}
+
 // subscription은 데이터가 남은 첫 구독의 id다.
 func (l *lightning) subscription(ctx context.Context) (string, error) {
-	var got struct {
-		Subscriptions []struct {
-			ID        string `json:"id"`
-			Resources struct {
-				BandwidthLeft float64 `json:"bandwidthLeft"`
-			} `json:"resources"`
-		} `json:"subscriptions"`
-	}
-	if err := l.call(ctx, "active-subscriptions", nil, &got); err != nil {
+	got, err := l.activeSubs(ctx)
+	if err != nil {
 		return "", err
 	}
 	for _, s := range got.Subscriptions {
@@ -196,5 +204,20 @@ func (l *lightning) subscription(ctx context.Context) (string, error) {
 			return s.ID, nil
 		}
 	}
-	return "", errors.New("데이터가 남은 LightningProxies 구독이 없습니다")
+	return "", errors.New("데이터가 남은 프록시 구독이 없습니다")
+}
+
+// bandwidthLeftGB는 활성 구독 잔여 대역폭 합(GB).
+func (l *lightning) bandwidthLeftGB(ctx context.Context) (float64, error) {
+	got, err := l.activeSubs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var sum float64
+	for _, s := range got.Subscriptions {
+		if s.Resources.BandwidthLeft > 0 {
+			sum += s.Resources.BandwidthLeft
+		}
+	}
+	return sum, nil
 }

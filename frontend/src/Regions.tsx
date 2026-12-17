@@ -22,7 +22,7 @@ const blank = (): RegionDraft => ({
     id: '', name: '', keywords: [], targetGdids: [], warm: emptyWarm(), updatedAt: '',
 });
 
-// 지역 마스터 데이터만 편집. 쿠키쌓기 실행은 프로필 화면.
+// 지역 마스터 데이터만 편집. 봇 실행은 프로필 화면.
 export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     const [regions, setRegions] = useState<RegionDraft[]>([]);
     const [sel, setSel] = useState('');
@@ -131,37 +131,39 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                     {draft.id && <button type="button" className="act danger" onClick={() => setAskDelete(true)}>삭제</button>}
                 </header>
 
-                <label>이름
-                    <input value={draft.name} onChange={(e) => setDraft({...draft, name: e.target.value})}/>
-                </label>
-                <label>키워드 <span className="hint">한 줄에 하나 · 목표 gdid 찾을 때(후반). 둘러보기는 설정 랜덤 키워드</span>
-                    <textarea rows={8} value={kwText} onChange={(e) => setKwText(e.target.value)}/>
-                </label>
-                <label>목표 gdid <span className="hint">한 줄에 하나 · 세션 후반에 찾음</span>
-                    <textarea rows={4} value={gdidText} onChange={(e) => setGdidText(e.target.value)}/>
-                </label>
+                <div className="regions-panel">
+                    <label>이름
+                        <input value={draft.name} onChange={(e) => setDraft({...draft, name: e.target.value})}/>
+                    </label>
+                    <label>키워드 <span className="hint">한 줄에 하나 · 목표 gdid 찾을 때(후반). 둘러보기는 설정 랜덤 키워드</span>
+                        <textarea rows={8} value={kwText} onChange={(e) => setKwText(e.target.value)}/>
+                    </label>
+                    <label>목표 gdid <span className="hint">한 줄에 하나 · 세션 후반에 찾음</span>
+                        <textarea rows={4} value={gdidText} onChange={(e) => setGdidText(e.target.value)}/>
+                    </label>
 
-                <div className="regions-row">
-                    <label>최소 분
-                        <input type="number" value={w.minutesMin}
-                               onChange={(e) => setDraft({...draft, warm: {...w, minutesMin: Number(e.target.value)}})}/>
-                    </label>
-                    <label>최대 분
-                        <input type="number" value={w.minutesMax}
-                               onChange={(e) => setDraft({...draft, warm: {...w, minutesMax: Number(e.target.value)}})}/>
-                    </label>
-                    <label>머무는 초(최소)
-                        <input type="number" value={w.stayMin}
-                               onChange={(e) => setDraft({...draft, warm: {...w, stayMin: Number(e.target.value)}})}/>
-                    </label>
-                    <label>머무는 초(최대)
-                        <input type="number" value={w.stayMax}
-                               onChange={(e) => setDraft({...draft, warm: {...w, stayMax: Number(e.target.value)}})}/>
-                    </label>
+                    <div className="regions-row">
+                        <label>최소 분
+                            <input type="number" value={w.minutesMin}
+                                   onChange={(e) => setDraft({...draft, warm: {...w, minutesMin: Number(e.target.value)}})}/>
+                        </label>
+                        <label>최대 분
+                            <input type="number" value={w.minutesMax}
+                                   onChange={(e) => setDraft({...draft, warm: {...w, minutesMax: Number(e.target.value)}})}/>
+                        </label>
+                        <label>머무는 초(최소)
+                            <input type="number" value={w.stayMin}
+                                   onChange={(e) => setDraft({...draft, warm: {...w, stayMin: Number(e.target.value)}})}/>
+                        </label>
+                        <label>머무는 초(최대)
+                            <input type="number" value={w.stayMax}
+                                   onChange={(e) => setDraft({...draft, warm: {...w, stayMax: Number(e.target.value)}})}/>
+                        </label>
+                    </div>
                 </div>
 
                 {error && <p className="error" role="alert">{error}</p>}
-                <p className="hint">프로필 폼의 지역을 이 이름과 같게 고르면 대상이 됩니다. 쿠키쌓기는 프로필 화면에서 실행합니다.</p>
+                <p className="hint">프로필 폼의 지역을 이 이름과 같게 고르면 대상이 됩니다. 봇 시작은 프로필 화면에서 실행합니다.</p>
             </section>
 
             <ConfirmModal open={askDelete} title="지역 삭제"

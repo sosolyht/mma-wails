@@ -15,7 +15,8 @@ type JobRow = {profile: string, region: string, phase: string, message?: string}
 
 export type WarmTarget =
     | {kind: 'all'}
-    | {kind: 'region', id: string, name: string};
+    | {kind: 'region', id: string, name: string}
+    | {kind: 'profiles', names: string[]};
 
 type Outcome = 'idle' | 'run' | 'done' | 'stopped' | 'failed';
 
@@ -29,14 +30,20 @@ const phaseLabel = (ph: string, msg?: string) => {
 };
 
 const targetKey = (t: WarmTarget | null) =>
-    !t ? '' : t.kind === 'all' ? 'all' : `region:${t.id}`;
+    !t ? '' : t.kind === 'all' ? 'all' : t.kind === 'region' ? `region:${t.id}` : `profiles:${t.names.join(',')}`;
 
 const terminal = (ph: string) => ['done', 'failed', 'stopped', 'cancelled'].includes(ph);
 
 const rosterFor = (target: WarmTarget, profiles: ProfileLite[], regions: RegionLite[]) => {
-    const list = target.kind === 'all'
-        ? profiles.filter((p) => regions.some((r) => r.name === p.group))
-        : profiles.filter((p) => p.group === target.name);
+    let list: ProfileLite[];
+    if (target.kind === 'all') {
+        list = profiles.filter((p) => regions.some((r) => r.name === p.group));
+    } else if (target.kind === 'region') {
+        list = profiles.filter((p) => p.group === target.name);
+    } else {
+        const want = new Set(target.names);
+        list = profiles.filter((p) => want.has(p.name || '') || want.has(p.uuid || ''));
+    }
     return list.map((p) => ({
         // Go warmTasks는 ActiveProfiles의 UUID(=Name)를 쓴다
         profile: p.name || p.uuid || '',
@@ -152,7 +159,9 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
             setBusy(false);
             setStopping(false);
             setOutcome('idle');
-            const label = target.kind === 'all' ? '전체실행' : target.name;
+            const label = target.kind === 'all' ? '전체 봇 시작'
+                : target.kind === 'region' ? target.name
+                : '봇 시작';
             const roster = rosterFor(target, profiles, regions);
             setJobs(roster);
             setJobMeta({total: roster.length, label, status: ''});
@@ -177,7 +186,11 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
         setJobs((prev) => prev.map((j) => ({...j, phase: 'queued', message: undefined})));
         setJobMeta((m) => ({...m, status: '프록시 갈아엎는중'}));
         try {
-            await StartWarmup(target.kind === 'all' ? '*' : target.id, []);
+            if (target.kind === 'profiles') {
+                await StartWarmup('*', target.names);
+            } else {
+                await StartWarmup(target.kind === 'all' ? '*' : target.id, []);
+            }
         } catch (e) {
             onError(String(e));
             started.current = false;
@@ -205,7 +218,7 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
     const doneN = jobs.filter((j) => terminal(j.phase)).length;
     const failN = jobs.filter((j) => j.phase === 'failed').length;
     const pct = jobMeta.total ? Math.round((doneN / jobMeta.total) * 100) : 0;
-    const label = jobMeta.label || (target.kind === 'all' ? '전체실행' : target.name);
+    const label = jobMeta.label || (target.kind === 'all' ? '전체 봇 시작' : target.kind === 'region' ? target.name : '봇 시작');
     const statusText = outcome === 'run'
         ? (stopping ? '중지 중' : (jobMeta.status?.includes('프록시') ? '프록시' : '실행 중'))
         : outcome === 'done' ? '완료'
@@ -269,7 +282,7 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
             {minimized && (
                 <div className={'warm-dock' + (busy ? ' run' : '')}>
                     <button type="button" className="warm-dock-main" onClick={() => setMinimized(false)}
-                            title="쿠키쌓기 진행 창 다시 열기">
+                            title="봇 진행 창 다시 열기">
                         <span className={'warm-badge' + (outcome === 'run' ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
                             {statusText}
                         </span>

@@ -462,6 +462,22 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ProxyBandwidth {
+	    leftGb: number;
+	    ok: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProxyBandwidth(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.leftGb = source["leftGb"];
+	        this.ok = source["ok"];
+	        this.error = source["error"];
+	    }
+	}
 	
 	
 	export class ProxySave {

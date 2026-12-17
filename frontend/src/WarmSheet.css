@@ -155,13 +155,14 @@
 
 .warm-dock {
     position: fixed;
-    z-index: 35;
-    right: 16px;
-    bottom: 56px;
+    z-index: 55;
+    left: 88px;
+    right: auto;
+    bottom: 16px;
     display: flex;
     align-items: stretch;
     gap: 6px;
-    max-width: min(440px, calc(100vw - 32px));
+    max-width: min(440px, calc(100vw - 360px));
     padding: 6px;
     border: 1px solid var(--line);
     border-radius: 10px;

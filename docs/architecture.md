@@ -31,7 +31,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `setup.go` | Node.js · Browser SDK 설치 |
 | `regions.go` | 지역그룹 `%AppData%\mma\regions.json` |
 | `warmup.go` | 쿠키봇 대기열·동시 실행·`warm-logs/` |
-| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색 |
+| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색 (`setup.go` embed에 포함) |
 | `bridge/warm.js` | 둘러보기 → 목표 gdid 시나리오 (`humanize` 호출) |
 | `frontend/` | React UI |
 | `build/` | 아이콘·플랫폼 번들 자산 |
@@ -39,11 +39,11 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 ## 화면
 
 - 왼쪽 메뉴: 프로필, 지역(`Regions.tsx`), 프록시(`Proxies.tsx`), 설정(`Settings.tsx`). 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
-- **작업대는 프로필**: 메인 CTA가 `전체 쿠키쌓기`/`쿠키쌓기`(`WarmSheet.tsx`, 둘 다 워밍). 실행 중 모달은 **숨기기** 가능 — 우하단 독으로 진행 표시·재오픈. 시작 후에는 프로필 폴링으로 대기열·상태를 리셋하지 않음(`outcome`으로 완료/실패 유지). 카드에 지역 태그·체크박스, 선택 삭제. 지역 필터로 목록·실행 범위를 고른다. `브라우저 열기`는 수동 launch 보조. 지역 화면은 키워드·gdid·세션 설정만.
+- **작업대는 프로필**: 메인 CTA가 `전체 봇 시작`/`봇 시작`(`WarmSheet.tsx`). 카드 ▶는 팝오버로 **브라우저 열기** / **봇 시작**. 실행 중 모달은 **숨기기** 가능 — 우하단 독. UI 표기는 Antibrow→Browser, Lightning→프록시. 설정에 프록시 잔여 GB(`ProxyBandwidth`). 지역 화면은 키워드·gdid·세션 설정만. 프로필/지역/프록시/설정 비주얼은 Superdesign 초안 톤(둥근 카드 리스트·시트·레일 chosen 상태).
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보와 실시간 화면(`LiveScreen.tsx`).
 - 프로필 폼의 **지역**은 SDK `group`과 같다. 지역 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
-- 로그(`Log.tsx`)는 모든 화면 아래에 있다. 터미널 모양이고 글꼴은 D2Coding(npm `d2coding`, OFL)이다.
+- 로그(`Log.tsx`)는 우하단 플로팅 패널(시스템 로그). 제목 클릭·목록 더블클릭으로 확대, ▾로 접기. 시간·[SUCCESS|INFO|ERROR]·메시지. 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆)에 두어 로그와 겹치지 않는다.
 - 입력칸에는 예시 글자(placeholder)를 넣지 않는다. 설명이 필요하면 라벨이나 칸 아래에 쓴다.
 
 ## 프로필 설정이 저장되는 곳

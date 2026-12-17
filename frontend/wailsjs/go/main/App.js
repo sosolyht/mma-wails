@@ -106,6 +106,10 @@ export function Profiles() {
   return window['go']['main']['App']['Profiles']();
 }
 
+export function ProxyBandwidth() {
+  return window['go']['main']['App']['ProxyBandwidth']();
+}
+
 export function ProxyLabels() {
   return window['go']['main']['App']['ProxyLabels']();
 }

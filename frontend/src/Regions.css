@@ -2,9 +2,10 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
     gap: 0;
     position: relative;
+    background: var(--bg);
 }
 
 .regions-list {
@@ -12,12 +13,18 @@
     flex-direction: column;
     min-height: 0;
     border-right: 1px solid var(--line);
-    padding: 0 12px 12px;
+    padding: 0;
+    background: var(--card);
+}
+
+.regions-list > header {
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid var(--line);
 }
 
 .regions-list ul {
     margin: 0;
-    padding: 0;
+    padding: 8px;
     list-style: none;
     overflow: auto;
 }
@@ -28,47 +35,81 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 10px 12px;
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: inherit;
+    color: var(--muted);
     font: inherit;
     text-align: left;
     cursor: pointer;
+    transition: background 0.15s, color 0.15s;
 }
 
-.regions-list li button.on,
+.regions-list li button strong {
+    color: inherit;
+    font-weight: 600;
+}
+
 .regions-list li button:hover {
-    background: var(--hover, #f2f5f9);
+    background: var(--hover);
+    color: var(--text);
+}
+
+.regions-list li button.on {
+    background: var(--chosen);
+    color: var(--text);
 }
 
 .regions-edit {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     min-height: 0;
     overflow: auto;
-    padding: 0 16px 16px;
+    padding: 20px 24px 24px;
+}
+
+.regions-edit > header {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+}
+
+.regions-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 1px 2px rgb(22 26 33 / 0.04);
 }
 
 .regions-edit label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     font-size: 12px;
     font-weight: 600;
 }
 
 .regions-edit input,
 .regions-edit textarea {
-    padding: 6px 8px;
-    border: 1px solid var(--line);
+    padding: 8px 10px;
+    border: 1px solid var(--field);
     border-radius: 8px;
     background: var(--card);
     color: inherit;
     font: inherit;
     font-weight: 400;
+}
+
+.regions-edit input:focus,
+.regions-edit textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
 }
 
 .regions-edit textarea {

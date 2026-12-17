@@ -54,6 +54,8 @@ export function ProfileDetail(arg1:string):Promise<main.ProfileDetail>;
 
 export function Profiles():Promise<Array<main.Profile>>;
 
+export function ProxyBandwidth():Promise<main.ProxyBandwidth>;
+
 export function ProxyLabels():Promise<Array<string>>;
 
 export function ProxyText():Promise<string>;

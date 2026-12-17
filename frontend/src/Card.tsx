@@ -1,15 +1,14 @@
+import {useEffect, useRef, useState} from 'react';
 import {main} from '../wailsjs/go/models';
 import Flag from './Flag';
 import Icon from './Icon';
 import {clockTime} from './format';
 import {proxyName} from './managed';
 
-// 마지막으로 확인한 접속 위치(국기, IP)
-function Exit({p, checking}: {p: main.Profile, checking: boolean}) {
+function Exit({p}: {p: main.Profile}) {
     if (!p.proxy) return <span className="exit-line">직접 연결</span>;
     const c = p.check;
     const via = proxyName(p.proxy);
-    if (checking) return <span className="exit-line">프록시 확인 중…</span>;
     if (!c) return <span className="exit-line"><span className="mono">{via}</span></span>;
     if (!c.ok) {
         return <span className="exit-line" title={`${via} · ${c.error}`}><b className="bad">연결 안 됨</b><span className="mono">{via}</span></span>;
@@ -21,12 +20,25 @@ function Exit({p, checking}: {p: main.Profile, checking: boolean}) {
     );
 }
 
-export default function Card({p, open, busy, checking, locked, selected, onSelect, onOpen, onToggle}: {
-    p: main.Profile, open: boolean, busy: boolean, checking: boolean, locked: boolean,
+export default function Card({p, open, busy, locked, selected, onSelect, onOpen, onBrowser, onBot, onStop}: {
+    p: main.Profile, open: boolean, busy: boolean, locked: boolean,
     selected: boolean, onSelect: (on: boolean) => void,
-    onOpen: () => void, onToggle: () => void,
+    onOpen: () => void, onBrowser: () => void, onBot: () => void, onStop: () => void,
 }) {
+    const [menu, setMenu] = useState(false);
+    const wrap = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!menu) return;
+        const close = (e: MouseEvent) => {
+            if (!wrap.current?.contains(e.target as Node)) setMenu(false);
+        };
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [menu]);
+
     const what = busy ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작';
+
     return (
         <li className="card" tabIndex={0} aria-current={open || undefined} onClick={onOpen}
             onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen()}>
@@ -43,7 +55,7 @@ export default function Card({p, open, busy, checking, locked, selected, onSelec
                     <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
                     {p.group && <span className="pill region" title="지역">{p.group}</span>}
                 </span>
-                <Exit p={p} checking={checking}/>
+                <Exit p={p}/>
                 {p.running && (
                     <span className="pills">
                         <span className={p.paused ? 'pill wait' : 'pill live'}>
@@ -52,13 +64,31 @@ export default function Card({p, open, busy, checking, locked, selected, onSelec
                     </span>
                 )}
             </span>
-            <button className={p.running ? 'power on' : 'power'} disabled={busy || locked} title={what} aria-label={`${p.name} ${what}`}
-                    aria-busy={busy} onClick={(e) => {
-                        e.stopPropagation();
-                        onToggle();
-                    }}>
-                <Icon name={p.running ? 'stop' : 'play'}/>
-            </button>
+            <div className="card-start" ref={wrap} onClick={(e) => e.stopPropagation()}>
+                {p.running ? (
+                    <button className="power on" disabled={busy || locked} title={what} aria-label={`${p.name} ${what}`}
+                            aria-busy={busy} onClick={onStop}>
+                        <Icon name="stop"/>
+                    </button>
+                ) : (
+                    <>
+                        <button className="power" disabled={busy || locked} title={what} aria-label={`${p.name} ${what}`}
+                                aria-busy={busy} aria-expanded={menu} aria-haspopup="menu"
+                                onClick={() => setMenu((v) => !v)}>
+                            <Icon name="play"/>
+                        </button>
+                        {menu && (
+                            <div className="start-menu" role="menu">
+                                <button type="button" role="menuitem" disabled={busy || locked}
+                                        onClick={() => { setMenu(false); onBrowser(); }}>브라우저 열기</button>
+                                <button type="button" role="menuitem" disabled={busy || locked || !p.group}
+                                        title={!p.group ? '지역을 먼저 지정해 주세요' : undefined}
+                                        onClick={() => { setMenu(false); onBot(); }}>봇 시작</button>
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
         </li>
     );
 }

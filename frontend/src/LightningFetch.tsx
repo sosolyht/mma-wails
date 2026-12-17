@@ -5,7 +5,7 @@ import {main} from '../wailsjs/go/models';
 // 워밍 후 재발급과 동일하게 sticky TTL 60분 고정
 const TTL_MINUTES = 60;
 
-// LightningProxies에서 한국 프록시를 받아 목록 끝에 붙인다.
+// 프록시 공급사에서 한국 프록시를 받아 목록 끝에 붙인다.
 // blocked: 저장하지 않은 목록이 있으면 받지 않는다 (받은 뒤 목록을 다시 읽기 때문)
 export default function LightningFetch({blocked, onFetched}: {blocked: boolean, onFetched: (note: string) => void}) {
     const [ready, setReady] = useState<boolean>();
@@ -46,8 +46,8 @@ export default function LightningFetch({blocked, onFetched}: {blocked: boolean, 
     if (!ready) {
         return (
             <div className="fetch">
-                <span className="fetch-title">LightningProxies</span>
-                <input type="password" autoComplete="off" aria-label="LightningProxies API 키" value={key}
+                <span className="fetch-title">프록시 받아오기</span>
+                <input type="password" autoComplete="off" aria-label="프록시 API 키" value={key}
                        onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && key.trim() && saveKey()}/>
                 <button className="act" disabled={!key.trim()} onClick={saveKey}>키 저장</button>
                 <span className="hint">API 키를 넣으면 한국 프록시를 받아 올 수 있습니다. 키는 이 PC의 AppData에만 저장됩니다.</span>
@@ -58,14 +58,14 @@ export default function LightningFetch({blocked, onFetched}: {blocked: boolean, 
 
     return (
         <div className="fetch">
-            <span className="fetch-title">LightningProxies</span>
+            <span className="fetch-title">프록시 받아오기</span>
             <label>개수 <input type="number" min={1} max={1000} value={count}
                               onChange={(e) => setCount(Math.min(1000, Math.max(1, Number(e.target.value) || 1)))}/></label>
             <button className="primary" disabled={busy || blocked} onClick={fetchProxies}
                     title={blocked ? '목록을 먼저 저장해 주세요' : undefined}>
                 {busy ? '받는 중' : '받아오기'}
             </button>
-            <span className="hint">한국 IP로 받습니다. 줄마다 다른 IP · 60분 sticky (사이클 후 자동 재발급).</span>
+            <span className="hint">한국 IP · 줄마다 다른 IP · 60분 sticky (사이클 후 자동 재발급).</span>
             {error && <p className="error" role="alert">{error}</p>}
         </div>
     );

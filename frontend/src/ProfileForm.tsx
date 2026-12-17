@@ -266,7 +266,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                             {group && !regionNames.includes(group) && <option value={group}>{group}</option>}
                             {regionNames.map((n) => <option key={n} value={n}>{n}</option>)}
                         </select>
-                        <p className="field-hint">지역 화면에서 만든 이름과 같아야 쿠키 쌓기 대상이 됩니다.</p>
+                        <p className="field-hint">지역 화면에서 만든 이름과 같아야 봇 시작 대상이 됩니다.</p>
                     </div>
                     <div className="tabs" role="tablist" aria-label="설정">
                         {TABS.map(([id, icon, label]) => (
@@ -286,7 +286,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                                                    options={[['host', '이 PC 그대로'], ['real', '실제 기기']]}/>
                                     )}
                                     {real && (
-                                        <p className="field-hint">Antibrow가 모은 실제 기기 하나를 통째로 씁니다. 유료 요금제 기능이며, 오른쪽 "지문 다시 뽑기"로 다른 기기를 받습니다.</p>
+                                        <p className="field-hint">실제 기기 지문 하나를 통째로 씁니다. 유료 요금제 기능이며, 오른쪽 "지문 다시 뽑기"로 다른 기기를 받습니다.</p>
                                     )}
                                 </>
                             ) : (

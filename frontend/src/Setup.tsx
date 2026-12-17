@@ -76,14 +76,14 @@ function Setup({children}: {children: ReactNode}) {
         return (
             <div className="setup">
                 <header>
-                    <h1>Antibrow API 키</h1>
+                    <h1>Browser API 키</h1>
                     <button className="act start" disabled={!keyDraft.trim()} onClick={saveKey}>저장</button>
                 </header>
                 <p className="hint">키는 이 PC의 AppData에만 저장됩니다. 프로그램에는 넣지 않습니다.</p>
                 <input
                     type="password"
                     autoComplete="off"
-                    aria-label="Antibrow API 키"
+                    aria-label="Browser API 키"
                     value={keyDraft}
                     onChange={(e) => setKeyDraft(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && keyDraft.trim() && saveKey()}

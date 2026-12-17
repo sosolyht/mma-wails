@@ -121,6 +121,21 @@ type LightningRequest struct {
 
 const lightningFetchTTL = 60
 
+// ProxyBandwidth는 설정 화면에 보여줄 프록시 잔여 용량(GB).
+type ProxyBandwidth struct {
+	LeftGB float64 `json:"leftGb"`
+	OK     bool    `json:"ok"`
+	Error  string  `json:"error,omitempty"`
+}
+
+func (a *App) ProxyBandwidth() ProxyBandwidth {
+	left, err := a.lp.bandwidthLeftGB(a.ctx)
+	if err != nil {
+		return ProxyBandwidth{Error: err.Error()}
+	}
+	return ProxyBandwidth{LeftGB: left, OK: true}
+}
+
 // FetchLightningProxies는 한국 프록시를 받아 프록시 목록 끝에 붙여 저장한다.
 func (a *App) FetchLightningProxies(req LightningRequest) (ProxySave, error) {
 	lines, err := a.lp.fetch(a.ctx, req.Count, lightningFetchTTL)

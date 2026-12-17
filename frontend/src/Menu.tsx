@@ -18,7 +18,7 @@ export default function Menu({page, onPage, account, connection}: {
 }) {
     return (
         <nav className="rail" aria-label="메뉴">
-            <span className="brand" title={`Antibrow ${connection.text}`}>
+            <span className="brand" title={`Browser ${connection.text}`}>
                 <img src={logo} alt="병무청"/><span className={`dot ${connection.dot}`}/>
             </span>
             {MENU.map((m) => (

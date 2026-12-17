@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Account, Activity, CancelStartAll, CheckProfileProxy, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, Regions as ListRegions, ResumeProfile, SetHeadless, StartAll, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Account, Activity, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, Regions as ListRegions, ResumeProfile, SetHeadless, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Card from './Card';
@@ -15,17 +15,14 @@ import Settings from './Settings';
 import Usage from './Usage';
 import ConfirmModal from './ConfirmModal';
 import WarmSheet, {WarmTarget} from './WarmSheet';
-import {CHECK_AT_ONCE, CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
+import {CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
 import {copyName} from './format';
 import './App.css';
-
-// 전체 시작 진행 상황 ("start:progress" 이벤트)
-type StartProgress = {done: number, total: number, wait: number};
 
 function App() {
     const [page, setPage] = useState<Page>('profiles');
     const [usage, setUsage] = useState<main.Usage>();
-    // undefined: 아직 읽는 중, null: Antibrow 연결 안 됨
+    // undefined: 아직 읽는 중, null: Browser 연결 안 됨
     const [profiles, setProfiles] = useState<main.Profile[] | null>();
     const refreshProfiles = async () => setProfiles(await Profiles());
 
@@ -254,14 +251,12 @@ function App() {
         if (fail) setError(`${fail}개 삭제 실패`);
         else setNotice(`${targets.length}개 삭제했습니다`);
     };
-    // 브라우저 전체 시작은 검색·지역 필터에 걸린 프로필만
-    const stoppedIds = shown.filter((p) => !p.running).map((p) => p.uuid);
     const warmableCount = regionFilter
         ? (profiles ?? []).filter((p) => p.group === regionFilter).length
         : (profiles ?? []).filter((p) => regionList.some((r) => r.name === p.group)).length;
     const openWarm = () => {
         if (warmBusy) {
-            setError('이미 쿠키쌓기가 실행 중입니다. 아래 표시를 눌러 창을 여세요.');
+            setError('이미 봇이 실행 중입니다. 왼쪽 아래 표시를 눌러 창을 여세요.');
             return;
         }
         if (regionFilter) {
@@ -271,49 +266,16 @@ function App() {
         }
         setWarmTarget({kind: 'all'});
     };
-    // 전체 시작 중일 때만 값이 있다
-    const [batch, setBatch] = useState<StartProgress>();
-    const startAll = async () => {
-        clearMessages();
-        setBatch({done: 0, total: stoppedIds.length, wait: 0});
-        const off = EventsOn('start:progress', (progress: StartProgress) => setBatch(progress));
-        try {
-            const failed = await StartAll(stoppedIds);
-            if (failed.length) {
-                setError(`${failed.length}개 시작 실패: ${failed.map((f) => `${nameOf(f.uuid)} (${f.message})`).join(', ')}`);
-            }
-            await refreshProfiles();
-        } catch (e) {
-            setError(`전체 시작 실패: ${e}`);
+    const openBotOne = (p: main.Profile) => {
+        if (warmBusy) {
+            setError('이미 봇이 실행 중입니다. 왼쪽 아래 표시를 눌러 창을 여세요.');
+            return;
         }
-        off();
-        setBatch(undefined);
-    };
-
-    // 프록시를 확인 중인 프로필
-    const [checking, setChecking] = useState<Record<string, boolean>>({});
-    const [checkAll, setCheckAll] = useState<{done: number, total: number}>();
-    const checkAllProxies = async () => {
-        const todo = shown.filter((p) => p.proxy);
-        clearMessages();
-        setCheckAll({done: 0, total: todo.length});
-        let next = 0;
-        const worker = async () => {
-            while (next < todo.length) {
-                const p = todo[next++];
-                setChecking((c) => ({...c, [p.uuid]: true}));
-                try {
-                    await CheckProfileProxy(p.uuid);
-                } catch (e) {
-                    setError(`${p.name} 프록시 확인 실패: ${e}`);
-                }
-                setChecking((c) => ({...c, [p.uuid]: false}));
-                await refreshProfiles().catch(() => {});
-                setCheckAll((c) => c && {...c, done: c.done + 1});
-            }
-        };
-        await Promise.all(Array.from({length: CHECK_AT_ONCE}, worker));
-        setCheckAll(undefined);
+        if (!p.group) {
+            setError('지역이 없는 프로필은 봇을 시작할 수 없습니다');
+            return;
+        }
+        setWarmTarget({kind: 'profiles', names: [p.name]});
     };
 
     const connection = profiles === undefined ? {dot: '', text: '확인 중'}
@@ -351,13 +313,13 @@ function App() {
                         </div>
                         <div className="list-tools pair">
                             <button className="primary" disabled={!warmableCount || warmBusy} onClick={openWarm}
-                                    title={warmBusy ? '이미 쿠키쌓기 실행 중' : (regionFilter ? `「${regionFilter}」 쿠키쌓기` : '모든 지역 쿠키쌓기 (전체실행)')}>
-                                {warmBusy ? '쿠키쌓기 실행 중' : (regionFilter ? '쿠키쌓기' : '전체 쿠키쌓기')}
+                                    title={warmBusy ? '이미 봇 실행 중' : (regionFilter ? `「${regionFilter}」 봇 시작` : '모든 지역 봇 시작')}>
+                                {warmBusy ? '봇 실행 중' : (regionFilter ? '봇 시작' : '전체 봇 시작')}
                                 {!warmBusy && warmableCount > 0 && ` ${warmableCount}`}
                             </button>
-                            <button className="act" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
-                                    title="보이는 프로필의 프록시를 모두 확인합니다">
-                                {checkAll ? `확인 ${checkAll.done}/${checkAll.total}` : '프록시 확인'}
+                            <button className="act danger" disabled={!pickedIds.length} onClick={askDeletePicked}
+                                    title="선택한 프로필 삭제">
+                                선택 삭제{pickedIds.length > 0 && ` ${pickedIds.length}`}
                             </button>
                         </div>
                         <div className="list-tools pair">
@@ -369,23 +331,6 @@ function App() {
                                         title=".fpprofile 파일 가져오기" aria-label="프로필 가져오기"><Icon name="import"/></button>
                             </div>
                         </div>
-                        <div className="list-tools pair">
-                            {batch ? (
-                                <button className="act" onClick={() => CancelStartAll()}
-                                        title={batch.wait > 0 ? `동시 실행 한도, ${batch.wait}초 후 계속` : undefined}>
-                                    {batch.done}/{batch.total} {batch.wait > 0 ? `대기 ${batch.wait}초` : '시작 중'} · 중지
-                                </button>
-                            ) : (
-                                <button className="act" disabled={!stoppedIds.length} onClick={startAll}
-                                        title="쿠키쌓기 없이 브라우저만 엽니다">
-                                    브라우저 열기{stoppedIds.length > 0 && ` ${stoppedIds.length}`}
-                                </button>
-                            )}
-                            <button className="act danger" disabled={!pickedIds.length || !!batch} onClick={askDeletePicked}
-                                    title="선택한 프로필 삭제">
-                                선택 삭제{pickedIds.length > 0 && ` ${pickedIds.length}`}
-                            </button>
-                        </div>
                         {!!shown.length && (
                             <div className="list-tools pick-bar">
                                 <label className="pick-all">
@@ -396,15 +341,18 @@ function App() {
                                 {pickedIds.length > 0 && <span className="hint">{pickedIds.length}개 선택</span>}
                             </div>
                         )}
-                        {profiles === null && <p className="message"><b>Antibrow에 연결할 수 없습니다</b>Node와 Browser SDK 설치를 확인해 주세요.</p>}
+                        {profiles === null && <p className="message"><b>Browser에 연결할 수 없습니다</b>Node와 Browser SDK 설치를 확인해 주세요.</p>}
                         {profiles?.length === 0 && <p className="message"><b>아직 프로필이 없습니다</b>오른쪽에서 첫 프로필을 만들어 보세요.</p>}
                         {!!profiles?.length && !shown.length && <p className="message"><b>찾는 프로필이 없습니다</b>검색어를 바꿔 보세요.</p>}
                         <ul className="cards">
                             {shown.map((p) => (
-                                <Card key={p.uuid} p={p} open={p.uuid === open} busy={!!busy[p.uuid]} checking={!!checking[p.uuid]}
-                                      locked={!!batch && !p.running} selected={!!picked[p.uuid]}
+                                <Card key={p.uuid} p={p} open={p.uuid === open} busy={!!busy[p.uuid]}
+                                      locked={false} selected={!!picked[p.uuid]}
                                       onSelect={(on) => togglePick(p.uuid, on)}
-                                      onOpen={() => go(p.uuid)} onToggle={() => toggle(p)}/>
+                                      onOpen={() => go(p.uuid)}
+                                      onBrowser={() => run(p.uuid, '시작', () => StartProfile(p.uuid))}
+                                      onBot={() => openBotOne(p)}
+                                      onStop={() => toggle(p)}/>
                             ))}
                         </ul>
                     </section>
@@ -433,7 +381,7 @@ function App() {
                                                  title="설정은 같고 지문과 브라우저 데이터는 새로 만듭니다">복제</button>
                                          <button className="act" disabled={busy[open] || current.running} onClick={() => exportProfile(current)}
                                                  title={current.running ? '정지한 뒤 내보낼 수 있습니다' : '쿠키·로그인·지문까지 파일 하나로 저장합니다'}>내보내기</button>
-                                         <button className={confirming ? 'act warn' : 'act danger'} disabled={busy[open] || current.running || !!batch}
+                                         <button className={confirming ? 'act warn' : 'act danger'} disabled={busy[open] || current.running}
                                                  title={current.running ? '정지한 뒤 삭제할 수 있습니다' : '쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다'}
                                                  onClick={() => remove(current)}>{confirming ? '삭제 확인' : '삭제'}</button>
                                      </div>
