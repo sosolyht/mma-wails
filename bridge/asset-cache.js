@@ -51,75 +51,66 @@ function pathsFor(url) {
   }
 }
 
-/** 네이버·pstatic 계열. */
-export function isNaverRelated(url) {
+const NAVER_HOST = /(?:^|\.)(?:naver\.com|naver\.net|pstatic\.net|navercorp\.com|naver\.me)$/i
+const PSTATIC = /(?:^|\.)pstatic\.net$/i
+const BEACON_HOST = /^(?:nlog|ntm|lcs|wcs)\./i
+const GSTATIC = /(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i
+const STATIC_PATH = /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i
+const STATIC_DIR = /\/(?:static|assets|dist|chunks|js)\//i
+/** abort·직행 금지(광고·지도·에디터·페이헬프) */
+const BLOCKED = /ad-creative|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|maps3(?:-gl)?\.js|help\.pay\.naver|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics/i
+
+function parseUrl(url) {
   try {
-    const h = new URL(url).hostname
-    return /(?:^|\.)(?:naver\.com|naver\.net|pstatic\.net|navercorp\.com|naver\.me)$/i.test(h)
+    const u = new URL(url)
+    return { host: u.hostname, path: u.pathname }
   } catch {
-    return false
+    return null
   }
 }
 
-/**
- * 거주지 프록시 필수(마케팅 신호).
- * HTML 문서 · nlog/ntm/lcs/wcs · 네이버 1st-party XHR/fetch(쿠키 API).
- * pstatic CDN·일반 스크립트는 false → 직행.
- */
+export function isNaverRelated(url) {
+  const p = parseUrl(url)
+  return !!(p && NAVER_HOST.test(p.host))
+}
+
+/** 거주지 프록시 필수: HTML · 비콘 · 네이버 1st-party xhr/fetch. CDN·스크립트는 false. */
 export function mustProxyNaver(url, resourceType) {
   if (!url || !isNaverRelated(url)) return false
   const t = String(resourceType || '').toLowerCase()
-  if (t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest') return true
-  if (t === 'ping') return true
-  let host = ''
-  try {
-    host = new URL(url).hostname
-  } catch {
-    return true
-  }
-  if (/^(?:nlog|ntm|lcs|wcs)\./i.test(host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return true
-  // CDN은 쿠키 API 아님
-  if (/(?:^|\.)pstatic\.net$/i.test(host)) return false
-  if (t === 'xhr' || t === 'fetch') return true
+  if (t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest' || t === 'ping') return true
+  const p = parseUrl(url)
+  if (!p) return true
+  if (BEACON_HOST.test(p.host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return true
+  if (PSTATIC.test(p.host)) return false
+  return t === 'xhr' || t === 'fetch'
+}
+
+function isPublicStatic(host, path, resourceType) {
+  const t = String(resourceType || '').toLowerCase()
+  if (PSTATIC.test(host)) return t === 'script' || t === 'other' || STATIC_PATH.test(path)
+  if (GSTATIC.test(host)) return t === 'script' || STATIC_PATH.test(path) || STATIC_DIR.test(path)
+  if (t === 'script') return !NAVER_HOST.test(host) || STATIC_DIR.test(path) || STATIC_PATH.test(path)
   return false
 }
 
-/**
- * Node 직행 가능 여부.
- * 마케팅 mustProxy 제외 — 비네이버 전부 + pstatic + 네이버 공개 정적(js/css/wasm).
- */
+/** Node 직행: 비네이버 전부 + pstatic + 네이버 공개 정적. 비콘·BLOCKED 제외. */
 export function canDirectFetch(url) {
   if (!url || !/^https?:/i.test(url)) return false
-  let host = ''
-  let path = ''
-  try {
-    const u = new URL(url)
-    host = u.hostname
-    path = u.pathname
-  } catch {
-    return false
-  }
-  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
-    return false
-  }
-  if (/(?:^|\.)(?:nlog|ntm|lcs|wcs)\./i.test(host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return false
-  // 네이버 제외는 확장자 무관 직행 (구글 xjs·gstatic 검색 번들 포함)
-  if (!isNaverRelated(url)) return true
-  if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
-  // 네이버 1st-party 공개 정적만 (HTML/API 경로 제외)
-  if (/\/(?:graphql|nidlogin|signin)\b/i.test(path + url)) return false
-  return (
-    /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) ||
-    /\/(?:static|assets|dist|chunks|js)\//i.test(path) ||
-    /\/js\//i.test(path)
-  )
+  const p = parseUrl(url)
+  if (!p || BLOCKED.test(p.host + url)) return false
+  if (BEACON_HOST.test(p.host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return false
+  if (!NAVER_HOST.test(p.host)) return true
+  if (PSTATIC.test(p.host)) return true
+  if (/\/(?:graphql|nidlogin|signin)\b/i.test(p.path)) return false
+  return STATIC_PATH.test(p.path) || STATIC_DIR.test(p.path)
 }
 
 /** 브라우저 프록시 우회. 실패 시 null. */
 export async function fetchAssetDirect(url, timeoutMs = 45000) {
   if (!canDirectFetch(url)) return null
   const ac = new AbortController()
-  const t = setTimeout(() => ac.abort(), timeoutMs)
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
   try {
     const res = await fetch(url, {
       method: 'GET',
@@ -127,55 +118,33 @@ export async function fetchAssetDirect(url, timeoutMs = 45000) {
       signal: ac.signal,
       headers: {
         accept: '*/*',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        'user-agent':
+          'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
       },
     })
     if (!(res.status >= 200 && res.status < 400)) return null
     const buf = Buffer.from(await res.arrayBuffer())
     if (!buf.length || buf.length > MAX_BODY) return null
-    const contentType = res.headers.get('content-type') || 'application/octet-stream'
-    return { body: buf, contentType }
+    return { body: buf, contentType: res.headers.get('content-type') || 'application/octet-stream' }
   } catch {
     return null
   } finally {
-    clearTimeout(t)
+    clearTimeout(timer)
   }
 }
 
-/** 공개 정적만 캐시. HTML·비콘·쿠키 API·xhr/fetch 는 절대 캐시 안 함. */
+/** 공개 CDN/스크립트만 캐시. HTML·비콘·xhr/fetch 금지. */
 export function shouldCacheAsset(url, resourceType) {
-  if (!url || !/^https?:/i.test(url)) return false
-  if (mustProxyNaver(url, resourceType)) return false
+  if (!url || !/^https?:/i.test(url) || mustProxyNaver(url, resourceType)) return false
   const t = String(resourceType || '').toLowerCase()
-  if (t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest' || t === 'ping') return false
-  if (t === 'xhr' || t === 'fetch') return false
-  if (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet') return false
-
-  let host = ''
-  let path = ''
-  try {
-    const u = new URL(url)
-    host = u.hostname
-    path = u.pathname
-  } catch {
-    return false
-  }
-
-  if (/ad-creative\.pstatic\.net|facebook\.|fbcdn\.|doubleclick|googlesyndication|googleadservices|googletagmanager|google-analytics|ader\.naver|\/tveta\/|gfp-display|\.glad\.|\/glad\/|map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|editor-static\.pstatic\.net|ncp-search\.pstatic\.net.*shopping|\/shopping-[a-f0-9]+\.js/i.test(host + url)) {
-    return false
-  }
-  if (/(?:^|\.)(?:nlog|ntm|lcs|wcs)\./i.test(host)) return false
-
-  // 공개 CDN·스크립트만
-  if (/(?:^|\.)pstatic\.net$/i.test(host)) {
-    return t === 'script' || t === 'other' || /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path)
-  }
-  if (/(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i.test(host)) {
-    return t === 'script' || /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) || /\/static\/|\/assets\//i.test(path)
-  }
-  if (t === 'script' && !isNaverRelated(url)) return true
-  if (t === 'script' && /\/(?:static|assets|dist|chunks|js)\//i.test(path)) return true
-  return false
+  if (
+    t === 'document' || t === 'websocket' || t === 'eventsource' || t === 'manifest' ||
+    t === 'ping' || t === 'xhr' || t === 'fetch' ||
+    t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet'
+  ) return false
+  const p = parseUrl(url)
+  if (!p || BLOCKED.test(p.host + url) || BEACON_HOST.test(p.host)) return false
+  return isPublicStatic(p.host, p.path, t)
 }
 
 function ensureDir(dir) {
@@ -300,20 +269,7 @@ export function cacheStats() {
   return { files, bytes, mem: mem.size, inflight: inflight.size }
 }
 
-/** @deprecated openAssetCache 호환 */
-export function openAssetCache() {
-  return {
-    get: cacheGet,
-    put: cachePut,
-    getOrLoad: cacheGetOrLoad,
-    stats: cacheStats,
-  }
-}
-
-// --- 서버 시드: asset-cache.tgz (meta+bin 플랫) ---
-
 async function extractTgzToCache(tgzPath, destDir) {
-  // 간단한 tar.gz: Node zlib gunzip 후 tar 파싱은 무거움 → PowerShell/tar 사용
   const { spawn } = await import('node:child_process')
   ensureDir(destDir)
   await new Promise((resolve, reject) => {

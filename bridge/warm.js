@@ -25,7 +25,6 @@ import {
 import { RANDOM_KEYWORDS } from './keywords.js'
 import {
   cacheGetOrLoad,
-  cachePut,
   cacheStats,
   ensureRemoteAssetCache,
   fetchAssetDirect,
@@ -263,34 +262,46 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
-// 대역폭 차단. 판단:
-// ABORT — 광고 SDK(tveta/gfp/glad/ader), 지도 타일·GL, 블로그 에디터, 쇼핑 위젯, 페북/GTM.
-// PASS  — nlog/ntm/lcs/wcs(방문 신호), wtm(직행·캐시), 카페·블로그·검색·플레이스 CDN(캐시).
+// ABORT — 광고·지도·에디터·쇼핑·페북/GTM·페이헬프. 비콘(nlog 등)은 프록시로 통과.
 function isTrackerUrl(url) {
   if (!url) return false
   return (
-    /ad-creative\.pstatic\.net/i.test(url) ||
-    /(?:^|\.)(?:facebook\.net|facebook\.com|fbcdn\.net|doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagmanager\.com|google-analytics\.com|googletagservices\.com)\b/i.test(url) ||
-    /(?:^|\.)(?:adservice\.google|pagead2\.googlesyndication)\b/i.test(url) ||
-    /ader\.naver\.com|adcr\.naver|ad\.naver\.com|siape\.veta\.naver|veta\.naver/i.test(url) ||
-    /(?:\/tveta\/|gfp-display|gfp_|\.glad\.|\/glad\/)/i.test(url) ||
+    /ad-creative\.pstatic\.net|ader\.naver|adcr\.naver|ad\.naver\.com|siape\.veta\.naver|veta\.naver|\/tveta\/|gfp-display|gfp_|\.glad\.|\/glad\//i.test(url) ||
+    /(?:facebook\.net|facebook\.com|fbcdn\.net|doubleclick\.net|googlesyndication|googleadservices|googletagmanager|google-analytics|googletagservices|adservice\.google|pagead2\.googlesyndication)/i.test(url) ||
     /(?:scorecardresearch|hotjar|mixpanel|amplitude|segment\.com|braze|appsflyer)/i.test(url) ||
-    /(?:^|\.)(?:map\.pstatic\.net|maps\.pstatic\.net)\b/i.test(url) ||
-    /sstatic\.map|maps3(?:-gl)?\.js|openapi\/maps/i.test(url) ||
+    /(?:map\.pstatic\.net|maps\.pstatic\.net|sstatic\.map|maps3(?:-gl)?\.js|openapi\/maps|editor-static\.pstatic)/i.test(url) ||
     /(?:map\.naver\.com|pcmap\.place\.naver\.com)\/.*\.(?:js|json|pbf|png|jpg)/i.test(url) ||
-    /editor-static\.pstatic\.net/i.test(url) ||
-    /ncp-search\.pstatic\.net\/.*shopping/i.test(url) ||
-    /\/shopping-[a-f0-9]+\.js/i.test(url) ||
-    /help\.pay\.naver|m\.help\.pay\.naver|pay\.naver\.com\/(?:faq|help)/i.test(url)
+    /ncp-search\.pstatic\.net\/.*shopping|\/shopping-[a-f0-9]+\.js/i.test(url) ||
+    /help\.pay\.naver|pay\.naver\.com\/(?:faq|help)/i.test(url)
   )
 }
 
-// 무거운 리소스 abort + 정적 CDN 캐시(메모리 공유·동시 fetch 1회).
+function isHeavyType(t, url) {
+  return t === 'script' || t === 'stylesheet' || t === 'font' || t === 'image' || t === 'media' || /\.wasm(?:\?|$)/i.test(url)
+}
+
+/** 마케팅 필수만 프록시. 나머지 GET → 캐시/직행(실패 시 heavy는 abort). */
 async function installWarmRoutes(page, { allowImages, traffic }) {
   const aborted = { image: 0, media: 0, font: 0, stylesheet: 0, tracker: 0 }
   let cacheHits = 0
   let cachePeers = 0
   let cacheNetwork = 0
+
+  const fail = (route, heavy) => (heavy ? route.abort() : route.continue()).catch(() => {})
+  const fulfill = (route, url, body, contentType, tag, heavy) => {
+    traffic?.markLocal?.(url)
+    return route.fulfill({
+      status: 200,
+      contentType,
+      body,
+      headers: {
+        'content-type': contentType,
+        'cache-control': 'public, max-age=86400',
+        'x-mma-cache': tag,
+      },
+    }).catch(() => fail(route, heavy))
+  }
+
   await page.route('**/*', async (route) => {
     const req = route.request()
     const t = req.resourceType()
@@ -304,98 +315,44 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
       return route.abort().catch(() => {})
     }
     const method = req.method()
-    // POST 등·마케팅 필수(HTML·비콘·쿠키 API)만 거주지 프록시. 캐시 없음.
-    if (method !== 'GET' && method !== 'HEAD') {
-      return route.continue().catch(() => {})
-    }
-    if (mustProxyNaver(url, t)) {
+    if ((method !== 'GET' && method !== 'HEAD') || mustProxyNaver(url, t)) {
       return route.continue().catch(() => {})
     }
 
-    const heavy =
-      t === 'script' ||
-      t === 'stylesheet' ||
-      t === 'font' ||
-      t === 'image' ||
-      t === 'media' ||
-      /\.wasm(?:\?|$)/i.test(url)
-
-    // 공개 정적: 디스크 캐시 → 없으면 Node 직행. 실패 시 프록시로 안 넘김(heavy는 abort).
-    if (shouldCacheAsset(url, t)) {
-      try {
+    const heavy = isHeavyType(t, url)
+    try {
+      if (shouldCacheAsset(url, t)) {
         const got = await cacheGetOrLoad(url, async () => {
           const direct = await fetchAssetDirect(url)
-          if (direct?.body?.length) {
-            traffic?.addDirect?.(direct.body.length)
-            return { ...direct, via: 'direct' }
-          }
-          return null
+          if (!direct?.body?.length) return null
+          traffic?.addDirect?.(direct.body.length)
+          return direct
         })
-        if (got) {
-          if (got.source === 'cache') cacheHits++
-          else if (got.source === 'peer') cachePeers++
-          else cacheNetwork++
-          if (got.source === 'cache' || got.source === 'peer') traffic?.addCache?.(got.bytes)
-          traffic?.markLocal?.(url)
-          return route.fulfill({
-            status: 200,
-            contentType: got.contentType,
-            body: got.body,
-            headers: {
-              'content-type': got.contentType,
-              'cache-control': 'public, max-age=86400',
-              'x-mma-cache': got.source === 'network' ? 'MISS' : 'HIT',
-            },
-          }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
-        }
-      } catch { /* */ }
-      if (heavy) return route.abort().catch(() => {})
-      return route.continue().catch(() => {})
-    }
-
-    // 캐시 대상 아닌 공개 리소스도 직행 시도
-    try {
-      const direct = await fetchAssetDirect(url)
-      if (direct?.body?.length) {
-        traffic?.addDirect?.(direct.body.length)
-        traffic?.markLocal?.(url)
-        cacheNetwork++
-        return route.fulfill({
-          status: 200,
-          contentType: direct.contentType,
-          body: direct.body,
-          headers: {
-            'content-type': direct.contentType,
-            'cache-control': 'public, max-age=86400',
-            'x-mma-cache': 'DIRECT',
-          },
-        }).catch(() => (heavy ? route.abort() : route.continue()).catch(() => {}))
+        if (!got) return fail(route, heavy)
+        if (got.source === 'cache') cacheHits++
+        else if (got.source === 'peer') cachePeers++
+        else cacheNetwork++
+        if (got.source === 'cache' || got.source === 'peer') traffic?.addCache?.(got.bytes)
+        return fulfill(route, url, got.body, got.contentType, got.source === 'network' ? 'MISS' : 'HIT', heavy)
       }
-    } catch { /* */ }
-    if (heavy) return route.abort().catch(() => {})
-    return route.continue().catch(() => {})
+
+      const direct = await fetchAssetDirect(url)
+      if (!direct?.body?.length) return fail(route, heavy)
+      traffic?.addDirect?.(direct.body.length)
+      cacheNetwork++
+      return fulfill(route, url, direct.body, direct.contentType, 'DIRECT', heavy)
+    } catch {
+      return fail(route, heavy)
+    }
   }).catch(() => {})
+
   return {
     aborted,
     cacheNote: () => {
       const s = cacheStats()
-      return {
-        cacheHits,
-        cachePeers,
-        cacheNetwork,
-        diskFiles: s.files,
-        diskBytes: s.bytes,
-        mem: s.mem,
-      }
+      return { cacheHits, cachePeers, cacheNetwork, diskFiles: s.files, diskBytes: s.bytes, mem: s.mem }
     },
   }
-}
-
-function guessType(url, resourceType) {
-  if (/\.wasm(?:\?|$)/i.test(url)) return 'application/wasm'
-  if (/\.css(?:\?|$)/i.test(url)) return 'text/css'
-  if (/\.m?js(?:\?|$)/i.test(url) || resourceType === 'script') return 'application/javascript'
-  return 'application/octet-stream'
 }
 
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
