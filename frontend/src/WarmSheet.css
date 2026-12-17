@@ -54,6 +54,11 @@
     color: #d97706;
 }
 
+.warm-badge.ok {
+    background: #d3f5e7;
+    color: #066044;
+}
+
 .warm-conc {
     display: flex;
     flex-direction: column;
