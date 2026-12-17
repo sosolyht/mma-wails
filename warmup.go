@@ -108,10 +108,31 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 		a.endWarm()
 		return errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
 	}
+	limit, err := a.warmLimit()
+	if err != nil {
+		a.endWarm()
+		return err
+	}
+	if len(tasks) > limit {
+		a.endWarm()
+		return fmt.Errorf("동시실행 한도가 %d개입니다", limit)
+	}
 
 	a.log.add("", fmt.Sprintf("쿠키 쌓기 시작: %s · %d개", label, len(tasks)))
 	go a.runWarmup(ctx, label, tasks)
 	return nil
+}
+
+// warmLimit is Antibrow plan concurrency (browsers at once).
+func (a *App) warmLimit() (int, error) {
+	acc, err := a.ab.Account(a.ctx)
+	if err != nil {
+		return 0, fmt.Errorf("동시실행 한도를 확인할 수 없습니다: %w", err)
+	}
+	if acc.Concurrency < 1 {
+		return 1, nil
+	}
+	return acc.Concurrency, nil
 }
 
 func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, error) {
@@ -211,9 +232,10 @@ func (a *App) StopWarmup() {
 
 func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 	defer a.endWarm()
-	concurrency := a.store.warmConcurrency()
+	// StartWarmup already capped at plan limit — run the batch together.
+	concurrency := len(tasks)
 	if concurrency < 1 {
-		concurrency = 2
+		concurrency = 1
 	}
 	type slot struct{}
 	sem := make(chan slot, concurrency)

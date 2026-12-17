@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {SetWarmConcurrency, StartWarmup, StopWarmup, WarmConcurrency} from '../wailsjs/go/main/App';
+import {StartWarmup, StopWarmup} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import './WarmSheet.css';
 
@@ -52,10 +52,11 @@ const rosterFor = (target: WarmTarget, profiles: ProfileLite[], regions: RegionL
     }));
 };
 
-export default function WarmSheet({target, profiles, regions, onClose, onError, onBusy}: {
+export default function WarmSheet({target, profiles, regions, concurrencyLimit, onClose, onError, onBusy}: {
     target: WarmTarget | null,
     profiles: ProfileLite[],
     regions: RegionLite[],
+    concurrencyLimit?: number,
     onClose: () => void,
     onError: (msg: string) => void,
     onBusy?: (busy: boolean) => void,
@@ -66,7 +67,6 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
     const [outcome, setOutcome] = useState<Outcome>('idle');
     const [jobs, setJobs] = useState<JobRow[]>([]);
     const [jobMeta, setJobMeta] = useState({total: 0, label: '', status: ''});
-    const [concurrency, setConcurrency] = useState(2);
     const lastKey = useRef('');
     const started = useRef(false); // 시작 후엔 프로필 폴링으로 대기열을 다시 만들지 않음
 
@@ -75,7 +75,6 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
     }, [busy, onBusy]);
 
     useEffect(() => {
-        WarmConcurrency().then(setConcurrency).catch(() => {});
         return EventsOn('warm:progress', (p: WarmProgress) => {
             if (p.phase === 'stopping') {
                 setStopping(true);
@@ -179,6 +178,11 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
 
     const start = async () => {
         if (!target) return;
+        const limit = concurrencyLimit && concurrencyLimit > 0 ? concurrencyLimit : 0;
+        if (limit > 0 && jobMeta.total > limit) {
+            onError(`동시실행 한도가 ${limit}개입니다`);
+            return;
+        }
         started.current = true;
         setBusy(true);
         setStopping(false);
@@ -238,18 +242,6 @@ export default function WarmSheet({target, profiles, regions, onClose, onError, 
                             <span className={'warm-badge' + (outcome === 'run' ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
                                 {statusText}
                             </span>
-                            <label className="warm-conc">동시 실행
-                                <input type="number" min={1} max={10} value={concurrency} disabled={busy}
-                                       onChange={async (e) => {
-                                           const n = Number(e.target.value);
-                                           setConcurrency(n);
-                                           try {
-                                               await SetWarmConcurrency(n);
-                                           } catch (err) {
-                                               onError(String(err));
-                                           }
-                                       }}/>
-                            </label>
                             {!busy && outcome === 'idle' && (
                                 <button type="button" className="act start" disabled={!jobMeta.total} onClick={start}>시작</button>
                             )}

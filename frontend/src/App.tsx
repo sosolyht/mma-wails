@@ -392,6 +392,7 @@ function App() {
                 </div>
 
                 <WarmSheet target={warmTarget} profiles={profiles ?? []} regions={regionList}
+                           concurrencyLimit={account?.concurrency}
                            onClose={() => setWarmTarget(null)}
                            onBusy={setWarmBusy}
                            onError={(msg) => setError(msg)}/>
