@@ -39,15 +39,29 @@ import {
 import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
 import { warm as runWarm } from './warm.js'
 import { RANDOM_KEYWORDS } from './keywords.js'
+import { arrangeHeadedWindows } from './window-tile.js'
 
-/** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, pausers?: any[], watch?: any}>} */
+/** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, headed?: boolean, pausers?: any[], watch?: any}>} */
 const sessions = new Map()
 /** @type {Map<string, AbortController>} */
 const warmAborts = new Map()
 let sdk // one AntiDetectBrowser per API key
 let sdkKey = ''
+/** @type {ReturnType<typeof setTimeout> | null} */
+let arrangeTimer = null
 
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
+
+function scheduleArrangeWindows() {
+  if (arrangeTimer) clearTimeout(arrangeTimer)
+  arrangeTimer = setTimeout(() => {
+    arrangeTimer = null
+    const headed = [...sessions.values()]
+      .filter((s) => s.headed && s.result?.context)
+      .map((s) => s.result)
+    arrangeHeadedWindows(headed).catch(() => {})
+  }, 280)
+}
 
 function browserFor(key) {
   if (!key) throw new Error('Antibrow API 키를 먼저 넣어 주세요')
@@ -148,6 +162,7 @@ async function launch({ profile, headless, key }) {
   }
   const proxy = proxyOf(entry)
   const settings = entry ? readSettings(entry.dir) : {}
+  const headed = !headless
   const result = await browserFor(key).launch({
     profile,
     label: profile,
@@ -169,11 +184,14 @@ async function launch({ profile, headless, key }) {
     startTime: Math.floor(Date.now() / 1000),
     proxy,
     paused: false,
+    headed,
   }
   sessions.set(profile, s)
   result.context.on('close', () => {
     if (sessions.get(profile) === s) sessions.delete(profile)
+    if (headed) scheduleArrangeWindows()
   })
+  if (headed) scheduleArrangeWindows()
   // the proxy is tried now, without holding up the start, so a dead one is said.
   // An Antibrow one takes a ticket for that, so it is tried only while unknown.
   if (proxy && entry && (!managedId(proxy) || settings.geo?.host !== hostOf(proxy))) {
