@@ -86,7 +86,7 @@ function proxyHost(proxy) {
 }
 
 async function gotoSafe(page, url, timeout = 30000, note) {
-  if (isJunkHref(url)) return false
+  if (isJunkHref(url) || isAdHref(url)) return false
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
     const landed = page.url()

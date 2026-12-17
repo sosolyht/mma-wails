@@ -54,13 +54,23 @@ export function between(rng, min, max) {
 
 export function isAdHref(href) {
   if (!href) return true
-  return /nid\.naver\.com|adcr\.naver|googleadservices|doubleclick|gclid=|n_media=|n_ad=/.test(href)
+  // 파워링크·클릭광고(ader) · 구글 ads · 로그인 유도
+  return /nid\.naver\.com|ader\.naver|adcr\.naver|ad\.naver\.com|googleadservices|doubleclick|gclid=|n_media=|n_ad=|nad-a\d+/i.test(
+    href,
+  )
+}
+
+export function isLoginHref(href) {
+  return /nid\.naver\.com\/nidlogin|accounts\.google\.com\/.+\/signin|accounts\.google\.com\/ServiceLogin/i.test(
+    href || '',
+  )
 }
 
 // 고객센터·계정·정책·동의·헬프 — 클릭/체류 금지
 export function isJunkHref(href) {
   if (!href) return true
   if (/^chrome-error:|^chrome:\/\//i.test(href)) return true
+  if (isLoginHref(href)) return true
   // 구글 봇/캡차·동의·계정·헬프 — 클릭/체류 금지
   if (/google\.[^/\s]+\/sorry|ipv4\.google\.com\/sorry|recaptcha|captcha/i.test(href)) return true
   return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|nid\.naver\.com\/.+\/help|customerservice|customer.?center|고객센터|support\.naver|help\.google|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)|adssettings\.google|chrome\.google\.com\/webstore/i.test(
@@ -69,7 +79,7 @@ export function isJunkHref(href) {
 }
 
 export function isBadPage(url) {
-  return !url || isJunkHref(url) || /chrome-error:\/\//i.test(url)
+  return !url || isJunkHref(url) || isAdHref(url) || /chrome-error:\/\//i.test(url)
 }
 
 const NEAR = {
@@ -256,12 +266,13 @@ export async function createHuman(page, rng, signal) {
     const url = page.url()
     if (!isBadPage(url)) return false
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
-    await think(400, 1200)
+    // 로그인·광고 랜딩은 바로 이탈
+    if (!isLoginHref(url) && !isAdHref(url)) await think(400, 1200)
     return true
   }
 
   async function safeGoto(url, timeout = 30000, note) {
-    if (isJunkHref(url)) return false
+    if (isJunkHref(url) || isAdHref(url)) return false
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
       if (isBadPage(page.url())) {
