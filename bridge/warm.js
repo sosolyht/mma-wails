@@ -87,41 +87,48 @@ function proxyHost(proxy) {
   }
 }
 
-// 프록시로 실제 받은 바이트(CDP encodedDataLength). abort/캐시 fulfill은 거의 0.
-// top 은 proxy miss만 (캐시 hit는 cacheBytes/cacheHits로만).
+// proxy = 프록시로 나간 것만. route.fulfill(캐시/직행)은 CDP에도 잡혀서 localUrl로 제외.
+// top 은 proxy만. direct/cache는 각각 별도.
 async function attachTrafficMeter(page) {
   const byType = Object.create(null)
   const proxyByUrl = new Map()
   const meta = new Map() // requestId → { url, type }
+  const localUrls = new Set() // fulfill로 준 URL (origin+path) — CDP proxy 집계에서 제외
   let proxyBytes = 0
   let client
-  const add = (id, n) => {
+  const norm = (raw) => {
+    try { return new URL(raw).origin + new URL(raw).pathname } catch { return String(raw || '') }
+  }
+  const bumpProxy = (url, type, n) => {
     if (!n || n < 0) return
     proxyBytes += n
-    const m = meta.get(id) || { url: '(unknown)', type: 'other' }
-    byType[m.type] = (byType[m.type] || 0) + n
-    const key = m.url
-    const prev = proxyByUrl.get(key) || { url: key, bytes: 0, type: m.type }
+    const t = String(type || 'other').toLowerCase()
+    byType[t] = (byType[t] || 0) + n
+    const key = url || '(unknown)'
+    const prev = proxyByUrl.get(key) || { url: key, bytes: 0, type: t }
     prev.bytes += n
+    prev.type = t
     proxyByUrl.set(key, prev)
+  }
+  const add = (id, n) => {
+    if (!n || n < 0) return
+    const m = meta.get(id) || { url: '(unknown)', type: 'other' }
+    if (localUrls.has(m.url)) return
+    bumpProxy(m.url, m.type, n)
   }
   try {
     client = await page.context().newCDPSession(page)
     await client.send('Network.enable')
     client.on('Network.requestWillBeSent', (e) => {
       const raw = e.request?.url || ''
-      let url = raw
-      try { url = new URL(raw).origin + new URL(raw).pathname } catch { /* */ }
       const type = String(e.type || e.resourceType || 'Other').toLowerCase()
-      meta.set(e.requestId, { url, type })
+      meta.set(e.requestId, { url: norm(raw), type })
     })
     client.on('Network.responseReceived', (e) => {
       const cur = meta.get(e.requestId) || { url: '(unknown)', type: 'other' }
       const raw = e.response?.url || cur.url
-      let url = raw
-      try { url = new URL(raw).origin + new URL(raw).pathname } catch { /* */ }
       const type = String(e.type || cur.type || 'Other').toLowerCase()
-      meta.set(e.requestId, { url, type })
+      meta.set(e.requestId, { url: norm(raw), type })
     })
     client.on('Network.loadingFinished', (e) => add(e.requestId, e.encodedDataLength || 0))
   } catch { /* CDP 불가 시 집계 생략 */ }
@@ -129,6 +136,11 @@ async function attachTrafficMeter(page) {
   let cacheHits = 0
   let directBytes = 0
   return {
+    /** 캐시/직행/proxy-fetch 후 fulfill 하는 URL — CDP가 proxy로 세지 않게 */
+    markLocal(url) {
+      const u = norm(url)
+      if (u) localUrls.add(u)
+    },
     addCache(n) {
       const bytes = Number(n) || 0
       if (bytes <= 0) return
@@ -139,6 +151,9 @@ async function attachTrafficMeter(page) {
       const bytes = Number(n) || 0
       if (bytes <= 0) return
       directBytes += bytes
+    },
+    addProxy(url, type, n) {
+      bumpProxy(norm(url), type, Number(n) || 0)
     },
     snapshot() {
       const top = [...proxyByUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
@@ -288,12 +303,13 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
           const direct = await fetchAssetDirect(url)
           if (direct?.body?.length) {
             traffic?.addDirect?.(direct.body.length)
-            return direct
+            return { ...direct, via: 'direct' }
           }
           const res = await route.fetch()
           const body = Buffer.from(await res.body())
           if (!(res.status() >= 200 && res.status() < 400) || !body.length) return null
-          return { body, contentType: res.headers()['content-type'] || guessType(url, t) }
+          traffic?.addProxy?.(url, t, body.length)
+          return { body, contentType: res.headers()['content-type'] || guessType(url, t), via: 'proxy' }
         })
         if (!got) return route.continue().catch(() => {})
         if (got.source === 'cache') cacheHits++
@@ -302,6 +318,8 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
         if (got.source === 'cache' || got.source === 'peer') {
           traffic?.addCache?.(got.bytes)
         }
+        // fulfill 바이트는 CDP에도 잡히므로 proxy 집계에서 제외
+        traffic?.markLocal?.(url)
         return route.fulfill({
           status: 200,
           contentType: got.contentType,
