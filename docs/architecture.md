@@ -31,7 +31,8 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `setup.go` | Node.js · Browser SDK 설치 |
 | `regions.go` | 지역그룹 `%AppData%\mma\regions.json` |
 | `warmup.go` | 쿠키봇 대기열·동시 실행·`warm-logs/` |
-| `bridge/warm.js` | 둘러보기 → 목표 gdid 세션 |
+| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색 |
+| `bridge/warm.js` | 둘러보기 → 목표 gdid 시나리오 (`humanize` 호출) |
 | `frontend/` | React UI |
 | `build/` | 아이콘·플랫폼 번들 자산 |
 

@@ -9,6 +9,18 @@ import {
   writePersona,
 } from 'anti-detect-browser'
 import { dirOf, entryOf, proxyOf, readSettings, writeSettings } from './files.js'
+import {
+  between,
+  checkAbort,
+  createHuman,
+  isAdHref,
+  isBadPage,
+  isJunkHref,
+  mulberry32,
+  pick,
+  shuffle,
+  sleep,
+} from './humanize.js'
 import { RANDOM_KEYWORDS } from './keywords.js'
 
 const WIPE = new Set([
@@ -19,114 +31,8 @@ const WIPE = new Set([
   'Service Worker', 'Site Characteristics Database', 'GCM Store',
 ])
 
-function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortErr())
-      return
-    }
-    const t = setTimeout(resolve, ms)
-    const onAbort = () => {
-      clearTimeout(t)
-      reject(abortErr())
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
-}
-
-function abortErr() {
-  const e = new Error('중지됨')
-  e.name = 'AbortError'
-  return e
-}
-
-function checkAbort(signal) {
-  if (signal?.aborted) throw abortErr()
-}
-
-function mulberry32(a) {
-  return function () {
-    let t = (a += 0x6d2b79f5)
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-function pick(rng, arr) {
-  return arr[Math.floor(rng() * arr.length)]
-}
-
-function shuffle(rng, arr) {
-  const a = [...arr]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
-}
-
-function between(rng, min, max) {
-  return min + Math.floor(rng() * (max - min + 1))
-}
-
 function regionKeywords(region) {
   return (region?.keywords || []).map(String).filter(Boolean)
-}
-
-async function humanType(page, selector, text, rng, signal) {
-  checkAbort(signal)
-  await page.click(selector, { timeout: 15000 }).catch(() => {})
-  await page.fill(selector, '')
-  for (let i = 0; i < text.length; i++) {
-    checkAbort(signal)
-    const ch = text[i]
-    await page.type(selector, ch, { delay: between(rng, 120, 320) })
-    if (/\s/.test(ch) || rng() < 0.08) {
-      await sleep(between(rng, 200, 600), signal)
-    }
-  }
-}
-
-// Short flicks + occasional reverse + reading pauses (not one long dump).
-async function humanScroll(page, rng, signal, bursts) {
-  const n = bursts ?? between(rng, 3, 8)
-  for (let i = 0; i < n; i++) {
-    checkAbort(signal)
-    const up = rng() < 0.18
-    const delta = up ? -between(rng, 80, 240) : between(rng, 120, 480)
-    await page.mouse.wheel(0, delta)
-    await sleep(between(rng, 250, 900), signal)
-    if (rng() < 0.22) await sleep(between(rng, 500, 1600), signal)
-  }
-}
-
-async function readAWhile(page, rng, stayMin, stayMax, signal) {
-  const ms = between(rng, stayMin, stayMax) * 1000
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    checkAbort(signal)
-    await humanScroll(page, rng, signal, between(rng, 1, 3))
-    await sleep(between(rng, 700, 2200), signal)
-  }
-}
-
-function isAdHref(href) {
-  if (!href) return true
-  return /nid\.naver\.com|adcr\.naver|googleadservices|doubleclick|gclid=|n_media=|n_ad=/.test(href)
-}
-
-// 구글 고객센터·계정·정책·크롬 에러 페이지 — 클릭/체류 금지
-function isJunkHref(href) {
-  if (!href) return true
-  if (/^chrome-error:|^chrome:\/\//i.test(href)) return true
-  return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)/i.test(
-    href,
-  )
-}
-
-function isBadPage(url) {
-  return !url || isJunkHref(url) || /chrome-error:\/\//i.test(url)
 }
 
 function kindOf(href) {
@@ -261,36 +167,14 @@ async function mobilePlaceActions(page, rng, signal) {
   return { called: !!called, way: !!way }
 }
 
-async function openHref(page, href, visited, actions, rng, stayMin, stayMax, signal, note) {
+async function openHref(human, href, visited, actions, rng, stayMin, stayMax, note) {
+  const page = human.page
   if (!href || visited.has(href) || isAdHref(href) || isJunkHref(href)) return false
   visited.add(href)
   if (!(await gotoSafe(page, href, 30000, note))) return false
-  if (isBadPage(page.url())) return false
+  if (isBadPage(page.url()) || (await human.bailIfJunk())) return false
   actions.push({ do: 'open', kind: kindOf(href), url: href })
-  await readAWhile(page, rng, stayMin, stayMax, signal)
-  return true
-}
-
-async function searchGoogle(page, query, rng, signal, actions, note) {
-  // 홈 → 동의/고객센터로 새는 경우 많음. 검색 URL로 바로 들어가고 결과만 본다.
-  const url = 'https://www.google.com/search?hl=ko&q=' + encodeURIComponent(query)
-  if (!(await gotoSafe(page, url, 30000, note))) return false
-  if (isBadPage(page.url()) || !/google\./i.test(page.url())) return false
-  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-  actions.push({ do: 'search', engine: 'google', query })
-  await humanScroll(page, rng, signal, between(rng, 2, 5))
-  return true
-}
-
-async function searchNaver(page, query, rng, signal, actions, mobile, note) {
-  // 홈(www.naver.com)으로 안 감 — 검색 URL 직접 (홈→재검색 루프 방지)
-  const url = mobile
-    ? `https://m.search.naver.com/search.naver?where=m&query=${encodeURIComponent(query)}`
-    : `https://search.naver.com/search.naver?query=${encodeURIComponent(query)}`
-  if (!(await gotoSafe(page, url, 30000, note))) return false
-  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-  actions.push({ do: 'search', engine: 'naver', query, ui: mobile ? 'mobile' : 'pc' })
-  await humanScroll(page, rng, signal, between(rng, 2, 6))
+  await human.read(stayMin, stayMax)
   return true
 }
 
@@ -300,13 +184,21 @@ function isPlaceHref(href) {
   )
 }
 
-async function searchYoutube(page, query, rng, signal, actions, note) {
-  if (!(await gotoSafe(page, 'https://www.youtube.com/results?search_query=' + encodeURIComponent(query), 30000, note))) {
-    return []
+async function searchEngine(human, engine, query, actions, mobile, note) {
+  const ok = await human.search(engine, query, { mobile, note })
+  if (!ok) return engine === 'youtube' ? [] : false
+  if (engine === 'google' && !/google\./i.test(human.page.url())) return false
+  actions.push({
+    do: 'search',
+    engine,
+    query,
+    ...(engine === 'naver' ? { ui: mobile ? 'mobile' : 'pc' } : {}),
+    persona: human.persona.pace,
+  })
+  if (engine === 'youtube') {
+    return (await collectLinks(human.page)).filter((h) => /youtube\.com\/watch/.test(h))
   }
-  actions.push({ do: 'search', engine: 'youtube', query })
-  await humanScroll(page, rng, signal, between(rng, 2, 5))
-  return (await collectLinks(page)).filter((h) => /youtube\.com\/watch/.test(h))
+  return true
 }
 
 function usableLinks(links, visited) {
@@ -323,34 +215,35 @@ function pickOpenHref(links, visited, rng) {
   return all.length ? pick(rng, all.slice(0, 20)) : ''
 }
 
-// One human-ish bout: search → scroll → open (플레이스 우선). 홈 왕복 안 함.
-async function wanderBout(page, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
+// One human-ish bout: search → scroll → open (플레이스 우선).
+async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
+  const page = human.page
   const query = pick(rng, RANDOM_KEYWORDS)
   const roll = rng()
   let landed = false
   let firstEngine = 'naver'
   if (roll < 0.15) {
     firstEngine = 'google'
-    landed = await searchGoogle(page, query, rng, signal, actions, note)
+    landed = await searchEngine(human, 'google', query, actions, mobile, note)
   } else if (roll < 0.78) {
     firstEngine = 'naver'
-    landed = await searchNaver(page, query, rng, signal, actions, mobile, note)
+    landed = await searchEngine(human, 'naver', query, actions, mobile, note)
   } else {
     firstEngine = 'youtube'
-    const yt = await searchYoutube(page, query, rng, signal, actions, note)
-    landed = yt.length > 0 || actions.at(-1)?.engine === 'youtube'
-    const watch = yt.filter((h) => !visited.has(h) && !isJunkHref(h)).slice(0, 8)
+    const yt = await searchEngine(human, 'youtube', query, actions, mobile, note)
+    landed = Array.isArray(yt) && (yt.length > 0 || actions.at(-1)?.engine === 'youtube')
+    const watch = (Array.isArray(yt) ? yt : []).filter((h) => !visited.has(h) && !isJunkHref(h)).slice(0, 8)
     if (watch.length && rng() < 0.7) {
-      await openHref(page, pick(rng, watch), visited, actions, rng, Math.min(stayMin, 20), Math.min(stayMax, 45), signal, note)
+      await openHref(human, pick(rng, watch), visited, actions, rng, Math.min(stayMin, 20), Math.min(stayMax, 45), note)
     }
   }
   if (!landed) {
     await sleep(between(rng, 2200, 5000), signal)
     if (firstEngine !== 'naver') {
-      landed = await searchNaver(page, query, rng, signal, actions, mobile, note)
+      landed = await searchEngine(human, 'naver', query, actions, mobile, note)
     } else {
-      const yt = await searchYoutube(page, query, rng, signal, actions, note)
-      landed = yt.length > 0 || actions.at(-1)?.engine === 'youtube'
+      const yt = await searchEngine(human, 'youtube', query, actions, mobile, note)
+      landed = Array.isArray(yt) && (yt.length > 0 || actions.at(-1)?.engine === 'youtube')
     }
   }
   if (!landed) {
@@ -358,23 +251,22 @@ async function wanderBout(page, rng, signal, actions, visited, stayMin, stayMax,
     note?.(`둘러보기 스킵: 검색 엔진 실패 (${query})`)
     return
   }
-  if (isBadPage(page.url())) {
+  if (isBadPage(page.url()) || (await human.bailIfJunk())) {
     actions.push({ do: 'wanderSkip', reason: 'junk', url: page.url() })
     return
   }
 
-  // 결과에서 플레이스/글 클릭 — 홈 가서 재검색하지 않음
   const opens = between(rng, 1, 3)
   for (let i = 0; i < opens; i++) {
     checkAbort(signal)
-    await humanScroll(page, rng, signal, between(rng, 1, 3))
+    await human.scroll(between(rng, 1, 3))
     const href = pickOpenHref(await collectLinks(page), visited, rng)
     if (!href) break
-    await openHref(page, href, visited, actions, rng, stayMin, stayMax, signal, note)
-    if (isBadPage(page.url())) break
+    await openHref(human, href, visited, actions, rng, stayMin, stayMax, note)
+    if (isBadPage(page.url()) || (await human.bailIfJunk())) break
     if (rng() < 0.45) {
       await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
-      await sleep(between(rng, 500, 1200), signal)
+      await human.think(400, 1400)
     }
   }
 }
@@ -452,7 +344,11 @@ export async function warm(params, api) {
 
   const context = session.result.context
   await allowLocation(context)
-  const page = await context.newPage()
+  // 기존 탭 재사용 — 새 탭으로 시작하지 않음
+  const page = context.pages()[0] || (await context.newPage())
+  // createCursor는 첫 goto 전에
+  const human = await createHuman(page, rng, signal)
+  note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
 
   let lastResult = 'done'
   let aborted = false
@@ -472,11 +368,15 @@ export async function warm(params, api) {
     if (!(await gotoSafe(page, 'https://www.naver.com/', 25000, noteNet))) {
       throw new Error(`프록시로 페이지를 열 수 없습니다 (${usingProxy})`)
     }
+    if (await human.bailIfJunk()) {
+      throw new Error(`프록시로 페이지를 열 수 없습니다 (${usingProxy})`)
+    }
+    await human.arrive()
 
     while (Date.now() < wanderUntil) {
       checkAbort(signal)
       const before = actions.length
-      await wanderBout(page, rng, signal, actions, visited, stayMin, stayMax, ui === 'mobile', noteNet)
+      await wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, ui === 'mobile', noteNet)
       if (actions.at(-1)?.do === 'wanderSkip') {
         netSkips++
         if (netSkips >= 3) throw new Error(`프록시로 페이지를 열 수 없습니다 (연속 타임아웃 · ${usingProxy})`)
@@ -501,7 +401,8 @@ export async function warm(params, api) {
         }
         huntFails = 0
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
-        await humanScroll(page, rng, signal, between(rng, 2, 5))
+        if (await human.bailIfJunk()) continue
+        await human.scroll(between(rng, 2, 5))
         const found = await page.$$eval('a[href*="/place/"]', (as) =>
           as.map((a) => {
             const m = a.href.match(/\/place\/(\d+)/)
@@ -517,7 +418,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
-        await sleep(between(rng, 800, 1800), signal)
+        await human.think(800, 1800)
         const taps = await mobilePlaceActions(page, rng, signal)
         actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
         note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
@@ -544,7 +445,7 @@ export async function warm(params, api) {
             continue
           }
           tabsVisited.push(tab)
-          await readAWhile(page, rng, stayMin, stayMax, signal)
+          await human.read(stayMin, stayMax)
         }
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
@@ -556,9 +457,8 @@ export async function warm(params, api) {
           missed.splice(missed.indexOf(hit.gdid), 1)
         }
       } else {
-        // 홈 왕복 금지 — 통합검색 URL로 바로, 플레이스 블록만 노림
-        const searchUrl = `https://search.naver.com/search.naver?query=${encodeURIComponent(query)}`
-        if (!(await gotoSafe(page, searchUrl, 30000, noteNet))) {
+        const hunted = await human.search('naver', query, { mobile: false, note: noteNet })
+        if (!hunted) {
           huntFails++
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)
@@ -569,7 +469,7 @@ export async function warm(params, api) {
           timeout: 15000,
         }).catch(() => {})
         actions.push({ do: 'search', engine: 'naver', ui: 'pc', query, placeHunt: true })
-        await humanScroll(page, rng, signal, between(rng, 3, 7))
+        await human.scroll(between(rng, 3, 7))
         const found = await page.$$eval(
           '#place-main-section-root a[data-nlog-params], a[href*="map.naver.com/p/entry/place/"], a[href*="place.naver.com/place/"]',
           (as) =>
@@ -587,9 +487,8 @@ export async function warm(params, api) {
         )
         const hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
         if (!hit) {
-          // 같은 SERP에서 더 스크롤만 — 홈으로 안 감
-          await humanScroll(page, rng, signal, between(rng, 2, 4))
-          await sleep(between(rng, 800, 1600), signal)
+          await human.scroll(between(rng, 2, 4))
+          await human.think(800, 1600)
           continue
         }
         const entryUrl = `https://map.naver.com/p/entry/place/${hit.gdid}`
@@ -599,7 +498,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
-        await sleep(2000, signal)
+        await human.think(1200, 2800)
         const tabsPresent = await page.$$eval('a[href*="placePath"], a[role="tab"], a._tab-menu', (as) => {
           const names = new Set(['home'])
           for (const a of as) {
@@ -619,18 +518,19 @@ export async function warm(params, api) {
         const tabsMissing = []
         for (const tab of visit) {
           checkAbort(signal)
-          const clicked = await page
-            .locator(`a[data-nlog-area*="${tab}"], a[href*="${tab}"]`)
-            .first()
-            .click({ timeout: 5000 })
-            .then(() => true)
-            .catch(() => false)
-          if (!clicked && tab !== 'home') {
+          if (tab === 'home') {
+            tabsVisited.push(tab)
+            await human.read(stayMin, stayMax)
+            continue
+          }
+          const sel = `a[data-nlog-area*="${tab}"], a[href*="${tab}"]`
+          const clicked = await human.click(sel)
+          if (!clicked) {
             tabsMissing.push(tab)
             continue
           }
           tabsVisited.push(tab)
-          await readAWhile(page, rng, stayMin, stayMax, signal)
+          await human.read(stayMin, stayMax)
         }
         actions.push({
           do: 'place', gdid: hit.gdid, target: true, ui: 'pc',

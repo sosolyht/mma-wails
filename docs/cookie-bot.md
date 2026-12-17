@@ -233,9 +233,11 @@ Go는 대기열·동시 실행, Node/SDK는 프로필 하나 세션. 70개면 70
 
 기록과 같은 **결**. 안드로이드 프로필은 모바일 URL·뷰포트를 쓴다.
 
+사람 행동은 `bridge/humanize.js` (세션별 persona + `ghost-cursor-playwright`). 검색은 홈 → 체류 → 검색창 타이핑이 기본.
+
 | 행동 | PC | 모바일 (예) |
 |---|---|---|
-| 네이버 검색 | `www.naver.com` `#query` | `m.search.naver.com` |
+| 네이버 검색 | `www.naver.com` `#query` | `m.naver.com` `#query` |
 | 블로그 | `blog.naver.com` | `m.blog.naver.com` |
 | 결과 클릭 | 비광고 블로그·카페·일반 글 | 동일 |
 | 곁가지 | 유튜브·커뮤니티·스토어 | 동일(낮은 weight) |
