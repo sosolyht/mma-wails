@@ -65,6 +65,9 @@ export function isNaverRelated(url) {
  * Node 직행 가능 여부.
  * 네이버 제외(구글·유튜브·디시·펨코 등)는 전부 직행 OK.
  * 네이버는 pstatic 정적만.
+ *
+ * 주의: gstatic 검색 번들은 `/_/mss/.../js/k=.../m=...` 처럼 확장자 없음.
+ * 예전 `.js$|/static/` 가드만 있으면 canDirectFetch=false → route.fetch 프록시로 수 MB 청구.
  */
 export function canDirectFetch(url) {
   if (!url || !/^https?:/i.test(url)) return false
@@ -80,11 +83,9 @@ export function canDirectFetch(url) {
   if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|wtm\.pstatic|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map|help\.pay\.naver/i.test(host + url)) {
     return false
   }
+  // 네이버 제외는 확장자 무관 직행 (구글 xjs·gstatic 검색 번들 포함)
   if (!isNaverRelated(url)) return true
   if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
-  if (/(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i.test(host)) {
-    return /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) || /\/static\/|\/assets\//i.test(path)
-  }
   return false
 }
 

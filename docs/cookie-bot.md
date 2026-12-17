@@ -125,6 +125,7 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
 | `images` | 끄면 image/media/font/stylesheet 요청 abort(프록시 절약) | **끔** | |
 | (내부) 직행/캐시 | **네이버 제외**는 Node 직행(`direct`). 직행 실패 시 script/css/wasm 등은 **abort**(프록시로 안 넘김). 네이버 HTML/API·비콘만 프록시 | 항상 | |
+| (함정) gstatic | 검색 번들 URL은 `.js`로 안 끝남(`.../js/k=.../m=...`). 확장자 가드만 있으면 직행 스킵→프록시. `canDirectFetch`는 비네이버 전부 허용 | | |
 | (내부) abort | 광고·지도·에디터·쇼핑·`wtm`·페북/GTM·`help.pay.naver`. **유지**: nlog/ntm/lcs/wcs·카페/블로그/플레이스 | 항상 | |
 
 - `exclude` / `sites` 필드는 **없다.**
