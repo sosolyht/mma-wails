@@ -49,11 +49,12 @@ export default function Traffic() {
 
     const summary = useMemo(() => {
         const list = rows ?? [];
-        const withBytes = list.filter((r) => (r.proxyBytes || 0) > 0 || (r.cacheBytes || 0) > 0);
+        const withBytes = list.filter((r) => (r.proxyBytes || 0) > 0 || (r.cacheBytes || 0) > 0 || (r.directBytes || 0) > 0);
         const proxy = withBytes.reduce((s, r) => s + (r.proxyBytes || 0), 0);
+        const direct = withBytes.reduce((s, r) => s + (r.directBytes || 0), 0);
         const cache = withBytes.reduce((s, r) => s + (r.cacheBytes || 0), 0);
         const avgProxy = withBytes.length ? proxy / withBytes.length : 0;
-        return {count: list.length, measured: withBytes.length, proxy, cache, avgProxy};
+        return {count: list.length, measured: withBytes.length, proxy, direct, cache, avgProxy};
     }, [rows]);
 
     return (
@@ -68,8 +69,8 @@ export default function Traffic() {
                 </span>
             </header>
             <p className="hint">
-                proxy = 프록시로 받은 양(CDP). cache = 로컬 정적 캐시 hit(프록시 안 탐).
-                상세 URL은 proxy miss만. CDN JS는 `%AppData%\mma\asset-cache`에 24시간 TTL.
+                proxy = 프록시(CDP). direct = 공용 CDN을 PC에서 직행(프록시 GB 안 탐). cache = 로컬 hit.
+                상세 URL은 proxy miss만. CDN 캐시 `%AppData%\mma\asset-cache` · 24h TTL.
             </p>
             {error && <p className="error">{error}</p>}
 
@@ -77,6 +78,7 @@ export default function Traffic() {
                 <div><dt>기록</dt><dd>{summary.count}개</dd></div>
                 <div><dt>측정</dt><dd>{summary.measured}개</dd></div>
                 <div><dt>proxy</dt><dd className="mono">{mb(summary.proxy)}</dd></div>
+                <div><dt>direct</dt><dd className="mono">{mb(summary.direct)}</dd></div>
                 <div><dt>cache</dt><dd className="mono">{mb(summary.cache)}</dd></div>
             </dl>
             <p className="hint">세션당 proxy 평균 {summary.measured ? mb(summary.avgProxy) : '-'}</p>
@@ -97,6 +99,7 @@ export default function Traffic() {
                                 </span>
                                 <span className="mono traffic-bytes">
                                     <span>{mb(r.proxyBytes || 0)}</span>
+                                    {(r.directBytes || 0) > 0 && <span className="dim">+{mb(r.directBytes)}d</span>}
                                     {(r.cacheBytes || 0) > 0 && <span className="dim">+{mb(r.cacheBytes)}c</span>}
                                 </span>
                             </button>

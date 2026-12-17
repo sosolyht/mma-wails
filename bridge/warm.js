@@ -23,7 +23,7 @@ import {
   sleep,
 } from './humanize.js'
 import { RANDOM_KEYWORDS } from './keywords.js'
-import { cacheGetOrLoad, cacheStats, ensureRemoteAssetCache, shouldCacheAsset } from './asset-cache.js'
+import { cacheGetOrLoad, cacheStats, ensureRemoteAssetCache, fetchAssetDirect, shouldCacheAsset } from './asset-cache.js'
 
 const WIPE = new Set([
   'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
@@ -127,6 +127,7 @@ async function attachTrafficMeter(page) {
   } catch { /* CDP 불가 시 집계 생략 */ }
   let cacheBytes = 0
   let cacheHits = 0
+  let directBytes = 0
   return {
     addCache(n) {
       const bytes = Number(n) || 0
@@ -134,9 +135,14 @@ async function attachTrafficMeter(page) {
       cacheBytes += bytes
       cacheHits++
     },
+    addDirect(n) {
+      const bytes = Number(n) || 0
+      if (bytes <= 0) return
+      directBytes += bytes
+    },
     snapshot() {
       const top = [...proxyByUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
-      return { proxyBytes, cacheBytes, cacheHits, byType: { ...byType }, top }
+      return { proxyBytes, cacheBytes, cacheHits, directBytes, byType: { ...byType }, top }
     },
     async detach() {
       try { await client?.detach() } catch { /* */ }
@@ -235,6 +241,12 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
     if ((method === 'GET' || method === 'HEAD') && shouldCacheAsset(url, t)) {
       try {
         const got = await cacheGetOrLoad(url, async () => {
+          // 공용 CDN은 프록시 없이 직행(대역폭 절약). 실패 시만 브라우저 프록시.
+          const direct = await fetchAssetDirect(url)
+          if (direct?.body?.length) {
+            traffic?.addDirect?.(direct.body.length)
+            return direct
+          }
           const res = await route.fetch()
           const body = Buffer.from(await res.body())
           if (!(res.status() >= 200 && res.status() < 400) || !body.length) return null
@@ -736,7 +748,7 @@ export async function warm(params, api) {
     const cn = routes.cacheNote()
     trafficSnap = traffic.snapshot()
     note(
-      `트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)} (hit ${cn.cacheHits}/peer ${cn.cachePeers}/net ${cn.cacheNetwork}) · mem ${cn.mem} · disk ${cn.diskFiles}`,
+      `트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · direct ${fmtMB(trafficSnap.directBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)} (hit ${cn.cacheHits}/peer ${cn.cachePeers}/net ${cn.cacheNetwork}) · mem ${cn.mem} · disk ${cn.diskFiles}`,
       false,
     )
     await traffic.detach()
@@ -746,8 +758,8 @@ export async function warm(params, api) {
     aborted = e?.name === 'AbortError' || signal?.aborted
     lastResult = aborted ? 'stopped' : 'failed'
     trafficSnap = traffic.snapshot()
-    if (trafficSnap?.proxyBytes || trafficSnap?.cacheBytes) {
-      note(`트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)}`, false)
+    if (trafficSnap?.proxyBytes || trafficSnap?.cacheBytes || trafficSnap?.directBytes) {
+      note(`트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · direct ${fmtMB(trafficSnap.directBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)}`, false)
     }
     if (aborted) {
       note(`쿠키 쌓기 중지 · 연결실패 ${netFails}회 · 프록시 ${usingProxy}`, false)

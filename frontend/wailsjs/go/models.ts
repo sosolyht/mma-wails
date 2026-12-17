@@ -624,6 +624,7 @@ export namespace main {
 	    seconds: number;
 	    lastResult: string;
 	    proxyBytes: number;
+	    directBytes: number;
 	    cacheBytes: number;
 	    cacheHits: number;
 	    byType: Record<string, number>;
@@ -642,6 +643,7 @@ export namespace main {
 	        this.seconds = source["seconds"];
 	        this.lastResult = source["lastResult"];
 	        this.proxyBytes = source["proxyBytes"];
+	        this.directBytes = source["directBytes"];
 	        this.cacheBytes = source["cacheBytes"];
 	        this.cacheHits = source["cacheHits"];
 	        this.byType = source["byType"];

@@ -52,6 +52,52 @@ function pathsFor(url) {
 }
 
 /** @param {string} url @param {string} resourceType */
+/** 프록시 없이 Node fetch해도 되는 공용 정적 CDN. HTML/API/비콘은 false. */
+export function canDirectFetch(url) {
+  if (!url || !/^https?:/i.test(url)) return false
+  let host = ''
+  let path = ''
+  try {
+    const u = new URL(url)
+    host = u.hostname
+    path = u.pathname
+  } catch {
+    return false
+  }
+  if (/ad-creative|ader\.naver|\/tveta\/|gfp-display|wtm\.pstatic|editor-static|map\.pstatic|maps\.pstatic|sstatic\.map/i.test(host + url)) {
+    return false
+  }
+  if (/(?:^|\.)pstatic\.net$/i.test(host)) return true
+  if (/(?:^|\.)(?:gstatic\.com|googleapis\.com|googleusercontent\.com|ggpht\.com|ytimg\.com)$/i.test(host)) {
+    return /\.(?:js|mjs|css|wasm|map)(?:$|\?)/i.test(path) || /\/static\/|\/assets\//i.test(path)
+  }
+  return false
+}
+
+/** 브라우저 프록시 우회 — 공용 CDN만. 실패 시 null. */
+export async function fetchAssetDirect(url, timeoutMs = 45000) {
+  if (!canDirectFetch(url)) return null
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: ac.signal,
+      headers: { accept: '*/*' },
+    })
+    if (!(res.status >= 200 && res.status < 400)) return null
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (!buf.length || buf.length > MAX_BODY) return null
+    const contentType = res.headers.get('content-type') || 'application/octet-stream'
+    return { body: buf, contentType }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(t)
+  }
+}
+
 export function shouldCacheAsset(url, resourceType) {
   if (!url || !/^https?:/i.test(url)) return false
   const t = String(resourceType || '').toLowerCase()

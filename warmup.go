@@ -35,13 +35,14 @@ type WarmTrafficURL struct {
 	Type  string `json:"type"`
 }
 
-// WarmTraffic is CDP-measured proxy download (+ local static cache hits) for one session.
+// WarmTraffic is CDP-measured proxy download (+ direct CDN + local cache hits) for one session.
 type WarmTraffic struct {
-	ProxyBytes int64            `json:"proxyBytes"`
-	CacheBytes int64            `json:"cacheBytes"`
-	CacheHits  int              `json:"cacheHits"`
-	ByType     map[string]int64 `json:"byType"`
-	Top        []WarmTrafficURL `json:"top"`
+	ProxyBytes  int64            `json:"proxyBytes"`
+	DirectBytes int64            `json:"directBytes"`
+	CacheBytes  int64            `json:"cacheBytes"`
+	CacheHits   int              `json:"cacheHits"`
+	ByType      map[string]int64 `json:"byType"`
+	Top         []WarmTrafficURL `json:"top"`
 }
 
 // WarmReport is one session's work log (also written under warm-logs/).
@@ -69,11 +70,12 @@ type TrafficLog struct {
 	StartedAt  string           `json:"startedAt"`
 	Seconds    int              `json:"seconds"`
 	LastResult string           `json:"lastResult"`
-	ProxyBytes int64            `json:"proxyBytes"`
-	CacheBytes int64            `json:"cacheBytes"`
-	CacheHits  int              `json:"cacheHits"`
-	ByType     map[string]int64 `json:"byType"`
-	Top        []WarmTrafficURL `json:"top"`
+	ProxyBytes  int64            `json:"proxyBytes"`
+	DirectBytes int64            `json:"directBytes"`
+	CacheBytes  int64            `json:"cacheBytes"`
+	CacheHits   int              `json:"cacheHits"`
+	ByType      map[string]int64 `json:"byType"`
+	Top         []WarmTrafficURL `json:"top"`
 }
 
 // ClearTrafficLogs deletes warm-logs so 사용량 탭을 구간별로 다시 볼 수 있다.
@@ -155,6 +157,7 @@ func (a *App) TrafficLogs() ([]TrafficLog, error) {
 		}
 		if r.Traffic != nil {
 			log.ProxyBytes = r.Traffic.ProxyBytes
+			log.DirectBytes = r.Traffic.DirectBytes
 			log.CacheBytes = r.Traffic.CacheBytes
 			log.CacheHits = r.Traffic.CacheHits
 			log.ByType = r.Traffic.ByType
