@@ -8,7 +8,7 @@
   "frontend:dev:serverUrl": "auto",
   "info": {
     "productName": "병무청",
-    "productVersion": "1.0.0"
+    "productVersion": "1.0.1"
   },
   "author": {
     "name": "sosolyht",
