@@ -34,6 +34,10 @@ type App struct {
 
 	quickBusy atomic.Bool
 	quickStop atomic.Bool
+
+	upd           updater
+	pendingUpdate atomic.Pointer[release]
+	quitting      atomic.Bool // 업데이트 후 다시 켤 때는 종료 확인을 묻지 않는다
 }
 
 func NewApp() *App {
@@ -45,6 +49,7 @@ func NewApp() *App {
 		tg:      openTelegram(filepath.Join(root, "telegram.json")),
 		regions: openRegions(regionsPath()),
 		lp:      newLightning(),
+		upd:     newUpdater(),
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.log.secret = loadAPIKey
@@ -68,6 +73,7 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	go cleanUpdate()
 	a.log.sink = func(e LogEntry) {
 		runtime.EventsEmit(ctx, "activity", e)
 		if e.Error {
@@ -91,6 +97,9 @@ func (a *App) tellTelegram(e LogEntry) {
 }
 
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	if a.quitting.Load() {
+		return false
+	}
 	return keepOpen(func() (string, error) {
 		return runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type:          runtime.QuestionDialog,

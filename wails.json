@@ -6,6 +6,10 @@
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
+  "info": {
+    "productName": "병무청",
+    "productVersion": "1.0.0"
+  },
   "author": {
     "name": "sosolyht",
     "email": "sosolyht@gmail.com"

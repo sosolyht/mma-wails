@@ -46,4 +46,6 @@ wails build
 
 ## 배포
 
-수동 `wails build`. CI/CD 미설정.
+`.\release.ps1 1.0.1` (PowerShell 7, NSIS 필요: `winget install NSIS.NSIS`): 서버 버전보다 높은 x.y.z 만 받는다. 처음 설치용 설치 파일도 같이 올린다 → 새 PC는 `https://delivision.co.kr/mma/releases/mma-setup.exe` 를 받아 설치. `wails.json` 의 productVersion 을 바꾸고, `-ldflags "-X main.version=<버전>"` 로 `build/bin/mma-release.exe` 를 빌드해 mma-server(`~/mma-server/releases`)에 올린다. `wails.json` 변경은 따로 커밋.
+
+PC의 병무청은 스플래시에서 `https://delivision.co.kr/mma/releases/latest.json` 을 읽고, 더 새 버전이면 exe 를 받아 sha256 확인 → 실행 중인 exe 를 `병무청.old.exe` 로 이름 바꾸고 새 exe 를 넣은 뒤 다시 켠다 (`update.go`, `app_update.go`). 버전이 없는 빌드(`wails dev`, 그냥 `wails build`)는 `dev` 라서 확인하지 않는다.

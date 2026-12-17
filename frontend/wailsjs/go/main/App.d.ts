@@ -8,6 +8,8 @@ export function Activity():Promise<Array<main.LogEntry>>;
 
 export function ApiKeyMasked():Promise<string>;
 
+export function ApplyUpdate():Promise<void>;
+
 export function AssignProxies():Promise<number>;
 
 export function CancelStartAll():Promise<void>;
@@ -17,6 +19,8 @@ export function CheckProfileProxy(arg1:string):Promise<main.ProxyCheck>;
 export function CheckProxy(arg1:string):Promise<main.ProxyCheck>;
 
 export function CheckSetup():Promise<Array<main.Dependency>>;
+
+export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ClaimProxy():Promise<void>;
 
@@ -101,6 +105,8 @@ export function SystemUsage():Promise<main.Usage>;
 export function UnwatchProfile(arg1:string):Promise<void>;
 
 export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
+
+export function Version():Promise<string>;
 
 export function WarmConcurrency():Promise<number>;
 

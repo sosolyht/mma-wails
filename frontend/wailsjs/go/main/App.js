@@ -14,6 +14,10 @@ export function ApiKeyMasked() {
   return window['go']['main']['App']['ApiKeyMasked']();
 }
 
+export function ApplyUpdate() {
+  return window['go']['main']['App']['ApplyUpdate']();
+}
+
 export function AssignProxies() {
   return window['go']['main']['App']['AssignProxies']();
 }
@@ -32,6 +36,10 @@ export function CheckProxy(arg1) {
 
 export function CheckSetup() {
   return window['go']['main']['App']['CheckSetup']();
+}
+
+export function CheckUpdate() {
+  return window['go']['main']['App']['CheckUpdate']();
 }
 
 export function ClaimProxy() {
@@ -200,6 +208,10 @@ export function UnwatchProfile(arg1) {
 
 export function UpdateProfile(arg1, arg2) {
   return window['go']['main']['App']['UpdateProfile'](arg1, arg2);
+}
+
+export function Version() {
+  return window['go']['main']['App']['Version']();
 }
 
 export function WarmConcurrency() {
