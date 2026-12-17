@@ -624,6 +624,8 @@ export namespace main {
 	    seconds: number;
 	    lastResult: string;
 	    proxyBytes: number;
+	    cacheBytes: number;
+	    cacheHits: number;
 	    byType: Record<string, number>;
 	    top: WarmTrafficURL[];
 	
@@ -640,6 +642,8 @@ export namespace main {
 	        this.seconds = source["seconds"];
 	        this.lastResult = source["lastResult"];
 	        this.proxyBytes = source["proxyBytes"];
+	        this.cacheBytes = source["cacheBytes"];
+	        this.cacheHits = source["cacheHits"];
 	        this.byType = source["byType"];
 	        this.top = this.convertValues(source["top"], WarmTrafficURL);
 	    }

@@ -35,9 +35,11 @@ type WarmTrafficURL struct {
 	Type  string `json:"type"`
 }
 
-// WarmTraffic is CDP-measured proxy download for one session.
+// WarmTraffic is CDP-measured proxy download (+ local static cache hits) for one session.
 type WarmTraffic struct {
 	ProxyBytes int64            `json:"proxyBytes"`
+	CacheBytes int64            `json:"cacheBytes"`
+	CacheHits  int              `json:"cacheHits"`
 	ByType     map[string]int64 `json:"byType"`
 	Top        []WarmTrafficURL `json:"top"`
 }
@@ -61,15 +63,46 @@ type WarmReport struct {
 
 // TrafficLog is the 사용량 tab row (warm-logs 요약).
 type TrafficLog struct {
-	File       string             `json:"file"`
-	Profile    string             `json:"profile"`
-	Region     string             `json:"region"`
-	StartedAt  string             `json:"startedAt"`
-	Seconds    int                `json:"seconds"`
-	LastResult string             `json:"lastResult"`
-	ProxyBytes int64              `json:"proxyBytes"`
-	ByType     map[string]int64   `json:"byType"`
-	Top        []WarmTrafficURL   `json:"top"`
+	File       string           `json:"file"`
+	Profile    string           `json:"profile"`
+	Region     string           `json:"region"`
+	StartedAt  string           `json:"startedAt"`
+	Seconds    int              `json:"seconds"`
+	LastResult string           `json:"lastResult"`
+	ProxyBytes int64            `json:"proxyBytes"`
+	CacheBytes int64            `json:"cacheBytes"`
+	CacheHits  int              `json:"cacheHits"`
+	ByType     map[string]int64 `json:"byType"`
+	Top        []WarmTrafficURL `json:"top"`
+}
+
+// ClearTrafficLogs deletes warm-logs so 사용량 탭을 구간별로 다시 볼 수 있다.
+func (a *App) ClearTrafficLogs() error {
+	dir := warmLogsDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var first error
+	n := 0
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && first == nil {
+			first = err
+		} else {
+			n++
+		}
+	}
+	if first != nil {
+		return first
+	}
+	a.log.add("", fmt.Sprintf("사용량 기록 초기화: %d개 삭제", n))
+	return nil
 }
 
 // TrafficLogs returns recent warm sessions that recorded proxy traffic (newest first).
@@ -122,6 +155,8 @@ func (a *App) TrafficLogs() ([]TrafficLog, error) {
 		}
 		if r.Traffic != nil {
 			log.ProxyBytes = r.Traffic.ProxyBytes
+			log.CacheBytes = r.Traffic.CacheBytes
+			log.CacheHits = r.Traffic.CacheHits
 			log.ByType = r.Traffic.ByType
 			log.Top = r.Traffic.Top
 		}

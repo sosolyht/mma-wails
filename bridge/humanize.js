@@ -71,8 +71,9 @@ export function isJunkHref(href) {
   if (!href) return true
   if (/^chrome-error:|^chrome:\/\//i.test(href)) return true
   if (isLoginHref(href)) return true
-  // 구글 봇/캡차·동의·계정·헬프 — 클릭/체류 금지
+  // 구글 봇/캡차·동의·계정·헬프·고급검색 — 클릭/체류 금지
   if (/google\.[^/\s]+\/sorry|ipv4\.google\.com\/sorry|recaptcha|captcha/i.test(href)) return true
+  if (/google\.[^/\s]+\/advanced_search|google\.[^/\s]+\/advanced_image_search/i.test(href)) return true
   return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|nid\.naver\.com\/.+\/help|customerservice|customer.?center|고객센터|support\.naver|help\.google|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)|adssettings\.google|chrome\.google\.com\/webstore/i.test(
     href,
   )
@@ -80,6 +81,48 @@ export function isJunkHref(href) {
 
 export function isBadPage(url) {
   return !url || isJunkHref(url) || isAdHref(url) || /chrome-error:\/\//i.test(url)
+}
+
+// URL은 정상인데 본문만 에러인 경우 (네이버 접속불가 등)
+export async function pageLooksBlocked(page) {
+  const text = await page.locator('body').innerText({ timeout: 2000 }).catch(() => '')
+  if (!text) return false
+  return /현재 서비스 접속이 불가|서비스 접속이 원활하지 않습니다|일시적으로 접속이 불가능|접속이 제한|요청이 많아|이용이 제한|Too many requests|Access Denied|ERR_TUNNEL|ERR_PROXY/i.test(
+    text.slice(0, 2500),
+  )
+}
+
+// 구글 쿠키 동의 오버레이 — URL은 google.com 그대로라 junk로 안 걸림. 거부 우선.
+export async function dismissGoogleConsent(page) {
+  const labels = ['모두 거부', 'Reject all', '모든 쿠키 거부', 'Reject All', '모두 수락', 'Accept all', 'Accept All']
+  const ids = ['#W0wltc', '#L2AGLb', 'button[aria-label*="Reject"]', 'button[aria-label*="Accept all"]']
+  const tryRoot = async (root) => {
+    for (const name of labels) {
+      const btn = root.getByRole('button', { name, exact: true })
+      if (await btn.first().isVisible({ timeout: 350 }).catch(() => false)) {
+        await btn.first().click({ timeout: 2500 }).catch(() => {})
+        return true
+      }
+    }
+    for (const sel of ids) {
+      const loc = root.locator(sel).first()
+      if (await loc.isVisible({ timeout: 250 }).catch(() => false)) {
+        await loc.click({ timeout: 2500 }).catch(() => {})
+        return true
+      }
+    }
+    return false
+  }
+  try {
+    if (await tryRoot(page)) return true
+    for (const frame of page.frames()) {
+      if (frame === page.mainFrame()) continue
+      const u = frame.url() || ''
+      if (!/google|consent/i.test(u)) continue
+      if (await tryRoot(frame).catch(() => false)) return true
+    }
+  } catch { /* */ }
+  return false
 }
 
 const NEAR = {
@@ -264,7 +307,8 @@ export async function createHuman(page, rng, signal) {
 
   async function bailIfJunk() {
     const url = page.url()
-    if (!isBadPage(url)) return false
+    const blocked = isBadPage(url) || (await pageLooksBlocked(page))
+    if (!blocked) return false
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
     // 로그인·광고 랜딩은 바로 이탈
     if (!isLoginHref(url) && !isAdHref(url)) await think(400, 1200)
@@ -275,6 +319,7 @@ export async function createHuman(page, rng, signal) {
     if (isJunkHref(url) || isAdHref(url)) return false
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
+      if (/google\./i.test(page.url())) await dismissGoogleConsent(page)
       if (isBadPage(page.url())) {
         note?.(`연결 실패: junk · ${page.url().slice(0, 64)}`)
         return false
@@ -299,6 +344,7 @@ export async function createHuman(page, rng, signal) {
     }
     if (!(await safeGoto(url, 30000, note))) return false
     await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+    if (engine === 'google') await dismissGoogleConsent(page)
     if (await bailIfJunk()) return false
     await scroll(between(rng, 2, 5))
     return true
@@ -322,14 +368,18 @@ export async function createHuman(page, rng, signal) {
     }
 
     if (!(await safeGoto(home, 30000, note))) return false
+    if (engine === 'google') await dismissGoogleConsent(page)
     if (await bailIfJunk()) return false
     await arrive()
 
     try {
+      // 동의 창이 검색창을 가리면 짧게 실패 → URL 검색으로
+      await page.locator(box).first().waitFor({ state: 'visible', timeout: 8000 })
       await type(box, query)
       await think(200, 700)
       await page.keyboard.press('Enter')
       await page.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {})
+      if (engine === 'google') await dismissGoogleConsent(page)
       if (await bailIfJunk()) return false
       await think()
       await scroll(between(rng, 2, 6))

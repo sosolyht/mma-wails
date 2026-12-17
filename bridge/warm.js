@@ -17,11 +17,13 @@ import {
   isBadPage,
   isJunkHref,
   mulberry32,
+  pageLooksBlocked,
   pick,
   shuffle,
   sleep,
 } from './humanize.js'
 import { RANDOM_KEYWORDS } from './keywords.js'
+import { cacheGetOrLoad, cacheStats, ensureRemoteAssetCache, shouldCacheAsset } from './asset-cache.js'
 
 const WIPE = new Set([
   'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
@@ -122,10 +124,25 @@ async function attachTrafficMeter(page) {
     })
     client.on('Network.loadingFinished', (e) => add(e.requestId, e.encodedDataLength || 0))
   } catch { /* CDP 불가 시 집계 생략 */ }
+  let cacheBytes = 0
+  let cacheHits = 0
   return {
+    addCache(n, url, type) {
+      const bytes = Number(n) || 0
+      if (bytes <= 0) return
+      cacheBytes += bytes
+      cacheHits++
+      const key = url || '(cache)'
+      const t = String(type || 'script').toLowerCase()
+      const prev = byUrl.get(key) || { url: key, bytes: 0, type: t }
+      // top 목록에는 캐시 hit도 표기 (음수 아님 — type에 cache: 접두)
+      prev.bytes += bytes
+      prev.type = 'cache:' + t
+      byUrl.set(key, prev)
+    },
     snapshot() {
       const top = [...byUrl.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 20)
-      return { proxyBytes, byType: { ...byType }, top }
+      return { proxyBytes, cacheBytes, cacheHits, byType: { ...byType }, top }
     },
     async detach() {
       try { await client?.detach() } catch { /* */ }
@@ -142,8 +159,9 @@ async function gotoSafe(page, url, timeout = 30000, note) {
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
     const landed = page.url()
-    if (isBadPage(landed)) {
-      note?.(`연결 실패: ${siteOf(url)} · ${/chrome-error/i.test(landed) ? 'chrome-error' : siteOf(landed)}`)
+    const blocked = await pageLooksBlocked(page)
+    if (isBadPage(landed) || blocked) {
+      note?.(`연결 실패: ${siteOf(url)} · ${/chrome-error/i.test(landed) ? 'chrome-error' : blocked ? '접속불가' : siteOf(landed)}`)
       return false
     }
     return true
@@ -179,18 +197,73 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
-// 이미지·영상·폰트·CSS 미수신 → 프록시 GB 절약. images:true일 때만 통과.
-async function blockHeavyResources(page) {
+// 무거운 리소스 abort + 정적 CDN 캐시(메모리 공유·동시 fetch 1회).
+async function installWarmRoutes(page, { allowImages, traffic }) {
   const aborted = { image: 0, media: 0, font: 0, stylesheet: 0 }
-  await page.route('**/*', (route) => {
-    const t = route.request().resourceType()
-    if (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet') {
+  let cacheHits = 0
+  let cachePeers = 0
+  let cacheNetwork = 0
+  await page.route('**/*', async (route) => {
+    const req = route.request()
+    const t = req.resourceType()
+    if (!allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')) {
       aborted[t]++
       return route.abort().catch(() => {})
     }
+    const method = req.method()
+    const url = req.url()
+    if ((method === 'GET' || method === 'HEAD') && shouldCacheAsset(url, t)) {
+      try {
+        const got = await cacheGetOrLoad(url, async () => {
+          const res = await route.fetch()
+          const body = Buffer.from(await res.body())
+          if (!(res.status() >= 200 && res.status() < 400) || !body.length) return null
+          return { body, contentType: res.headers()['content-type'] || guessType(url, t) }
+        })
+        if (!got) return route.continue().catch(() => {})
+        if (got.source === 'cache') cacheHits++
+        else if (got.source === 'peer') cachePeers++
+        else cacheNetwork++
+        if (got.source === 'cache' || got.source === 'peer') {
+          traffic?.addCache?.(got.bytes, url.split('?')[0], t)
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: got.contentType,
+          body: got.body,
+          headers: {
+            'content-type': got.contentType,
+            'cache-control': 'public, max-age=21600',
+            'x-mma-cache': got.source === 'network' ? 'MISS' : 'HIT',
+          },
+        }).catch(() => route.continue().catch(() => {}))
+      } catch {
+        return route.continue().catch(() => {})
+      }
+    }
     return route.continue().catch(() => {})
   }).catch(() => {})
-  return aborted
+  return {
+    aborted,
+    cacheNote: () => {
+      const s = cacheStats()
+      return {
+        cacheHits,
+        cachePeers,
+        cacheNetwork,
+        diskFiles: s.files,
+        diskBytes: s.bytes,
+        mem: s.mem,
+      }
+    },
+  }
+}
+
+function guessType(url, resourceType) {
+  if (/\.wasm(?:\?|$)/i.test(url)) return 'application/wasm'
+  if (/\.css(?:\?|$)/i.test(url)) return 'text/css'
+  if (/\.m?js(?:\?|$)/i.test(url) || resourceType === 'script') return 'application/javascript'
+  return 'application/octet-stream'
 }
 
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
@@ -294,7 +367,7 @@ function usableLinks(links, visited) {
   return links
     .filter((h) => !isAdHref(h) && !isJunkHref(h) && !visited.has(h))
     .filter((h) => !/youtube\.com|youtu\.be/.test(h))
-    .filter((h) => !/google\.[a-z.]+\/(search|maps|aclk|url\?)/.test(h))
+    .filter((h) => !/google\.[a-z.]+\/(search|maps|aclk|url\?|advanced_search|advanced_image_search)/.test(h))
     .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver/.test(h))
 }
 
@@ -417,12 +490,11 @@ export async function warm(params, api) {
   await allowLocation(context)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
+  await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
-  let blocked = null
-  if (!allowImages) {
-    blocked = await blockHeavyResources(page)
-    note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
-  }
+  const routes = await installWarmRoutes(page, { allowImages, traffic })
+  if (!allowImages) note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
+  note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal)
   note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
@@ -635,11 +707,16 @@ export async function warm(params, api) {
       if (!targets.length) break
     }
 
-    if (blocked) {
-      note(`차단 집계 · css ${blocked.stylesheet} · img ${blocked.image} · font ${blocked.font} · media ${blocked.media}`, false)
+    const ab = routes.aborted
+    if (!allowImages) {
+      note(`차단 집계 · css ${ab.stylesheet} · img ${ab.image} · font ${ab.font} · media ${ab.media}`, false)
     }
+    const cn = routes.cacheNote()
     trafficSnap = traffic.snapshot()
-    note(`트래픽 · ${fmtMB(trafficSnap.proxyBytes)} · script ${fmtMB(trafficSnap.byType.script)} · xhr ${fmtMB(trafficSnap.byType.xhr)}`, false)
+    note(
+      `트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)} (hit ${cn.cacheHits}/peer ${cn.cachePeers}/net ${cn.cacheNetwork}) · mem ${cn.mem} · disk ${cn.diskFiles}`,
+      false,
+    )
     await traffic.detach()
     await page.close().catch(() => {})
     if (netFails > 0) note(`연결 실패 ${netFails}회 · 프록시 ${usingProxy}`, netFails >= 3)
@@ -647,7 +724,9 @@ export async function warm(params, api) {
     aborted = e?.name === 'AbortError' || signal?.aborted
     lastResult = aborted ? 'stopped' : 'failed'
     trafficSnap = traffic.snapshot()
-    if (trafficSnap?.proxyBytes) note(`트래픽 · ${fmtMB(trafficSnap.proxyBytes)}`, false)
+    if (trafficSnap?.proxyBytes || trafficSnap?.cacheBytes) {
+      note(`트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)}`, false)
+    }
     if (aborted) {
       note(`쿠키 쌓기 중지 · 연결실패 ${netFails}회 · 프록시 ${usingProxy}`, false)
     }

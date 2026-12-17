@@ -124,6 +124,7 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 | `wanderRatio` | 세션 중 둘러보기에 쓸 시간 비율. 나머지는 목표 탐색 | 0.65 | 0.4~0.85 |
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
 | `images` | 끄면 image/media/font/stylesheet 요청 abort(프록시 절약) | **끔** | |
+| (내부) 정적 캐시 | `script`·`*.pstatic.net` 등 CDN을 `%AppData%\mma\asset-cache`에 저장(6h). HTML/검색 API는 캐시 안 함 | 항상 | |
 
 - `exclude` / `sites` 필드는 **없다.**
 - 파일은 임시 파일에 쓴 뒤 이름을 바꾼다. 깨진 파일은 빈 목록으로 덮지 않는다.
@@ -312,6 +313,9 @@ AI 없음. 프로필마다 버릇(타자·스크롤·읽는 속도)을 한 번 �
 | 페이지 30초 타임아웃 | 다른 엔진 재시도 → bout 스킵. 연속 3회면 프록시 실패로 종료. 연결 실패는 활동 로그(앞 8회+25회마다, 텔레그램 미전송). 헌트 `goto` 실패 시 대기 후 재시도, 5회면 헌트 중단 |
 | 프록시 Check OK인데 브라우징 실패 | CheckProxy는 짧은 HTTP 프로브일 뿐. 동시 실행↑·죽은 IP면 구글/네이버 `ERR_TIMED_OUT` 다발 |
 | 구글 고객센터(`support.google.com` 등) | 클릭·체류 금지. 랜딩/리다이렉트 시 bout 실패 처리. 실패 후 구글 즉시 재시도 없음(쉬고 네이버만) |
+| 구글 쿠키 동의(`모두 수락/거부`) | URL은 google.com이라 junk로 안 잡힘 → `dismissGoogleConsent`으로 **모두 거부** 우선 클릭 후 진행 |
+| 구글 고급검색(`advanced_search`) | junk — 클릭·체류 금지, 랜딩 시 이탈 |
+| 네이버「현재 서비스 접속이 불가합니다」 | URL은 정상처럼 보여도 본문으로 감지(`pageLooksBlocked`) → 이탈·스킵 |
 | 네이버 홈↔검색 왕복 | 금지. `search.naver.com` / `m.search` / `m.place` URL 직접. 결과에서 플레이스 링크 우선 |
 | 쓴 프록시 | `proxies.txt`에서 해당 줄을 **맨 아래**로 이동 (위에서부터 다시 소진) |
 | 프록시로 네이버조차 안 열림 | 시작 직후 probe 실패 → `프록시로 페이지를 열 수 없습니다` |

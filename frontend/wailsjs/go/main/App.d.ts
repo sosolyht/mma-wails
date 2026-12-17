@@ -104,6 +104,8 @@ export function SystemUsage():Promise<main.Usage>;
 
 export function TrafficLogs():Promise<Array<main.TrafficLog>>;
 
+export function ClearTrafficLogs():Promise<void>;
+
 export function UnwatchProfile(arg1:string):Promise<void>;
 
 export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;

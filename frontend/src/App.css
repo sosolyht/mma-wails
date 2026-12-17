@@ -1161,6 +1161,16 @@ textarea:focus,
     gap: 12px;
 }
 
+.traffic-actions {
+    display: flex;
+    gap: 8px;
+    flex: none;
+}
+
+.traffic-actions .act.danger {
+    color: var(--bad, #c0392b);
+}
+
 .traffic-list {
     list-style: none;
     margin: 0;
@@ -1234,6 +1244,14 @@ textarea:focus,
     white-space: nowrap;
     font-family: var(--mono);
     font-size: 11px;
+}
+
+.traffic-bytes {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex: none;
 }
 
 .setting {

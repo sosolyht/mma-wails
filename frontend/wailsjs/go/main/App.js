@@ -206,6 +206,10 @@ export function TrafficLogs() {
   return window['go']['main']['App']['TrafficLogs']();
 }
 
+export function ClearTrafficLogs() {
+  return window['go']['main']['App']['ClearTrafficLogs']();
+}
+
 export function UnwatchProfile(arg1) {
   return window['go']['main']['App']['UnwatchProfile'](arg1);
 }
