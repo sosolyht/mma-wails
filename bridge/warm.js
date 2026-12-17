@@ -198,6 +198,32 @@ function isPlaceHref(href) {
   )
 }
 
+// m.place 목록은 업체를 ader.naver ?fu= 로 감싸는 경우가 많음. gdid만 뽑아 깨끗한 place URL로 들어간다(광고 클릭 아님).
+function collectMobilePlaceHits(page) {
+  return page.$$eval('a[href]', (as) => {
+    const out = []
+    const seen = new Set()
+    const from = (s) => {
+      const m = String(s || '').match(/\/place\/(\d+)/)
+      return m ? m[1] : ''
+    }
+    for (const a of as) {
+      const href = a.href || ''
+      let gdid = from(href)
+      if (!gdid) {
+        try {
+          const fu = new URL(href).searchParams.get('fu')
+          if (fu) gdid = from(decodeURIComponent(fu))
+        } catch { /* */ }
+      }
+      if (!gdid || seen.has(gdid)) continue
+      seen.add(gdid)
+      out.push({ gdid, href: `https://m.place.naver.com/place/${gdid}` })
+    }
+    return out
+  }).catch(() => [])
+}
+
 async function searchEngine(human, engine, query, actions, mobile, note) {
   const ok = await human.search(engine, query, { mobile, note })
   if (!ok) return false
@@ -400,15 +426,30 @@ export async function warm(params, api) {
         huntFails = 0
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
         if (await human.bailIfJunk()) continue
+        await page.waitForFunction(() => {
+          const as = document.querySelectorAll('a[href]')
+          for (const a of as) {
+            const h = a.href || ''
+            if (/\/place\/\d+/.test(h)) return true
+            if (/ader\.naver/.test(h) && /place|fu=/.test(h)) return true
+          }
+          return false
+        }, { timeout: 12000 }).catch(() => {})
         await human.scroll(between(rng, 2, 5))
-        const found = await page.$$eval('a[href*="/place/"]', (as) =>
-          as.map((a) => {
-            const m = a.href.match(/\/place\/(\d+)/)
-            return m ? { gdid: m[1], href: a.href.split('?')[0] } : null
-          }).filter(Boolean),
-        )
-        const hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
-        if (!hit) continue
+        let found = await collectMobilePlaceHits(page)
+        let hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
+        if (!hit) {
+          // 못 찾으면 같은 목록에서 더 스크롤 — 바로 goto 새로고침하지 않음
+          await human.scroll(between(rng, 3, 6))
+          await human.think(800, 1600)
+          found = await collectMobilePlaceHits(page)
+          hit = found.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? found[0] : null)
+        }
+        if (!hit) {
+          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: found.length })
+          await sleep(between(rng, 1500, 2800), signal)
+          continue
+        }
         const home = `https://m.place.naver.com/place/${hit.gdid}/home?entry=pll`
         if (!(await gotoSafe(page, home, 30000, noteNet))) {
           huntFails++
