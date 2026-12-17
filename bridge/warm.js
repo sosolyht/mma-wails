@@ -127,15 +127,18 @@ async function blockAppLaunches(page) {
   await page.route('**/intent:**', deny).catch(() => {})
 }
 
-// 이미지·영상·폰트 미수신 → 프록시 GB 절약. images:true일 때만 통과.
+// 이미지·영상·폰트·CSS 미수신 → 프록시 GB 절약. images:true일 때만 통과.
 async function blockHeavyResources(page) {
+  const aborted = { image: 0, media: 0, font: 0, stylesheet: 0 }
   await page.route('**/*', (route) => {
     const t = route.request().resourceType()
-    if (t === 'image' || t === 'media' || t === 'font') {
+    if (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet') {
+      aborted[t]++
       return route.abort().catch(() => {})
     }
     return route.continue().catch(() => {})
   }).catch(() => {})
+  return aborted
 }
 
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
@@ -197,7 +200,7 @@ function isPlaceHref(href) {
 
 async function searchEngine(human, engine, query, actions, mobile, note) {
   const ok = await human.search(engine, query, { mobile, note })
-  if (!ok) return engine === 'youtube' ? [] : false
+  if (!ok) return false
   if (engine === 'google' && !/google\./i.test(human.page.url())) return false
   actions.push({
     do: 'search',
@@ -206,15 +209,13 @@ async function searchEngine(human, engine, query, actions, mobile, note) {
     ...(engine === 'naver' ? { ui: mobile ? 'mobile' : 'pc' } : {}),
     persona: human.persona.pace,
   })
-  if (engine === 'youtube') {
-    return (await collectLinks(human.page)).filter((h) => /youtube\.com\/watch/.test(h))
-  }
   return true
 }
 
 function usableLinks(links, visited) {
   return links
     .filter((h) => !isAdHref(h) && !isJunkHref(h) && !visited.has(h))
+    .filter((h) => !/youtube\.com|youtu\.be/.test(h))
     .filter((h) => !/google\.[a-z.]+\/(search|maps|aclk|url\?)/.test(h))
     .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver/.test(h))
 }
@@ -226,36 +227,16 @@ function pickOpenHref(links, visited, rng) {
   return all.length ? pick(rng, all.slice(0, 20)) : ''
 }
 
-// One human-ish bout: search → scroll → open (플레이스 우선).
+// One human-ish bout: search → scroll → open (플레이스 우선). 구글 10% · 네이버 90%, 유튜브 없음.
 async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
   const page = human.page
   const query = pick(rng, RANDOM_KEYWORDS)
-  const roll = rng()
-  let landed = false
-  let firstEngine = 'naver'
-  if (roll < 0.15) {
-    firstEngine = 'google'
-    landed = await searchEngine(human, 'google', query, actions, mobile, note)
-  } else if (roll < 0.78) {
-    firstEngine = 'naver'
-    landed = await searchEngine(human, 'naver', query, actions, mobile, note)
-  } else {
-    firstEngine = 'youtube'
-    const yt = await searchEngine(human, 'youtube', query, actions, mobile, note)
-    landed = Array.isArray(yt) && (yt.length > 0 || actions.at(-1)?.engine === 'youtube')
-    const watch = (Array.isArray(yt) ? yt : []).filter((h) => !visited.has(h) && !isJunkHref(h)).slice(0, 8)
-    if (watch.length && rng() < 0.7) {
-      await openHref(human, pick(rng, watch), visited, actions, rng, Math.min(stayMin, 20), Math.min(stayMax, 45), note)
-    }
-  }
+  const firstEngine = rng() < 0.1 ? 'google' : 'naver'
+  let landed = await searchEngine(human, firstEngine, query, actions, mobile, note)
   if (!landed) {
     await sleep(between(rng, 2200, 5000), signal)
-    if (firstEngine !== 'naver') {
-      landed = await searchEngine(human, 'naver', query, actions, mobile, note)
-    } else {
-      const yt = await searchEngine(human, 'youtube', query, actions, mobile, note)
-      landed = Array.isArray(yt) && (yt.length > 0 || actions.at(-1)?.engine === 'youtube')
-    }
+    const fallback = firstEngine === 'naver' ? 'google' : 'naver'
+    landed = await searchEngine(human, fallback, query, actions, mobile, note)
   }
   if (!landed) {
     actions.push({ do: 'wanderSkip', reason: 'net', query })
@@ -358,9 +339,10 @@ export async function warm(params, api) {
   await allowLocation(context)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
+  let blocked = null
   if (!allowImages) {
-    await blockHeavyResources(page)
-    note('리소스 절약 · 이미지·영상·폰트 차단', false)
+    blocked = await blockHeavyResources(page)
+    note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
   }
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal)
@@ -558,6 +540,9 @@ export async function warm(params, api) {
       if (!targets.length) break
     }
 
+    if (blocked) {
+      note(`차단 집계 · css ${blocked.stylesheet} · img ${blocked.image} · font ${blocked.font} · media ${blocked.media}`, false)
+    }
     await page.close().catch(() => {})
     if (netFails > 0) note(`연결 실패 ${netFails}회 · 프록시 ${usingProxy}`, netFails >= 3)
   } catch (e) {

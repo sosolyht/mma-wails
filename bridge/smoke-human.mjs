@@ -93,11 +93,11 @@ const region = {
   targetGdids: ['2059685469'],
   warm: {
     minutesMin: 1,
-    minutesMax: 2,
+    minutesMax: 1,
     wanderRatio: 0.7,
     stayMin: 5,
-    stayMax: 12,
-    images: true,
+    stayMax: 10,
+    images: false, // CSS·이미지 등 abort 확인
   },
 }
 
