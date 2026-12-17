@@ -628,8 +628,16 @@ export async function warm(params, api) {
   const seed = (Date.now() ^ (profile.length * 2654435761)) >>> 0
   const rng = mulberry32(seed)
   const totalMs = between(rng, minutesMin, minutesMax) * 60 * 1000
-  const wanderUntil = Date.now() + Math.floor(totalMs * wanderRatio)
-  const hardStop = Date.now() + totalMs
+  // 목표가 있으면 헌트 최소 시간을 빼 두고 둘러보기. 시계가 목표 진입 전에 끝나지 않게.
+  const HUNT_MIN_MS = 150_000
+  const HUNT_RATIO_MIN = 0.35
+  let wanderMs = Math.floor(totalMs * wanderRatio)
+  if (targets.length) {
+    const huntNeed = Math.max(HUNT_MIN_MS, Math.floor(totalMs * HUNT_RATIO_MIN))
+    wanderMs = Math.min(wanderMs, Math.max(0, totalMs - huntNeed))
+  }
+  const wanderUntil = Date.now() + wanderMs
+  let hardStop = Date.now() + totalMs
 
   const entry = entryOf(profile)
   const persona = entry && readPersona(entry.dir)
@@ -649,7 +657,13 @@ export async function warm(params, api) {
   const session = api.sessions.get(profile)
   if (!session) throw new Error('프로필을 켤 수 없습니다')
   const usingProxy = proxyHost(session.proxy || proxyOf(entry))
-  note(`쿠키 쌓기 시작 · 프록시 ${usingProxy} · ${ui}`, false)
+  note(
+    `쿠키 쌓기 시작 · 프록시 ${usingProxy} · ${ui}` +
+      (targets.length
+        ? ` · 목표 ${targets.length}개 · 둘러보기 ${Math.round(wanderMs / 1000)}초 / 헌트≥${Math.round((totalMs - wanderMs) / 1000)}초`
+        : ''),
+    false,
+  )
 
   const context = session.result.context
   await allowLocation(context)
@@ -704,6 +718,15 @@ export async function warm(params, api) {
 
     const missed = [...targets]
     let huntFails = 0
+    if (targets.length && missed.length) {
+      const left = hardStop - Date.now()
+      const need = Math.max(HUNT_MIN_MS, 90_000)
+      if (left < need) {
+        hardStop = Date.now() + need
+        note(`헌트 시간 연장 · ${Math.round(need / 1000)}초 (목표 진입 보장)`, false)
+      }
+      note(`헌트 시작 · 목표 ${missed.length}개 · 남은 ${Math.round(Math.max(0, hardStop - Date.now()) / 1000)}초`, false)
+    }
     while (Date.now() < hardStop && (targets.length === 0 || missed.length > 0)) {
       checkAbort(signal)
       const query = pick(rng, huntKeywords)
@@ -744,14 +767,15 @@ export async function warm(params, api) {
         }
         const pageHint = await listPageHint(page)
         if (!hit) {
-          actions.push({
-            do: 'huntMiss', ui: 'mobile', query, listed: pool.length,
-            page: pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0),
-          })
+          const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
+          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: pool.length, page: missPage })
+          note(`헌트 미발견 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
+        // 이미 목록에서 집었으면 시계와 무관하게 이번 진입은 끝까지
+        if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(
           `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
             (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
@@ -854,13 +878,13 @@ export async function warm(params, api) {
         }
         const pageHint = await listPageHint(page)
         if (!hit) {
-          actions.push({
-            do: 'huntMiss', ui: 'pc', query, listed: pool.length,
-            page: pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0),
-          })
+          const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
+          actions.push({ do: 'huntMiss', ui: 'pc', query, listed: pool.length, page: missPage })
+          note(`헌트 미발견 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
+        if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(
           `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
             (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
