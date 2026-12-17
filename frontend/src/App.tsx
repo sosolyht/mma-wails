@@ -80,6 +80,7 @@ function App() {
     }).catch(() => {});
     const [regionFilter, setRegionFilter] = useState(''); // '' = 전체
     const [warmTarget, setWarmTarget] = useState<WarmTarget | null>(null);
+    const [warmBusy, setWarmBusy] = useState(false);
     // 요금제. 아직 모르거나 연결이 안 되면 undefined
     const [account, setAccount] = useState<main.Account>();
     useEffect(() => {
@@ -259,6 +260,10 @@ function App() {
         ? (profiles ?? []).filter((p) => p.group === regionFilter).length
         : (profiles ?? []).filter((p) => regionList.some((r) => r.name === p.group)).length;
     const openWarm = () => {
+        if (warmBusy) {
+            setError('이미 쿠키쌓기가 실행 중입니다. 아래 표시를 눌러 창을 여세요.');
+            return;
+        }
         if (regionFilter) {
             const r = regionList.find((x) => x.name === regionFilter);
             if (r) setWarmTarget({kind: 'region', id: r.id, name: r.name});
@@ -345,9 +350,10 @@ function App() {
                             </select>
                         </div>
                         <div className="list-tools pair">
-                            <button className="primary" disabled={!warmableCount} onClick={openWarm}
-                                    title={regionFilter ? `「${regionFilter}」 쿠키쌓기` : '모든 지역 쿠키쌓기 (전체실행)'}>
-                                {regionFilter ? '쿠키쌓기' : '전체 쿠키쌓기'}{warmableCount > 0 && ` ${warmableCount}`}
+                            <button className="primary" disabled={!warmableCount || warmBusy} onClick={openWarm}
+                                    title={warmBusy ? '이미 쿠키쌓기 실행 중' : (regionFilter ? `「${regionFilter}」 쿠키쌓기` : '모든 지역 쿠키쌓기 (전체실행)')}>
+                                {warmBusy ? '쿠키쌓기 실행 중' : (regionFilter ? '쿠키쌓기' : '전체 쿠키쌓기')}
+                                {!warmBusy && warmableCount > 0 && ` ${warmableCount}`}
                             </button>
                             <button className="act" disabled={!!checkAll || !shown.some((p) => p.proxy)} onClick={checkAllProxies}
                                     title="보이는 프로필의 프록시를 모두 확인합니다">
@@ -437,8 +443,9 @@ function App() {
                     <Regions profiles={profiles ?? []}/>
                 </div>
 
-                <WarmSheet open={!!warmTarget} target={warmTarget} profiles={profiles ?? []} regions={regionList}
+                <WarmSheet target={warmTarget} profiles={profiles ?? []} regions={regionList}
                            onClose={() => setWarmTarget(null)}
+                           onBusy={setWarmBusy}
                            onError={(msg) => setError(msg)}/>
 
                 <ConfirmModal open={!!deleteAsk} title="프로필 삭제"

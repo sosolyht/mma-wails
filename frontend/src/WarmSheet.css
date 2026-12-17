@@ -147,3 +147,69 @@
 @media (max-width: 720px) {
     .warm-jobs { grid-template-columns: 1fr; }
 }
+
+.warm-dock {
+    position: fixed;
+    z-index: 35;
+    right: 16px;
+    bottom: 56px;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    max-width: min(440px, calc(100vw - 32px));
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 10px 28px rgba(22, 26, 33, 0.18);
+}
+
+.warm-dock.run {
+    border-color: #b7d4ff;
+    background: #f3f8ff;
+}
+
+.warm-dock-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.warm-dock-main:hover {
+    background: rgb(22 26 33 / 0.04);
+}
+
+.warm-dock b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.warm-dock .hint {
+    flex: none;
+    white-space: nowrap;
+}
+
+.warm-dock-stop {
+    flex: none;
+    align-self: center;
+    padding: 4px 10px;
+    border: 1px solid #f1b4b4;
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--bad);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}

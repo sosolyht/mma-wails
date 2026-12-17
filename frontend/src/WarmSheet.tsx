@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {SetWarmConcurrency, StartWarmup, StopWarmup, WarmConcurrency} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import './WarmSheet.css';
@@ -26,19 +26,28 @@ const phaseLabel = (ph: string, msg?: string) => {
     } as Record<string, string>)[ph] || ph;
 };
 
-export default function WarmSheet({open, target, profiles, regions, onClose, onError}: {
-    open: boolean,
+const targetKey = (t: WarmTarget | null) =>
+    !t ? '' : t.kind === 'all' ? 'all' : `region:${t.id}`;
+
+export default function WarmSheet({target, profiles, regions, onClose, onError, onBusy}: {
     target: WarmTarget | null,
     profiles: ProfileLite[],
     regions: RegionLite[],
     onClose: () => void,
     onError: (msg: string) => void,
+    onBusy?: (busy: boolean) => void,
 }) {
     const [busy, setBusy] = useState(false);
     const [stopping, setStopping] = useState(false);
+    const [minimized, setMinimized] = useState(false);
     const [jobs, setJobs] = useState<JobRow[]>([]);
     const [jobMeta, setJobMeta] = useState({done: 0, total: 0, fail: 0, label: '', status: ''});
     const [concurrency, setConcurrency] = useState(2);
+    const lastTarget = useRef('');
+
+    useEffect(() => {
+        onBusy?.(busy);
+    }, [busy, onBusy]);
 
     useEffect(() => {
         WarmConcurrency().then(setConcurrency).catch(() => {});
@@ -99,9 +108,21 @@ export default function WarmSheet({open, target, profiles, regions, onClose, onE
         });
     }, []);
 
+    // 대상이 바뀔 때만 대기열을 다시 만든다 (프로필 폴링으로 리셋하지 않음)
     useEffect(() => {
-        if (!open || !target) return;
+        if (!target) {
+            lastTarget.current = '';
+            setMinimized(false);
+            setBusy(false);
+            setStopping(false);
+            return;
+        }
+        const key = targetKey(target);
+        if (key === lastTarget.current) return;
+        lastTarget.current = key;
+        setMinimized(false);
         setStopping(false);
+        setBusy(false);
         const label = target.kind === 'all' ? '전체실행' : target.name;
         const roster = target.kind === 'all'
             ? profiles.filter((p) => regions.some((r) => r.name === p.group))
@@ -112,7 +133,7 @@ export default function WarmSheet({open, target, profiles, regions, onClose, onE
             phase: 'queued',
         })));
         setJobMeta({done: 0, total: roster.length, fail: 0, label, status: ''});
-    }, [open, target, profiles, regions]);
+    }, [target, profiles, regions]);
 
     const start = async () => {
         if (!target) return;
@@ -134,57 +155,90 @@ export default function WarmSheet({open, target, profiles, regions, onClose, onE
         StopWarmup();
     };
 
-    if (!open || !target) return null;
+    const dismiss = () => {
+        if (busy) {
+            setMinimized(true);
+            return;
+        }
+        onClose();
+    };
+
+    if (!target) return null;
 
     const doneN = jobs.filter((j) => ['done', 'failed', 'stopped', 'cancelled'].includes(j.phase)).length;
     const failN = jobs.filter((j) => j.phase === 'failed').length;
     const pct = jobMeta.total ? Math.round((doneN / jobMeta.total) * 100) : 0;
+    const label = jobMeta.label || (target.kind === 'all' ? '전체실행' : target.name);
+    const statusText = busy
+        ? (stopping ? '중지 중' : (jobMeta.status?.includes('프록시') ? '프록시' : '실행 중'))
+        : (jobMeta.status || '대기');
 
     return (
-        <div className="warm-modal-back" role="presentation" onClick={() => { if (!busy) onClose(); }}>
-            <div className="warm-modal" role="dialog" aria-modal="true"
-                 aria-label={jobMeta.label || '쿠키 쌓기'}
-                 onClick={(e) => e.stopPropagation()}>
-                <div className="warm-sheet-head">
-                    <h2>{jobMeta.label || (target.kind === 'all' ? '전체실행' : target.name)}</h2>
-                    <span className={'warm-badge' + (busy ? (stopping ? ' stop' : ' run') : '')}>
-                        {busy
-                            ? (stopping ? '중지 중' : (jobMeta.status?.includes('프록시') ? '프록시' : '실행 중'))
-                            : '대기'}
-                    </span>
-                    <label className="warm-conc">동시 실행
-                        <input type="number" min={1} max={10} value={concurrency} disabled={busy}
-                               onChange={async (e) => {
-                                   const n = Number(e.target.value);
-                                   setConcurrency(n);
-                                   try {
-                                       await SetWarmConcurrency(n);
-                                   } catch (err) {
-                                       onError(String(err));
-                                   }
-                               }}/>
-                    </label>
-                    {!busy && <button type="button" className="act start" disabled={!jobMeta.total} onClick={start}>시작</button>}
-                    {busy && <button type="button" className="act danger" disabled={stopping} onClick={stop}>중지</button>}
-                    <button type="button" className="act" disabled={busy} onClick={onClose}>닫기</button>
+        <>
+            {!minimized && (
+                <div className="warm-modal-back" role="presentation" onClick={dismiss}>
+                    <div className="warm-modal" role="dialog" aria-modal="true"
+                         aria-label={label}
+                         onClick={(e) => e.stopPropagation()}>
+                        <div className="warm-sheet-head">
+                            <h2>{label}</h2>
+                            <span className={'warm-badge' + (busy ? (stopping ? ' stop' : ' run') : '')}>
+                                {statusText}
+                            </span>
+                            <label className="warm-conc">동시 실행
+                                <input type="number" min={1} max={10} value={concurrency} disabled={busy}
+                                       onChange={async (e) => {
+                                           const n = Number(e.target.value);
+                                           setConcurrency(n);
+                                           try {
+                                               await SetWarmConcurrency(n);
+                                           } catch (err) {
+                                               onError(String(err));
+                                           }
+                                       }}/>
+                            </label>
+                            {!busy && <button type="button" className="act start" disabled={!jobMeta.total} onClick={start}>시작</button>}
+                            {busy && <button type="button" className="act danger" disabled={stopping} onClick={stop}>중지</button>}
+                            <button type="button" className="act" onClick={dismiss}
+                                    title={busy ? '작업은 계속되고, 아래 표시로 다시 열 수 있습니다' : undefined}>
+                                {busy ? '숨기기' : '닫기'}
+                            </button>
+                        </div>
+                        <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>
+                        <p className="hint warm-meta">
+                            {jobMeta.status ? <>{jobMeta.status} · </> : null}
+                            {doneN}/{jobMeta.total}
+                            {failN > 0 && ` · 실패 ${failN}`}
+                            {' · '}끝나면 클린 + 지문 재생성
+                        </p>
+                        <ul className="warm-jobs">
+                            {jobs.map((j) => (
+                                <li key={j.profile}>
+                                    {j.region && <span className="warm-rg">{j.region}</span>}
+                                    <span className="warm-name">{j.profile}</span>
+                                    <span className={'warm-st ' + j.phase}>{phaseLabel(j.phase, j.message)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
                 </div>
-                <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>
-                <p className="hint warm-meta">
-                    {jobMeta.status ? <>{jobMeta.status} · </> : null}
-                    {doneN}/{jobMeta.total}
-                    {failN > 0 && ` · 실패 ${failN}`}
-                    {' · '}끝나면 클린 + 지문 재생성
-                </p>
-                <ul className="warm-jobs">
-                    {jobs.map((j) => (
-                        <li key={j.profile}>
-                            {j.region && <span className="warm-rg">{j.region}</span>}
-                            <span className="warm-name">{j.profile}</span>
-                            <span className={'warm-st ' + j.phase}>{phaseLabel(j.phase, j.message)}</span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        </div>
+            )}
+
+            {minimized && (
+                <div className={'warm-dock' + (busy ? ' run' : '')}>
+                    <button type="button" className="warm-dock-main" onClick={() => setMinimized(false)}
+                            title="쿠키쌓기 진행 창 다시 열기">
+                        <span className={'warm-badge' + (busy ? (stopping ? ' stop' : ' run') : '')}>{statusText}</span>
+                        <b>{label}</b>
+                        <span className="hint">{doneN}/{jobMeta.total}{failN > 0 ? ` · 실패 ${failN}` : ''}</span>
+                    </button>
+                    {busy ? (
+                        <button type="button" className="warm-dock-stop" disabled={stopping} onClick={stop}>중지</button>
+                    ) : (
+                        <button type="button" className="warm-dock-stop" onClick={onClose}>닫기</button>
+                    )}
+                </div>
+            )}
+        </>
     );
 }
