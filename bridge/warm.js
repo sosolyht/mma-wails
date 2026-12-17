@@ -454,7 +454,7 @@ function isPlaceHref(href) {
 // 모바일 플레이스 목록 한 화면에 대략 이만큼(페이지·무한스크롤 추정용).
 const PLACE_LIST_PAGE = 15
 
-// m.place 목록은 업체를 ader.naver ?fu= 로 감싸는 경우가 많음. gdid만 뽑아 깨끗한 place URL로 들어간다(광고 클릭 아님).
+// m.place 목록: gdid 추출. ader/adcr 등은 ad=true (순위는 유기만).
 function collectMobilePlaceHits(page) {
   return page.$$eval('a[href]', (as) => {
     const out = []
@@ -463,46 +463,88 @@ function collectMobilePlaceHits(page) {
       const m = String(s || '').match(/\/place\/(\d+)/)
       return m ? m[1] : ''
     }
+    const isAd = (href, el) => {
+      if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+/i.test(href || '')) return true
+      const cls = `${el.className || ''} ${el.getAttribute('data-nlog-area') || ''}`
+      return /ad|power|sponsor|광고/i.test(cls)
+    }
     for (const a of as) {
       const href = a.href || ''
       let gdid = from(href)
+      let ad = isAd(href, a)
       if (!gdid) {
         try {
           const fu = new URL(href).searchParams.get('fu')
-          if (fu) gdid = from(decodeURIComponent(fu))
+          if (fu) {
+            gdid = from(decodeURIComponent(fu))
+            if (/ader\.naver|adcr\.naver/i.test(href)) ad = true
+          }
         } catch { /* */ }
       }
       if (!gdid || seen.has(gdid)) continue
       seen.add(gdid)
-      out.push({ gdid, href: `https://m.place.naver.com/place/${gdid}` })
+      out.push({ gdid, href: `https://m.place.naver.com/place/${gdid}`, ad: !!ad })
     }
     return out
   }).catch(() => [])
 }
 
-/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서 유지. */
+/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서. 같은 gdid가 나중에 유기로 보이면 ad 해제. */
 function mergePlaceHits(acc, next) {
   const out = acc ? [...acc] : []
-  const seen = new Set(out.map((h) => h.gdid))
+  const by = new Map(out.map((h) => [h.gdid, h]))
   for (const h of next || []) {
-    if (!h?.gdid || seen.has(h.gdid)) continue
-    seen.add(h.gdid)
-    out.push(h)
+    if (!h?.gdid) continue
+    const prev = by.get(h.gdid)
+    if (!prev) {
+      by.set(h.gdid, h)
+      out.push(h)
+    } else if (prev.ad && !h.ad) {
+      prev.ad = false
+    }
   }
   return out
 }
 
+/** 순위는 광고 제외(유기). 광고 카드면 ad:true. */
 function placeRankInfo(pool, gdid, pageHint = 0) {
-  const onPage = pool.findIndex((h) => h.gdid === gdid) + 1
-  const listed = pool.length
-  // 스크롤·다음페이지로 누적된 풀이면 onPage가 곧 전체 순위. UI 페이지 힌트만 있으면 보정.
+  const hit = pool.find((h) => h.gdid === gdid)
+  const organic = pool.filter((h) => !h.ad)
+  const adCount = pool.filter((h) => h.ad).length
+  if (hit?.ad) {
+    return {
+      ad: true,
+      rank: 0,
+      listed: organic.length,
+      adCount,
+      page: pageHint || 0,
+      pageSize: PLACE_LIST_PAGE,
+      label: '광고',
+    }
+  }
+  const onPage = organic.findIndex((h) => h.gdid === gdid) + 1
+  const listed = organic.length
   let rank = onPage
   let page = pageHint > 0 ? pageHint : (rank > 0 ? Math.ceil(rank / PLACE_LIST_PAGE) : 0)
   if (pageHint > 1 && onPage > 0 && listed <= PLACE_LIST_PAGE + 2) {
     rank = (pageHint - 1) * PLACE_LIST_PAGE + onPage
     page = pageHint
   }
-  return { rank, listed: Math.max(listed, rank), page, pageSize: PLACE_LIST_PAGE }
+  return {
+    ad: false,
+    rank,
+    listed: Math.max(listed, rank),
+    adCount,
+    page,
+    pageSize: PLACE_LIST_PAGE,
+    label: rank > 0 ? `유기 ${rank}/${Math.max(listed, rank)}` : '유기',
+  }
+}
+
+function formatPlaceRankNote(rankInfo) {
+  const ads = rankInfo.adCount > 0 ? ` · 광고 ${rankInfo.adCount}건` : ''
+  const pg = rankInfo.page && !rankInfo.ad ? ` · ~${rankInfo.page}p` : ''
+  return `${rankInfo.label}${ads}${pg}`
 }
 
 /** URL·페이지네이션 UI에서 현재 페이지 번호(없으면 0). */
@@ -816,12 +858,7 @@ export async function warm(params, api) {
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
         // 이미 목록에서 집었으면 시계와 무관하게 이번 진입은 끝까지
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
-        note(
-          `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
-            (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
-            ` · ${query}`,
-          false,
-        )
+        note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         const home = `https://m.place.naver.com/place/${hit.gdid}/home?entry=pll`
         if (!(await gotoSafe(page, home, 30000, noteNet))) {
           huntFails++
@@ -863,6 +900,7 @@ export async function warm(params, api) {
           entry: home, tabsPresent, tabsVisited, tabsMissing: [],
           call: taps.called, way: taps.way, query,
           rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
+          ad: rankInfo.ad, adCount: rankInfo.adCount,
         })
         if (missed.includes(hit.gdid)) {
           targetsHit.push(hit.gdid)
@@ -888,49 +926,54 @@ export async function warm(params, api) {
             const out = []
             const seen = new Set()
             for (const a of as) {
+              const href = a.href || ''
               let gdid = ''
+              let ad = /ader\.naver|adcr\.naver|ad\.naver|n_media=|n_ad=|gclid=/i.test(href)
               try {
-                gdid = String(JSON.parse(a.getAttribute('data-nlog-params') || '{}').gdid || '')
+                const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
+                gdid = String(nlog.gdid || '')
+                if (/ad|power|sponsor/i.test(String(nlog.area || nlog.rank || ''))) ad = true
               } catch { /* */ }
               if (!gdid) {
-                const m = (a.href || '').match(/place\/(\d+)/)
+                const m = href.match(/place\/(\d+)/)
                 gdid = m ? m[1] : ''
               }
+              const area = a.getAttribute('data-nlog-area') || ''
+              if (/ad|power|sponsor|광고/i.test(area)) ad = true
               if (!gdid || seen.has(gdid)) continue
               seen.add(gdid)
-              out.push({ gdid, href: a.href })
+              out.push({ gdid, href, ad: !!ad })
             }
             return out
           },
         ).catch(() => [])
+        const pickHit = (p) =>
+          p.find((f) => missed.includes(f.gdid)) ||
+          (targets.length === 0 ? (p.find((f) => !f.ad) || p[0]) : null)
         let pool = mergePlaceHits([], await collectPc())
-        let hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+        let hit = pickHit(pool)
         if (!hit) {
           await human.scroll(between(rng, 2, 4))
           await human.think(800, 1600)
           pool = mergePlaceHits(pool, await collectPc())
-          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+          hit = pickHit(pool)
         }
         if (!hit) {
           await advancePlaceList(page, human, rng, signal)
           pool = mergePlaceHits(pool, await collectPc())
-          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+          hit = pickHit(pool)
         }
         const pageHint = await listPageHint(page)
         if (!hit) {
-          const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
-          actions.push({ do: 'huntMiss', ui: 'pc', query, listed: pool.length, page: missPage })
-          note(`플레이스 발견못함 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          const org = pool.filter((h) => !h.ad).length
+          const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
+          actions.push({ do: 'huntMiss', ui: 'pc', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
+          note(`플레이스 발견못함 · 유기 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
-        note(
-          `목표 발견 · ${hit.gdid} · 순위 ${rankInfo.rank}/${rankInfo.listed}` +
-            (rankInfo.page ? ` · ~${rankInfo.page}p` : '') +
-            ` · ${query}`,
-          false,
-        )
+        note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         const entryUrl = `https://map.naver.com/p/entry/place/${hit.gdid}`
         if (!(await gotoSafe(page, entryUrl, 30000, noteNet))) {
           huntFails++
@@ -976,6 +1019,7 @@ export async function warm(params, api) {
           do: 'place', gdid: hit.gdid, target: true, ui: 'pc',
           entry: entryUrl, tabsPresent, tabsVisited, tabsMissing, query,
           rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
+          ad: rankInfo.ad, adCount: rankInfo.adCount,
         })
         targetsHit.push(hit.gdid)
         missed.splice(missed.indexOf(hit.gdid), 1)
