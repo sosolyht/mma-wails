@@ -537,14 +537,16 @@ function placeRankInfo(pool, gdid, pageHint = 0) {
     adCount,
     page,
     pageSize: PLACE_LIST_PAGE,
-    label: rank > 0 ? `유기 ${rank}/${Math.max(listed, rank)}` : '유기',
+    label: rank > 0 ? `${rank}위` : '유기',
   }
 }
 
 function formatPlaceRankNote(rankInfo) {
+  if (rankInfo.ad) return '광고'
+  const listed = rankInfo.listed > 0 ? ` · 유기 ${rankInfo.rank}/${rankInfo.listed}` : ''
   const ads = rankInfo.adCount > 0 ? ` · 광고 ${rankInfo.adCount}건` : ''
-  const pg = rankInfo.page && !rankInfo.ad ? ` · ~${rankInfo.page}p` : ''
-  return `${rankInfo.label}${ads}${pg}`
+  const pg = rankInfo.page ? ` · ~${rankInfo.page}p` : ''
+  return `${rankInfo.label}${listed}${ads}${pg}`
 }
 
 /** URL·페이지네이션 UI에서 현재 페이지 번호(없으면 0). */
@@ -833,25 +835,29 @@ export async function warm(params, api) {
           return false
         }, { timeout: 12000 }).catch(() => {})
         await human.scroll(between(rng, 2, 5))
+        const pickHit = (p) =>
+          p.find((f) => missed.includes(f.gdid)) ||
+          (targets.length === 0 ? (p.find((f) => !f.ad) || p[0]) : null)
         let pool = mergePlaceHits([], await collectMobilePlaceHits(page))
-        let hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+        let hit = pickHit(pool)
         if (!hit) {
-          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 누적 순서)
+          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 유기 누적 순서)
           await human.scroll(between(rng, 3, 6))
           await human.think(800, 1600)
           pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
-          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+          hit = pickHit(pool)
         }
         if (!hit) {
           await advancePlaceList(page, human, rng, signal)
           pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
-          hit = pool.find((f) => missed.includes(f.gdid)) || (targets.length === 0 ? pool[0] : null)
+          hit = pickHit(pool)
         }
         const pageHint = await listPageHint(page)
         if (!hit) {
-          const missPage = pageHint || (pool.length ? Math.ceil(pool.length / PLACE_LIST_PAGE) : 0)
-          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: pool.length, page: missPage })
-          note(`플레이스 발견못함 · listed ${pool.length}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          const org = pool.filter((h) => !h.ad).length
+          const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
+          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
+          note(`플레이스 발견못함 · 유기 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
