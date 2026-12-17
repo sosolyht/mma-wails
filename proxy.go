@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// proxy is one line of the proxy list. Label is host:port, the only part the
-// screen shows; URL may carry a password.
+// proxy는 프록시 목록의 한 줄이다. Label은 화면에 보이는 이름("아이디@주소:포트"
+// 또는 "주소:포트")이고, 비밀번호는 URL에만 있다.
 type proxy struct {
 	URL   string
 	Label string
@@ -60,7 +60,17 @@ func parseProxy(line string) (string, string, error) {
 	if u.Hostname() == "" || err != nil || port < 1 || port > 65535 {
 		return "", "", errors.New("주소나 포트가 잘못되었습니다")
 	}
-	return u.String(), u.Host, nil
+	return u.String(), labelOf(u), nil
+}
+
+// labelOf는 화면에 보이는 프록시 이름이다. 비밀번호는 넣지 않는다.
+// 주소가 같고 아이디만 다른 프록시(LightningProxies의 sid 등)도 구분되도록
+// 아이디가 있으면 "아이디@주소:포트"로 쓴다.
+func labelOf(u url.URL) string {
+	if u.User != nil && u.User.Username() != "" {
+		return u.User.Username() + "@" + u.Host
+	}
+	return u.Host
 }
 
 // parseProxyList는 읽을 수 있는 줄과 읽지 못한 줄을 나눈다.

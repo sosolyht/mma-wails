@@ -19,6 +19,7 @@ type App struct {
 	setup   *setup
 	log     *activity
 	regions *regionStore
+	lp      *lightning
 	warm    warmJob
 
 	listMu  sync.Mutex
@@ -43,6 +44,7 @@ func NewApp() *App {
 		log:     openActivity(filepath.Join(root, "activity.log")),
 		tg:      openTelegram(filepath.Join(root, "telegram.json")),
 		regions: openRegions(regionsPath()),
+		lp:      newLightning(),
 	}
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.log.secret = loadAPIKey

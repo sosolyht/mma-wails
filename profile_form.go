@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -126,6 +127,12 @@ func resolveProxy(text string, pool []proxy) (string, error) {
 	}
 	for _, p := range pool {
 		if p.Label == text {
+			return p.URL, nil
+		}
+	}
+	// 예전처럼 주소:포트만 적은 경우: 주소:포트가 같은 첫 프록시를 쓴다
+	for _, p := range pool {
+		if u, err := url.Parse(p.URL); err == nil && u.Host == text {
 			return p.URL, nil
 		}
 	}

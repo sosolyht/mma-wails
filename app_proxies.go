@@ -101,3 +101,37 @@ func (a *App) AssignProxies() (int, error) {
 	}
 	return done, nil
 }
+
+// ---- LightningProxies에서 받아오기 ----
+
+// LightningReady는 LightningProxies API 키가 있는지 알려 준다.
+func (a *App) LightningReady() bool {
+	return loadLightningKey() != ""
+}
+
+func (a *App) SetLightningKey(key string) error {
+	return a.log.failed("", "LightningProxies 키 저장", saveLightningKey(key))
+}
+
+// LightningRequest는 받아오기 창에서 고른 값이다.
+type LightningRequest struct {
+	Count   int `json:"count"`
+	Minutes int `json:"minutes"` // 한 줄이 같은 IP를 유지하는 시간
+}
+
+// FetchLightningProxies는 한국 프록시를 받아 프록시 목록 끝에 붙여 저장한다.
+func (a *App) FetchLightningProxies(req LightningRequest) (ProxySave, error) {
+	lines, err := a.lp.fetch(a.ctx, req.Count, req.Minutes)
+	if err != nil {
+		return ProxySave{}, a.log.failed("", "프록시 받아오기", err)
+	}
+	text := strings.TrimRight(a.ProxyText(), "\r\n")
+	if text != "" {
+		text += "\n"
+	}
+	saved, err := a.SetProxyText(text + strings.Join(lines, "\n"))
+	if err == nil {
+		a.log.add("", fmt.Sprintf("프록시 받아오기: %d개 (%d분 유지)", len(lines), req.Minutes))
+	}
+	return saved, err
+}

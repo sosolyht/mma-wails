@@ -6,7 +6,7 @@ import (
 )
 
 var testPool = []proxy{
-	{URL: "http://user:secret@203.0.113.10:8080", Label: "203.0.113.10:8080"},
+	{URL: "http://user:secret@203.0.113.10:8080", Label: "user@203.0.113.10:8080"},
 	{URL: "socks5://203.0.113.12:1080", Label: "203.0.113.12:1080"},
 }
 
@@ -76,9 +76,9 @@ func TestANameIsRequired(t *testing.T) {
 	}
 }
 
-func TestTheDetailShowsHostAndPortOnly(t *testing.T) {
+func TestTheDetailShowsNoPassword(t *testing.T) {
 	d := detailFromBridge(bridgeDetail{Proxy: "http://user:secret@203.0.113.10:8080"})
-	if d.Proxy != "203.0.113.10:8080" {
+	if d.Proxy != "user@203.0.113.10:8080" {
 		t.Fatalf("detail = %+v", d)
 	}
 	if strings.Contains(d.Proxy, "secret") {

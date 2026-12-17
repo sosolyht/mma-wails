@@ -201,7 +201,7 @@ func TestTheScreenSeesOnlyTheProxyAddressNotItsPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Proxy != "1.2.3.4:80" || !got[0].Paused {
+	if got[0].Proxy != "user@1.2.3.4:80" || !got[0].Paused {
 		t.Fatalf("got %+v", got[0])
 	}
 }

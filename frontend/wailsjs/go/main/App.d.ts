@@ -32,6 +32,8 @@ export function DuplicateProfile(arg1:string,arg2:string):Promise<void>;
 
 export function ExportProfile(arg1:string):Promise<string>;
 
+export function FetchLightningProxies(arg1:main.LightningRequest):Promise<main.ProxySave>;
+
 export function Headless():Promise<boolean>;
 
 export function ImportProfile():Promise<string>;
@@ -39,6 +41,8 @@ export function ImportProfile():Promise<string>;
 export function Install(arg1:string):Promise<void>;
 
 export function Kernels():Promise<main.KernelList>;
+
+export function LightningReady():Promise<boolean>;
 
 export function LogError(arg1:string):Promise<void>;
 
@@ -67,6 +71,8 @@ export function SaveRegion(arg1:main.Region):Promise<main.Region>;
 export function SetApiKey(arg1:string):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
+
+export function SetLightningKey(arg1:string):Promise<void>;
 
 export function SetProfileProxy(arg1:string,arg2:string):Promise<void>;
 

@@ -1216,3 +1216,52 @@ textarea:focus,
 .fill.high {
     background: var(--bad);
 }
+
+/* 프록시 화면: LightningProxies에서 받아오기 */
+.fetch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    margin-bottom: 12px;
+}
+
+.fetch-title {
+    font-weight: 600;
+    margin-right: 4px;
+}
+
+.fetch input,
+.fetch select {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.fetch input[type='number'] {
+    width: 72px;
+    margin-left: 6px;
+}
+
+.fetch select {
+    margin-left: 6px;
+}
+
+.fetch label {
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+}
+
+.fetch .hint,
+.fetch .error {
+    flex-basis: 100%;
+}

@@ -62,6 +62,10 @@ export function ExportProfile(arg1) {
   return window['go']['main']['App']['ExportProfile'](arg1);
 }
 
+export function FetchLightningProxies(arg1) {
+  return window['go']['main']['App']['FetchLightningProxies'](arg1);
+}
+
 export function Headless() {
   return window['go']['main']['App']['Headless']();
 }
@@ -76,6 +80,10 @@ export function Install(arg1) {
 
 export function Kernels() {
   return window['go']['main']['App']['Kernels']();
+}
+
+export function LightningReady() {
+  return window['go']['main']['App']['LightningReady']();
 }
 
 export function LogError(arg1) {
@@ -132,6 +140,10 @@ export function SetApiKey(arg1) {
 
 export function SetHeadless(arg1) {
   return window['go']['main']['App']['SetHeadless'](arg1);
+}
+
+export function SetLightningKey(arg1) {
+  return window['go']['main']['App']['SetLightningKey'](arg1);
 }
 
 export function SetProfileProxy(arg1, arg2) {

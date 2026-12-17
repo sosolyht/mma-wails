@@ -175,6 +175,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class LightningRequest {
+	    count: number;
+	    minutes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LightningRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.count = source["count"];
+	        this.minutes = source["minutes"];
+	    }
+	}
 	export class LogEntry {
 	    time: number;
 	    uuid: string;

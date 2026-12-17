@@ -60,10 +60,13 @@ function browserFor(key) {
 
 const isRunning = (name) => sessions.has(name) || starting.has(name)
 
-// host:port of a proxy URL; a check is remembered against this, never the password
+// 프록시 확인 결과를 기억하는 이름. Go의 labelOf와 같다: "아이디@주소:포트" 또는 "주소:포트".
+// 주소가 같고 아이디만 다른 프록시는 나가는 IP가 다르므로 따로 기억한다. 비밀번호는 넣지 않는다.
 function hostOf(url) {
   try {
-    return url ? new URL(url).host : ''
+    if (!url) return ''
+    const u = new URL(url)
+    return u.username ? `${decodeURIComponent(u.username)}@${u.host}` : u.host
   } catch {
     return ''
   }
