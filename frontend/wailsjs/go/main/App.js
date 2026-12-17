@@ -46,6 +46,10 @@ export function ClaimProxy() {
   return window['go']['main']['App']['ClaimProxy']();
 }
 
+export function ClearTrafficLogs() {
+  return window['go']['main']['App']['ClearTrafficLogs']();
+}
+
 export function CreateProfile(arg1) {
   return window['go']['main']['App']['CreateProfile'](arg1);
 }
@@ -204,10 +208,6 @@ export function SystemUsage() {
 
 export function TrafficLogs() {
   return window['go']['main']['App']['TrafficLogs']();
-}
-
-export function ClearTrafficLogs() {
-  return window['go']['main']['App']['ClearTrafficLogs']();
 }
 
 export function UnwatchProfile(arg1) {

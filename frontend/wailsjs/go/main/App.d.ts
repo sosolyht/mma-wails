@@ -24,6 +24,8 @@ export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ClaimProxy():Promise<void>;
 
+export function ClearTrafficLogs():Promise<void>;
+
 export function CreateProfile(arg1:main.ProfileForm):Promise<void>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
@@ -103,8 +105,6 @@ export function SwapProxy(arg1:string):Promise<void>;
 export function SystemUsage():Promise<main.Usage>;
 
 export function TrafficLogs():Promise<Array<main.TrafficLog>>;
-
-export function ClearTrafficLogs():Promise<void>;
 
 export function UnwatchProfile(arg1:string):Promise<void>;
 
