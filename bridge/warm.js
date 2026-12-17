@@ -454,7 +454,7 @@ function isPlaceHref(href) {
 // 모바일 플레이스 목록 한 화면에 대략 이만큼(페이지·무한스크롤 추정용).
 const PLACE_LIST_PAGE = 15
 
-// m.place 목록: gdid 추출. ader/adcr 등은 ad=true (순위는 유기만).
+// m.place 목록: gdid 추출. ader/adcr 등은 ad=true (순위는 광고 제외).
 function collectMobilePlaceHits(page) {
   return page.$$eval('a[href]', (as) => {
     const out = []
@@ -489,7 +489,7 @@ function collectMobilePlaceHits(page) {
   }).catch(() => [])
 }
 
-/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서. 같은 gdid가 나중에 유기로 보이면 ad 해제. */
+/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서. 같은 gdid가 나중에 일반으로 보이면 ad 해제. */
 function mergePlaceHits(acc, next) {
   const out = acc ? [...acc] : []
   const by = new Map(out.map((h) => [h.gdid, h]))
@@ -506,7 +506,7 @@ function mergePlaceHits(acc, next) {
   return out
 }
 
-/** 순위는 광고 제외(유기). 광고 카드면 ad:true. */
+/** 순위는 광고 제외. 광고 카드면 ad:true. */
 function placeRankInfo(pool, gdid, pageHint = 0) {
   const hit = pool.find((h) => h.gdid === gdid)
   const organic = pool.filter((h) => !h.ad)
@@ -537,13 +537,13 @@ function placeRankInfo(pool, gdid, pageHint = 0) {
     adCount,
     page,
     pageSize: PLACE_LIST_PAGE,
-    label: rank > 0 ? `${rank}위` : '유기',
+    label: rank > 0 ? `${rank}위` : '순위없음',
   }
 }
 
 function formatPlaceRankNote(rankInfo) {
   if (rankInfo.ad) return '광고'
-  const listed = rankInfo.listed > 0 ? ` · 유기 ${rankInfo.rank}/${rankInfo.listed}` : ''
+  const listed = rankInfo.listed > 0 ? ` · ${rankInfo.rank}/${rankInfo.listed}` : ''
   const ads = rankInfo.adCount > 0 ? ` · 광고 ${rankInfo.adCount}건` : ''
   const pg = rankInfo.page ? ` · ~${rankInfo.page}p` : ''
   return `${rankInfo.label}${listed}${ads}${pg}`
@@ -841,7 +841,7 @@ export async function warm(params, api) {
         let pool = mergePlaceHits([], await collectMobilePlaceHits(page))
         let hit = pickHit(pool)
         if (!hit) {
-          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 유기 누적 순서)
+          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 광고 제외 누적 순서)
           await human.scroll(between(rng, 3, 6))
           await human.think(800, 1600)
           pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
@@ -857,7 +857,7 @@ export async function warm(params, api) {
           const org = pool.filter((h) => !h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 유기 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · 목록 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
@@ -974,7 +974,7 @@ export async function warm(params, api) {
           const org = pool.filter((h) => !h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
           actions.push({ do: 'huntMiss', ui: 'pc', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 유기 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          note(`플레이스 발견못함 · 목록 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
