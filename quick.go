@@ -55,18 +55,23 @@ func quickName(list []Profile, device string) string {
 	}
 }
 
-// freeProxies are the saved proxies (host:port) no profile has.
+// freeProxies는 남은 프록시(host:port)다. 같은 줄이 여러 번 있으면 줄 수만큼
+// 쓸 수 있어서, 프로필이 쓰는 만큼만 빼고 나머지는 남은 것으로 본다.
 func freeProxies(list []Profile, pool []proxy) []string {
-	used := map[string]bool{}
+	used := map[string]int{}
 	for _, p := range list {
-		used[p.Proxy] = true
-		used[p.NextProxy] = true
+		used[p.Proxy]++
+		if p.NextProxy != p.Proxy {
+			used[p.NextProxy]++ // 다음 시작에 바꿀 프록시도 쓰는 것으로 친다
+		}
 	}
 	free := []string{}
 	for _, p := range pool {
-		if !used[p.Label] {
-			free = append(free, p.Label)
+		if used[p.Label] > 0 {
+			used[p.Label]--
+			continue
 		}
+		free = append(free, p.Label)
 	}
 	return free
 }

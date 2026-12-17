@@ -339,7 +339,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                         )}
                         <datalist id="sheet-proxies">
                             {managed.map((p) => <option key={p.id} value={MANAGED + p.id}>{managedName(p.id)}</option>)}
-                            {proxies.map((p) => <option key={p} value={p}/>)}
+                            {[...new Set(proxies)].map((p) => <option key={p} value={p}/>)}
                         </datalist>
                     </div>
                 </div>

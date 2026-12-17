@@ -64,8 +64,18 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
         };
     }, [open]);
 
-    const used = new Set(profiles.flatMap((p) => [p.proxy, p.nextProxy]));
-    const free = proxies.filter((p) => !used.has(p)).length;
+    // 같은 줄이 여러 번 있으면 줄 수만큼 쓸 수 있다 (Go의 freeProxies와 같은 계산)
+    const used = new Map<string, number>();
+    for (const p of profiles) {
+        for (const label of p.nextProxy !== p.proxy ? [p.proxy, p.nextProxy] : [p.proxy]) {
+            used.set(label, (used.get(label) ?? 0) + 1);
+        }
+    }
+    const free = proxies.filter((p) => {
+        const n = used.get(p) ?? 0;
+        if (n > 0) used.set(p, n - 1);
+        return n === 0;
+    }).length;
     const total = plan.windows + plan.android;
     const withProxy = plan.proxy && proxies.length > 0;
     const short = withProxy ? Math.max(0, total - free) : 0;

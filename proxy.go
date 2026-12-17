@@ -63,10 +63,11 @@ func parseProxy(line string) (string, string, error) {
 	return u.String(), u.Host, nil
 }
 
-// parseProxyList keeps the good lines once each and returns the bad ones.
+// parseProxyList는 읽을 수 있는 줄과 읽지 못한 줄을 나눈다.
+// 같은 줄도 합치지 않는다. 접속할 때마다 IP가 바뀌는 프록시는 같은 줄을
+// 여러 번 넣어서 그 수만큼 프로필에 나눠 준다.
 func parseProxyList(text string) ([]proxy, []string) {
 	list, bad := []proxy{}, []string{}
-	seen := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -77,10 +78,7 @@ func parseProxyList(text string) ([]proxy, []string) {
 			bad = append(bad, line)
 			continue
 		}
-		if !seen[label] {
-			seen[label] = true
-			list = append(list, proxy{u, label})
-		}
+		list = append(list, proxy{u, label})
 	}
 	return list, bad
 }

@@ -101,6 +101,28 @@ func TestQuickCreateMakesBothKindsEachWithItsOwnProxy(t *testing.T) {
 	}
 }
 
+func TestFreeProxiesCountsRepeatedLines(t *testing.T) {
+	pool, _ := parseProxyList("gate.example.com:8080\ngate.example.com:8080\ngate.example.com:8080\n203.0.113.4:80")
+	got := freeProxies([]Profile{{Name: "a", Proxy: "gate.example.com:8080", NextProxy: "gate.example.com:8080"}}, pool)
+	if !reflect.DeepEqual(got, []string{"gate.example.com:8080", "gate.example.com:8080", "203.0.113.4:80"}) {
+		t.Fatalf("free = %v", got)
+	}
+}
+
+func TestQuickCreateUsesEachRepeatedLineOnce(t *testing.T) {
+	c, created := quickBridge(t, nil, nil)
+	pool, _ := parseProxyList(strings.Repeat("gate.example.com:8080:kim:pw\n", 3))
+	got := c.QuickCreate(context.Background(), QuickPlan{Windows: 3, Proxy: true}, pool, never, nil)
+	if got.Error != "" || len(*created) != 3 {
+		t.Fatalf("got %+v, created %d", got, len(*created))
+	}
+	for _, p := range *created {
+		if p["proxy"] != "http://kim:pw@gate.example.com:8080" {
+			t.Errorf("created %+v", p)
+		}
+	}
+}
+
 func TestQuickCreateNeverSharesAProxy(t *testing.T) {
 	c, created := quickBridge(t, nil, nil)
 	pool, _ := parseProxyList("203.0.113.1:80")

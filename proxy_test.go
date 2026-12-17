@@ -35,13 +35,14 @@ func TestProxyLinesBecomeURLs(t *testing.T) {
 	}
 }
 
-func TestProxyListSkipsBlanksAndRepeatsAndReportsBadLines(t *testing.T) {
+// 같은 줄을 여러 번 넣으면 그만큼 쓸 수 있다 (접속할 때마다 IP가 바뀌는 프록시).
+func TestProxyListSkipsBlanksKeepsRepeatsAndReportsBadLines(t *testing.T) {
 	list, bad := parseProxyList("203.0.113.10:8080\r\n\n# note\n203.0.113.10:8080\nnope\n203.0.113.11:8081\n")
 	labels := []string{}
 	for _, p := range list {
 		labels = append(labels, p.Label)
 	}
-	if !slices.Equal(labels, []string{"203.0.113.10:8080", "203.0.113.11:8081"}) {
+	if !slices.Equal(labels, []string{"203.0.113.10:8080", "203.0.113.10:8080", "203.0.113.11:8081"}) {
 		t.Fatal(labels)
 	}
 	if !slices.Equal(bad, []string{"nope"}) {
