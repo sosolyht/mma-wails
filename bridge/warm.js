@@ -497,6 +497,21 @@ async function clickPlaceFromList(human, page, gdid, note) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 링크 없음`, true)
     return false
   }
+  // 클릭 직전에 광고·썸네일 아닌지 한 번 더
+  const safe = await page.evaluate(() => {
+    const el = document.querySelector('[data-mma-hit="1"]')
+    if (!el) return false
+    const href = el.href || el.getAttribute?.('href') || ''
+    if (/ader\.naver|adcr\.naver|clid=image|\/photo(?:\?|$|\/)/i.test(href)) {
+      el.removeAttribute('data-mma-hit')
+      return false
+    }
+    return true
+  }).catch(() => false)
+  if (!safe) {
+    note?.(`목록 클릭 실패 · gdid ${gdid} 광고/사진 링크`, true)
+    return false
+  }
   const ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
   if (!ok) {
     note?.(`목록 클릭 실패 · gdid ${gdid}`, true)
@@ -504,6 +519,7 @@ async function clickPlaceFromList(human, page, gdid, note) {
   }
   await page.waitForURL((u) => urlIsPlaceHome(u, gdid), { timeout: 20000 }).catch(() => {})
   await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+  if (await escapeAderOrError(page, note)) return false
   if (!urlIsPlaceHome(page.url(), gdid)) {
     note?.(`잘못된 플레이스 · 기대 ${gdid} · ${page.url()}`, true)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
@@ -533,35 +549,124 @@ async function dismissPlacePopups(page) {
   }
 }
 
-/** 모바일: 검색 → 더보기 → 플레이스 목록 (녹음과 동일). 실패 시 list URL. */
+function mobilePlaceListUrl(query) {
+  return `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
+}
+
+/** 필터로 목록이 비었는지 (조건에 맞는 업체가 없습니다). */
+function placeListEmpty(page) {
+  return page.evaluate(() => {
+    const t = (document.body?.innerText || '').replace(/\s+/g, ' ')
+    if (/조건에 맞는 업체가 없습니다/.test(t)) return true
+    try {
+      const u = new URL(location.href)
+      if ([...u.searchParams.keys()].some((k) => /^filter/i.test(k))) {
+        const n = document.querySelectorAll('a[href*="/place/"], li.UISbl').length
+        if (n < 2 && /없습|결과\s*없|검색\s*결과\s*없/.test(t)) return true
+      }
+    } catch { /* */ }
+    return false
+  }).catch(() => false)
+}
+
+/** URL의 filter* 제거하고 깨끗이 다시 연다. */
+async function clearPlaceListFilters(page, query, note, signal) {
+  const clean = mobilePlaceListUrl(query)
+  const cur = page.url()
+  if (/[?&]filter/i.test(cur) || (await placeListEmpty(page))) {
+    note?.(`목록 필터/빈결과 → 초기화 · ${query}`, false)
+    return gotoSafe(page, clean, 30000, note)
+  }
+  // 눌린 칩이면 다시 눌러 해제
+  const toggled = await page.evaluate(() => {
+    const chips = [...document.querySelectorAll('button, a, [role="button"]')]
+    let n = 0
+    for (const el of chips) {
+      const pressed = el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true'
+      const t = (el.textContent || '').replace(/\s+/g, '')
+      if (pressed && /영업중|예약|쿠폰|휠체어|주차|배달|포장/.test(t)) {
+        el.click()
+        n++
+      }
+    }
+    return n
+  }).catch(() => 0)
+  if (toggled > 0) {
+    await sleep(600, signal)
+    await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {})
+  }
+  if (await placeListEmpty(page)) return gotoSafe(page, clean, 30000, note)
+  return true
+}
+
+/** ader·광고사진「더보기」·에러페이지면 즉시 뒤로. */
+async function escapeAderOrError(page, note) {
+  const u = page.url() || ''
+  const bad =
+    /ader\.naver|adcr\.naver|ad\.naver\.com/i.test(u) ||
+    /chrome-error:\/\//i.test(u) ||
+    (await page.evaluate(() => /사이트에 연결할 수 없음|ERR_FAILED|ERR_BLOCKED|ERR_ABORTED/i.test(
+      (document.body?.innerText || '').slice(0, 800),
+    )).catch(() => false))
+  if (!bad) return false
+  note?.(`광고/에러 URL 이탈 · ${u.slice(0, 80)}`, true)
+  await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+  if (/ader\.naver|chrome-error:/i.test(page.url() || '')) {
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+  }
+  return true
+}
+
+/** 모바일: 검색 → (펼쳐서 더보기) → 플레이스 목록. 카드「더보기」=ader 금지. */
 async function openMobilePlaceList(human, page, query, note, signal) {
   const searched = await human.search('naver', query, { mobile: true, note })
   if (!searched) return false
   checkAbort(signal)
-  for (const label of ['펼쳐서 더보기', '더보기']) {
-    const clicked = await page.evaluate((want) => {
-      const nodes = [...document.querySelectorAll('a, button, span, div[role="button"]')]
-      const el = nodes.find((n) => (n.textContent || '').replace(/\s+/g, ' ').trim().includes(want))
-      if (!el) return false
-      el.click()
-      return true
-    }, label).catch(() => false)
-    if (clicked) {
-      await sleep(900 + Math.floor(Math.random() * 500), signal)
-      await page.waitForLoadState('domcontentloaded', { timeout: 12000 }).catch(() => {})
+  // 절대 일반「더보기」클릭 금지 — 광고 캐러셀 clid=image_more → ader → ERR_FAILED
+  const clicked = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('a[href], button, span, div[role="button"]')]
+    const listHref = nodes.find((n) => {
+      const h = n.href || n.getAttribute?.('href') || ''
+      return /m\.place\.naver\.com\/[^?\s]*list/i.test(h) && !/ader\.naver/i.test(h)
+    })
+    if (listHref) {
+      listHref.click()
+      return 'list'
     }
+    const expand = nodes.find((n) => {
+      const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
+      if (t !== '펼쳐서 더보기') return false
+      const card = n.closest?.('li, article, .bx, [class*="item"]')
+      if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
+      const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
+      if (/ader\.naver|adcr\.naver|clid=image|\/photo|booking/i.test(href)) return false
+      return true
+    })
+    if (expand) {
+      expand.click()
+      return 'expand'
+    }
+    return ''
+  }).catch(() => '')
+  if (clicked) {
+    await sleep(700 + Math.floor(Math.random() * 400), signal)
+    await page.waitForLoadState('domcontentloaded', { timeout: 12000 }).catch(() => {})
+    await escapeAderOrError(page, note)
   }
-  if (/m\.place\.naver\.com\/.*list/i.test(page.url())) return true
-  const listUrl = `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
-  return gotoSafe(page, listUrl, 30000, note)
+  if (/m\.place\.naver\.com\/.*list/i.test(page.url())) {
+    if (await placeListEmpty(page)) return clearPlaceListFilters(page, query, note, signal)
+    return true
+  }
+  if (!(await gotoSafe(page, mobilePlaceListUrl(query), 30000, note))) return false
+  if (await placeListEmpty(page)) return clearPlaceListFilters(page, query, note, signal)
+  return true
 }
 
 /** m.place 목록은 body.prevent_scroll → #_list_scroll_container(.ir3Ik)만 스크롤됨. */
 async function scrollPlaceListDown(page, rng, signal) {
-  const step = between(rng, 420, 980)
-  const moved = await page.evaluate((px) => {
-    const delta = Math.max(280, px | 0)
-    // window/body는 prevent_scroll이라 안 움직임 — 실제 스크롤러 우선
+  const step = between(rng, 700, 1400)
+  await page.evaluate((px) => {
+    const delta = Math.max(500, px | 0)
     const roots = [
       document.querySelector('#_list_scroll_container'),
       document.querySelector('.ir3Ik'),
@@ -573,7 +678,6 @@ async function scrollPlaceListDown(page, rng, signal) {
       document.documentElement,
       document.body,
     ].filter(Boolean)
-    let ok = false
     for (const el of roots) {
       try {
         const before = el.scrollTop || 0
@@ -581,17 +685,13 @@ async function scrollPlaceListDown(page, rng, signal) {
         else el.scrollTop = before + delta
         if ((el.scrollTop || 0) !== before) {
           el.dispatchEvent(new Event('scroll', { bubbles: true }))
-          ok = true
-          break
+          return true
         }
       } catch { /* */ }
     }
-    if (!ok) {
-      try { window.scrollBy(0, delta) } catch { /* */ }
-    }
-    return ok
+    try { window.scrollBy(0, delta) } catch { /* */ }
+    return false
   }, step).catch(() => false)
-  // 휠 리스너용: 컨테이너 위에 올린 뒤 wheel (윈도우 휠은 no-op)
   const box = await page
     .locator('#_list_scroll_container, .ir3Ik, .place_business_list_wrapper')
     .first()
@@ -599,13 +699,9 @@ async function scrollPlaceListDown(page, rng, signal) {
     .catch(() => null)
   if (box) {
     await page.mouse.move(box.x + box.width / 2, box.y + Math.min(220, box.height / 2)).catch(() => {})
-    await page.mouse.wheel(0, moved ? Math.round(step * 0.45) : step).catch(() => {})
+    await page.mouse.wheel(0, step).catch(() => {})
   }
-  await sleep(between(rng, 350, 700), signal)
-  await page.waitForFunction(() => {
-    const ph = document.querySelectorAll('.oncelazyload-placeholder, .lazyload-wrapper:empty')
-    return ph.length < 3
-  }, { timeout: 1200 }).catch(() => {})
+  await sleep(between(rng, 180, 380), signal)
 }
 
 /** 같은 목록에서 스크롤·다음페이지로 일반 gdid를 찾을 때까지. */
@@ -614,22 +710,29 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
   let stagnant = 0
   for (let round = 0; round < maxRounds && Date.now() < hardStop; round++) {
     checkAbort(signal)
+    if (await placeListEmpty(page)) {
+      // 필터 빈목록이면 스크롤해도 의미 없음 — 즉시 중단
+      return { hit: null, pool }
+    }
     const before = pool.length
     pool = mergePlaceHits(pool, await collect())
     let hit = pickHit(pool)
     if (hit) return { hit, pool }
-    await human.scroll(between(rng, 3, 6))
-    for (let s = 0; s < between(rng, 2, 4); s++) {
+    // human.scroll(윈도우 휠)은 prevent_scroll에서 no-op + 수초 낭비 → 컨테이너만 크게
+    for (let s = 0; s < between(rng, 1, 2); s++) {
       await scrollPlaceListDown(page, rng, signal)
     }
-    await human.think(400, 1000)
     pool = mergePlaceHits(pool, await collect())
     hit = pickHit(pool)
     if (hit) return { hit, pool }
     if (pool.length <= before) stagnant++
     else stagnant = 0
     const advanced = await advancePlaceList(page, human, rng, signal)
-    if (!advanced && stagnant >= 4 && round >= 5) break
+    if (await escapeAderOrError(page)) {
+      stagnant++
+      continue
+    }
+    if (!advanced && stagnant >= 3 && round >= 4) break
   }
   return { hit: null, pool }
 }
@@ -769,35 +872,39 @@ function listPageHint(page) {
   }).catch(() => 0)
 }
 
-/** 다음 페이지·더보기 없으면 아래로 크게 스크롤(모바일 lazyload). */
+/** 페이지네이션만. 카드/필터「더보기」·광고는 절대 클릭 안 함. */
 async function advancePlaceList(page, human, rng, signal) {
   const before = await page.evaluate(() => document.querySelectorAll('li.UISbl, a[href*="/place/"]').length).catch(() => 0)
   const clicked = await page.evaluate(() => {
-    const cands = [...document.querySelectorAll('a, button')]
-    for (const el of cands) {
-      const t = `${el.getAttribute('aria-label') || ''} ${el.textContent || ''}`.replace(/\s+/g, ' ')
-      if (/다음|더보기|더 보기|next/i.test(t) && !/이전|prev/i.test(t)) {
-        el.click()
-        return t.trim().slice(0, 24)
-      }
-    }
-    const next = document.querySelector('a[rel="next"], .pagination a.next, .Pagination a.next')
-    if (next) {
+    const next = document.querySelector(
+      'a[rel="next"], .pagination a.next, .Pagination a.next, .Pager a.next, a.btn_next, button.btn_next',
+    )
+    if (next && !/이전|prev/i.test(`${next.getAttribute('aria-label') || ''} ${next.textContent || ''}`)) {
       next.click()
       return 'next'
+    }
+    // 숫자 페이지네이션: 현재+1
+    const cur = document.querySelector('[aria-current="page"], .pagination .active, .Pagination .active, .Pager .on')
+    if (cur) {
+      const n = parseInt(String(cur.textContent || '').replace(/\D/g, ''), 10)
+      if (n > 0) {
+        const links = [...document.querySelectorAll('.pagination a, .Pagination a, .Pager a, a[href*="page="]')]
+        const want = links.find((a) => parseInt(String(a.textContent || '').replace(/\D/g, ''), 10) === n + 1)
+        if (want) {
+          want.click()
+          return `page${n + 1}`
+        }
+      }
     }
     return ''
   }).catch(() => '')
   if (clicked) {
-    await sleep(between(rng, 900, 1800), signal)
-    await human.think(400, 900)
+    await sleep(between(rng, 500, 900), signal)
     return true
   }
-  // 버튼 없으면 바닥까지 내려 lazyload 유발 (#_list_scroll_container)
-  for (let i = 0; i < between(rng, 3, 5); i++) {
+  for (let i = 0; i < between(rng, 2, 3); i++) {
     await scrollPlaceListDown(page, rng, signal)
   }
-  await sleep(between(rng, 600, 1100), signal)
   const after = await page.evaluate(() => document.querySelectorAll('li.UISbl, a[href*="/place/"]').length).catch(() => 0)
   return after > before
 }
@@ -1034,7 +1141,11 @@ export async function warm(params, api) {
         huntFails = 0
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
         if (await human.bailIfJunk()) continue
+        if (await placeListEmpty(page)) {
+          await clearPlaceListFilters(page, query, note, signal)
+        }
         await page.waitForFunction(() => {
+          if (/조건에 맞는 업체가 없습니다/.test(document.body?.innerText || '')) return true
           const as = document.querySelectorAll('a[href]')
           for (const a of as) {
             const h = a.href || ''
@@ -1042,7 +1153,13 @@ export async function warm(params, api) {
             if (/ader\.naver/.test(h) && /place|fu=/.test(h)) return true
           }
           return false
-        }, { timeout: 12000 }).catch(() => {})
+        }, { timeout: 8000 }).catch(() => {})
+        if (await placeListEmpty(page)) {
+          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: 0, empty: true })
+          note(`플레이스 빈목록 · ${query}`, false)
+          await sleep(between(rng, 400, 800), signal)
+          continue
+        }
         // 목표가 있으면 목표 일반만. 없으면 아무 일반도 안 들어감(다른 업체 진입 금지).
         const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
         const { hit, pool } = await huntListForHit(
