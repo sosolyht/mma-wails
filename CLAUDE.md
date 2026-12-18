@@ -43,6 +43,8 @@ wails build
 `.env`(실행 파일 폴더 또는 작업 폴더) 또는 `%AppData%\mma\credentials.json`.
 
 - `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
+- `MMA_API_KEY`: mma-server 공용 키. **PC마다 `.env`(exe 옆 또는 작업 폴더)에 넣어야** 서버 연결(하트비트·원격 명령)이 켜진다. 없으면 조용히 꺼진다(릴리스 빌드는 로그 한 줄). 나중에 넣으면 앱을 다시 켜야 한다. `MMA_SERVER`(선택)로 서버 주소를 바꾼다.
+- 서버 알림용 `%AppData%\mma\telegram.json` 의 `chatId` 가 없는 PC는 직접 `getUpdates` 를 불러 서버 봇과 409 로 부딪힌다 → 서버 봇과 다른 봇을 쓰거나 `chatId` 를 저장해 둔다.
 
 ## 배포
 
@@ -51,3 +53,11 @@ wails build
 PC의 병무청은 스플래시에서 `https://delivision.co.kr/mma/releases/latest.json` 을 읽고, 더 새 버전이면 exe 를 받아 sha256 확인 → 실행 중인 exe 를 `병무청.old.exe` 로 이름 바꾸고 새 exe 를 넣은 뒤 다시 켠다 (`update.go`, `app_update.go`). 버전이 없는 빌드(`wails dev`, 그냥 `wails build`)는 `dev` 라서 확인하지 않는다.
 
 정적 CDN 캐시 시드: 워밍을 돌린 PC에서 `.\pack-asset-cache.ps1` → `asset-cache.tgz` 를 releases 에 올린다. 캐시가 거의 비어 있는 PC는 워밍 시작 때 이 시드를 받아 `%AppData%\mma\asset-cache` 를 채운다.
+
+## 반복 사이클·원격 제어·자동 실행 (1.1.0~)
+
+- 반복: 워밍 화면의 '반복' (횟수·휴식 분). 상태는 `%AppData%\mma\schedule.json`, 서버가 보낸 명령 처리 기록은 `%AppData%\mma\server.json` (최근 100개, 명령 결과 포함). 앱이 꺼졌다 켜져도 `schedule.json` 으로 이어간다 (`repeat.go`, `schedule.go`, `commands.go`).
+- 서버 연결: 30초마다 하트비트(상태·지역 목록·명령 결과 `acks`)를 보내고 명령(start·stop·finish_cycle·update)을 받는다. 서버 쪽은 텔레그램 봇 (`mma-server` 의 `internal/bot`).
+- 업데이트: 30초마다 `latest.json` 확인, 사이클 중이면 기다렸다가 휴식 때 설치 (`autoupdate.go`). 시작할 때는 업데이트를 먼저 확인한 뒤 이어간다. 재시작은 `--relaunch` 로 새 프로세스가 기존 프로세스가 끝나길 최대 30초 기다린다.
+- 자동 실행: 작업 스케줄러 `MmaApp` (로그인 시, `--minimized`, 최고 권한, 72시간 제한·배터리 제한 없음). 앱이 직접 만들고(설정 → 'Windows 시작 시 자동 실행'), 설치 프로그램은 삭제만 한다. 경로가 바뀌면 앱이 시작할 때 고친다. 개발 빌드(`dev`)에서는 건드리지 않는다.
+- 한 PC에 한 번만 실행된다 (이름 있는 뮤텍스). 두 번째 실행은 첫 창을 앞으로 가져오고 끝난다.
