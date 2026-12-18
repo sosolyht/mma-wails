@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -122,10 +123,65 @@ func (s *setup) install(ctx context.Context, id string, show func(string)) (err 
 		if err := s.writeBridge(dir); err != nil {
 			return err
 		}
-		npm := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-		return s.run(ctx, log, node, npm, "install", "--prefix", dir)
+		name, args, err := npmInstallArgs(node, dir)
+		if err != nil {
+			return err
+		}
+		return s.run(ctx, log, name, args...)
 	}
 	return fmt.Errorf("unknown dependency %q", id)
+}
+
+// 이 빌드 package.json 기준. 디스크에 옛 package.json만 있어도 빠진 모듈을 잡는다.
+func requiredBridgeDeps() []string {
+	data, err := bridgeFS.ReadFile("bridge/package.json")
+	if err != nil {
+		return nil
+	}
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	if json.Unmarshal(data, &pkg) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(pkg.Dependencies))
+	for name := range pkg.Dependencies {
+		out = append(out, name)
+	}
+	return out
+}
+
+func bridgeDepsOK(bridgeDir string) bool {
+	deps := requiredBridgeDeps()
+	if len(deps) == 0 {
+		return false
+	}
+	for _, name := range deps {
+		if _, err := os.Stat(filepath.Join(bridgeDir, "node_modules", name, "package.json")); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func npmInstallArgs(node, dir string) (name string, args []string, err error) {
+	nodeDir := filepath.Dir(node)
+	cli := filepath.Join(nodeDir, "node_modules", "npm", "bin", "npm-cli.js")
+	install := []string{"install", "--prefix", dir, "--no-fund", "--no-audit"}
+	if _, err := os.Stat(cli); err == nil {
+		return node, append([]string{cli}, install...), nil
+	}
+	npmCmd := filepath.Join(nodeDir, "npm.cmd")
+	if _, err := os.Stat(npmCmd); err == nil {
+		return npmCmd, install, nil
+	}
+	if p, err := exec.LookPath("npm.cmd"); err == nil {
+		return p, install, nil
+	}
+	if p, err := exec.LookPath("npm"); err == nil {
+		return p, install, nil
+	}
+	return "", nil, errors.New("npm을 찾을 수 없습니다. Node.js를 다시 설치해 주세요")
 }
 
 func writeBridgeFiles(dir string) error {

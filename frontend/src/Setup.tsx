@@ -16,30 +16,20 @@ function Setup({children}: {children: ReactNode}) {
     const [keyMasked, setKeyMasked] = useState<string | null>(null);
     const [keyDraft, setKeyDraft] = useState('');
     const logEnd = useRef<HTMLDivElement>(null);
+    const autoOnce = useRef(false);
 
-    useEffect(() => {
-        const off = EventsOn('setup:log', (line: string) => setLog((l) => [...l.slice(1 - SETUP_LOG_LINES), line]));
-        CheckSetup().then((next) => {
-            setDeps(next);
-            if (next.every((d) => d.installed)) {
-                ApiKeyMasked().then((m) => {
-                    setKeyMasked(m);
-                    if (m) setDone(true);
-                }).catch(() => setDone(true));
-            }
-        }).catch(() => setDone(true));
-        return off;
-    }, []);
+    const finishIfReady = async (next: main.Dependency[]) => {
+        if (!next.every((d) => d.installed)) return;
+        const m = await ApiKeyMasked().catch(() => '');
+        setKeyMasked(m);
+        if (m) setDone(true);
+    };
 
-    useEffect(() => {
-        logEnd.current?.scrollIntoView({block: 'nearest'});
-    }, [log]);
-
-    const installAll = async () => {
+    const installMissing = async (current: main.Dependency[]) => {
         setError('');
-        let next = deps ?? [];
+        let next = current;
         for (const id of ORDER) {
-            const d = next.find((d) => d.id === id);
+            const d = next.find((x) => x.id === id);
             if (!d || d.installed) continue;
             setInstalling(id);
             try {
@@ -49,15 +39,40 @@ function Setup({children}: {children: ReactNode}) {
             }
             next = await CheckSetup();
             setDeps(next);
-            if (!next.find((d) => d.id === id)?.installed) break;
+            if (!next.find((x) => x.id === id)?.installed) break;
         }
         setInstalling('');
-        if (next.every((d) => d.installed)) {
-            const m = await ApiKeyMasked().catch(() => '');
-            setKeyMasked(m);
-            if (m) setDone(true);
-        }
+        await finishIfReady(next);
+        return next;
     };
+
+    useEffect(() => {
+        const off = EventsOn('setup:log', (line: string) => setLog((l) => [...l.slice(1 - SETUP_LOG_LINES), line]));
+        let cancelled = false;
+        CheckSetup().then(async (next) => {
+            if (cancelled) return;
+            setDeps(next);
+            if (next.every((d) => d.installed)) {
+                await finishIfReady(next);
+                return;
+            }
+            // 첫 실행·업데이트 후 빠진 패키지(ghost-cursor 등) 자동 설치
+            if (!autoOnce.current) {
+                autoOnce.current = true;
+                await installMissing(next);
+            }
+        }).catch(() => {
+            if (!cancelled) setDone(true);
+        });
+        return () => {
+            cancelled = true;
+            off();
+        };
+    }, []);
+
+    useEffect(() => {
+        logEnd.current?.scrollIntoView({block: 'nearest'});
+    }, [log]);
 
     const saveKey = async () => {
         setError('');
@@ -97,7 +112,7 @@ function Setup({children}: {children: ReactNode}) {
         <div className="setup">
             <header>
                 <h1>필수 프로그램</h1>
-                <button className="act start" disabled={installing !== ''} onClick={installAll}>
+                <button className="act start" disabled={installing !== ''} onClick={() => installMissing(deps)}>
                     {installing ? '설치 중' : '전체 설치'}
                 </button>
             </header>
@@ -113,7 +128,11 @@ function Setup({children}: {children: ReactNode}) {
                     </li>
                 ))}
             </ul>
-            <p className="hint">전체 설치를 누르면 해당 프로그램의 라이선스에 동의하는 것으로 진행합니다.</p>
+            <p className="hint">
+                {installing
+                    ? 'Node.js·Browser SDK(ghost-cursor 포함)를 자동 설치합니다. 라이선스에 동의하는 것으로 진행합니다.'
+                    : '처음 실행이면 자동으로 설치를 시작합니다. 실패 시 전체 설치를 다시 누르세요.'}
+            </p>
             {error && <p className="error" role="alert">{error}</p>}
 
             <div className="log" role="log" aria-label="설치 로그">

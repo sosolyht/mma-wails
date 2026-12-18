@@ -84,6 +84,7 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	_ = refreshBridge(filepath.Dir(statePath())) // 새 빌드 bridge·package.json 먼저 반영 → Setup이 빠진 npm 감지
 	go cleanUpdate()
 	go a.ensureAutostart() // schtasks 를 부르므로 시작을 막지 않게 따로
 	a.log.sink = func(e LogEntry) {

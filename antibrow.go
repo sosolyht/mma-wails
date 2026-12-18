@@ -599,7 +599,11 @@ func refreshBridge(root string) error {
 }
 
 func antibrowVersion(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "bridge", "node_modules", "anti-detect-browser", "package.json"))
+	bridgeDir := filepath.Join(root, "bridge")
+	if !bridgeDepsOK(bridgeDir) {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(bridgeDir, "node_modules", "anti-detect-browser", "package.json"))
 	if err != nil {
 		return ""
 	}

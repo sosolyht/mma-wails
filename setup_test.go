@@ -49,13 +49,38 @@ func TestCheckReportsWhatIsMissing(t *testing.T) {
 	}
 }
 
+func writeFakeBridgeDeps(t *testing.T, root string) {
+	t.Helper()
+	for _, name := range requiredBridgeDeps() {
+		pkg := filepath.Join(root, "bridge", "node_modules", name)
+		if err := os.MkdirAll(pkg, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		ver := "0.0.1"
+		if name == "anti-detect-browser" {
+			ver = "3.4.0"
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"`+ver+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCheckReadsAntibrowVersion(t *testing.T) {
+	s, _ := testSetup(t)
+	writeFakeBridgeDeps(t, s.dir)
+	if got := s.check(context.Background())[1]; !got.Installed || got.Version != "3.4.0" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestCheckFailsWhenGhostCursorMissing(t *testing.T) {
 	s, _ := testSetup(t)
 	pkg := filepath.Join(s.dir, "bridge", "node_modules", "anti-detect-browser")
 	os.MkdirAll(pkg, 0o700)
 	os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"3.4.0"}`), 0o600)
-	if got := s.check(context.Background())[1]; !got.Installed || got.Version != "3.4.0" {
-		t.Fatalf("%+v", got)
+	if got := s.check(context.Background())[1]; got.Installed || got.Version != "" {
+		t.Fatalf("expected missing deps, got %+v", got)
 	}
 }
 
@@ -74,13 +99,19 @@ func TestInstallAntibrowNeedsNode(t *testing.T) {
 	if err := s.install(context.Background(), "antibrow", func(string) {}); err == nil || len(*ran) != 0 {
 		t.Fatal(err, *ran)
 	}
-	s.nodePath = func() string { return `C:\n\node.exe` }
+	nodeDir := t.TempDir()
+	node := filepath.Join(nodeDir, "node.exe")
+	cliDir := filepath.Join(nodeDir, "node_modules", "npm", "bin")
+	os.MkdirAll(cliDir, 0o700)
+	os.WriteFile(filepath.Join(cliDir, "npm-cli.js"), []byte(""), 0o600)
+	s.nodePath = func() string { return node }
 	if err := s.install(context.Background(), "antibrow", func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(s.dir, "bridge")
 	wantWrite := "writeBridge " + dir
-	wantNpm := `C:\n\node.exe C:\n\node_modules\npm\bin\npm-cli.js install --prefix ` + dir
+	cli := filepath.Join(cliDir, "npm-cli.js")
+	wantNpm := node + " " + cli + " install --prefix " + dir + " --no-fund --no-audit"
 	if len(*ran) != 2 || (*ran)[0] != wantWrite || (*ran)[1] != wantNpm {
 		t.Fatal(*ran)
 	}
