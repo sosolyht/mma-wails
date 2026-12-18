@@ -69,16 +69,27 @@ func (a *App) currentWork() workStatus {
 	return w
 }
 
+type heartbeatReq struct {
+	Version string          `json:"version"`
+	Work    workStatus      `json:"work"`
+	Regions *[]regionReport `json:"regions,omitempty"` // nil = unchanged since the last accepted beat
+	Acks    []commandAck    `json:"acks,omitempty"`
+}
+
 // heartbeatOnce 는 상태를 보내고 응답을 처리한다. 차단되면 a.blocked 를 켠다.
+// 쌓인 ack(최대 20개)와 바뀐 지역 목록을 같이 보내고, 2xx 일 때만 보낸 것으로 친다.
+// 내려온 명령은 작업 고루틴에 넘기고 기다리지 않는다.
 func (a *App) heartbeatOnce(ctx context.Context) error {
 	if a.link == nil {
 		return errNoAPIKey
 	}
 	ctx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
 	defer cancel()
+	acks, seqs := a.cmd.takeAcks(maxAcksPerBeat)
+	regions, regionsHash := a.regionsReport()
 	var resp heartbeatResp
 	err := a.link.do(ctx, http.MethodPost, "/heartbeat",
-		map[string]any{"version": version, "work": a.currentWork()}, &resp)
+		heartbeatReq{Version: version, Work: a.currentWork(), Regions: regions, Acks: acks}, &resp)
 	if errors.Is(err, errBlocked) {
 		a.blocked.Store(true)
 		return err
@@ -86,7 +97,12 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	a.cmd.ackSent(seqs)
+	a.regionsSent(regionsHash)
 	a.blocked.Store(resp.Status == "blocked")
+	if len(resp.Commands) > 0 {
+		a.receiveCommands(resp.Commands)
+	}
 	return nil
 }
 
