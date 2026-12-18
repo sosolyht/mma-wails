@@ -219,25 +219,51 @@ function installNetErrorLog(page, note, { allowImages }) {
   })
 }
 
+function samePlacePath(want, got) {
+  try {
+    const a = new URL(want)
+    const b = new URL(got)
+    return a.hostname === b.hostname && a.pathname === b.pathname
+  } catch {
+    return false
+  }
+}
+
 async function gotoSafe(page, url, timeout = 30000, note) {
   if (isJunkHref(url) || isAdHref(url)) return false
-  try {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
-    const landed = page.url()
-    const blocked = await pageLooksBlocked(page)
-    if (isBadPage(landed) || blocked) {
-      note?.(`연결 실패: ${siteOf(url)} · ${/chrome-error/i.test(landed) ? 'chrome-error' : blocked ? '접속불가' : siteOf(landed)}`)
-      return false
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
+      const landed = page.url()
+      const blocked = await pageLooksBlocked(page)
+      if (isBadPage(landed) || blocked) {
+        note?.(
+          `연결 실패: ${siteOf(url)} · ${/chrome-error/i.test(landed) ? 'chrome-error' : blocked ? '접속불가' : siteOf(landed)}`,
+        )
+        return false
+      }
+      return true
+    } catch (e) {
+      if (e?.name === 'AbortError') throw e
+      const msg = String(e?.message || e)
+      // 클릭·SPA와 goto 겹치면 interrupted — 이미 목적지면 OK, 아니면 재시도
+      if (/interrupted by another navigation/i.test(msg)) {
+        await sleep(350 + attempt * 250)
+        const landed = page.url()
+        if (samePlacePath(url, landed) && !isBadPage(landed) && !(await pageLooksBlocked(page))) {
+          return true
+        }
+        continue
+      }
+      if (isNetFail(e)) {
+        note?.(`연결 실패: ${siteOf(url)} · ${netCode(e)}`)
+        return false
+      }
+      throw e
     }
-    return true
-  } catch (e) {
-    if (e?.name === 'AbortError') throw e
-    if (isNetFail(e)) {
-      note?.(`연결 실패: ${siteOf(url)} · ${netCode(e)}`)
-      return false
-    }
-    throw e
   }
+  note?.(`연결 실패: ${siteOf(url)} · nav-interrupted`)
+  return false
 }
 
 // Naver Place "내 위치 확인" 팝업은 Chromium 권한 UI — 클릭 불가, grant으로 처리.
@@ -553,50 +579,67 @@ function mobilePlaceListUrl(query) {
   return `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
 }
 
-/** 필터로 목록이 비었는지 (조건에 맞는 업체가 없습니다). */
+/** 로딩 중 false empty 방지 — place 링크 또는 확정 빈문구만. */
 function placeListEmpty(page) {
   return page.evaluate(() => {
+    const places = document.querySelectorAll(
+      'a[href*="/place/"], a[href*="ader.naver"][href*="place"], li.UISbl',
+    ).length
+    if (places >= 2) return false
     const t = (document.body?.innerText || '').replace(/\s+/g, ' ')
-    if (/조건에 맞는 업체가 없습니다/.test(t)) return true
-    try {
-      const u = new URL(location.href)
-      if ([...u.searchParams.keys()].some((k) => /^filter/i.test(k))) {
-        const n = document.querySelectorAll('a[href*="/place/"], li.UISbl').length
-        if (n < 2 && /없습|결과\s*없|검색\s*결과\s*없/.test(t)) return true
-      }
-    } catch { /* */ }
-    return false
+    if (/로딩|불러오는|Loading/i.test(t) && places === 0) return false
+    return /조건에 맞는 업체가 없습니다/.test(t)
   }).catch(() => false)
 }
 
-/** URL의 filter* 제거하고 깨끗이 다시 연다. */
-async function clearPlaceListFilters(page, query, note, signal) {
+/** 'ok' | 'empty' | 'pending' */
+async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    checkAbort(signal)
+    const state = await page.evaluate(() => {
+      const places = document.querySelectorAll(
+        'a[href*="/place/"], a[href*="ader.naver"][href*="fu="], li.UISbl',
+      ).length
+      if (places >= 2) return 'ok'
+      const t = (document.body?.innerText || '').replace(/\s+/g, ' ')
+      if (/조건에 맞는 업체가 없습니다/.test(t)) return 'empty'
+      return 'pending'
+    }).catch(() => 'pending')
+    if (state === 'ok' || state === 'empty') return state
+    await sleep(350, signal)
+  }
+  return (await placeListEmpty(page)) ? 'empty' : 'ok'
+}
+
+/** 필터 없는 클린 list URL로만 연다 (칩·SPA 잔여 filter 제거). */
+async function openCleanPlaceList(page, query, note, signal) {
   const clean = mobilePlaceListUrl(query)
-  const cur = page.url()
-  if (/[?&]filter/i.test(cur) || (await placeListEmpty(page))) {
-    note?.(`목록 필터/빈결과 → 초기화 · ${query}`, false)
-    return gotoSafe(page, clean, 30000, note)
+  const cur = page.url() || ''
+  if (/m\.place\.naver\.com\/.*list/i.test(cur) && /[?&]filter/i.test(cur)) {
+    note?.(`목록 필터 제거 · ${query}`, false)
   }
-  // 눌린 칩이면 다시 눌러 해제
-  const toggled = await page.evaluate(() => {
-    const chips = [...document.querySelectorAll('button, a, [role="button"]')]
-    let n = 0
-    for (const el of chips) {
-      const pressed = el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true'
-      const t = (el.textContent || '').replace(/\s+/g, '')
-      if (pressed && /영업중|예약|쿠폰|휠체어|주차|배달|포장/.test(t)) {
-        el.click()
-        n++
-      }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!(await gotoSafe(page, clean, 30000, note))) {
+      await sleep(400 + attempt * 300, signal)
+      continue
     }
-    return n
-  }).catch(() => 0)
-  if (toggled > 0) {
-    await sleep(600, signal)
-    await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {})
+    // URL에 filter가 붙었으면 한 번 더 클린으로
+    if (/[?&]filter/i.test(page.url() || '')) {
+      note?.(`목록 필터 재제거 · ${query}`, false)
+      if (!(await gotoSafe(page, clean, 30000, note))) continue
+    }
+    const ready = await waitPlaceListReady(page, signal)
+    if (ready === 'ok') return true
+    if (ready === 'empty') {
+      await sleep(700, signal)
+      const again = await waitPlaceListReady(page, signal, 4000)
+      if (again === 'ok') return true
+      note?.(`플레이스 빈목록 확정 · ${query}`, false)
+      return false
+    }
   }
-  if (await placeListEmpty(page)) return gotoSafe(page, clean, 30000, note)
-  return true
+  return false
 }
 
 /** ader·광고사진「더보기」·에러페이지면 즉시 뒤로. */
@@ -617,49 +660,16 @@ async function escapeAderOrError(page, note) {
   return true
 }
 
-/** 모바일: 검색 → (펼쳐서 더보기) → 플레이스 목록. 카드「더보기」=ader 금지. */
+/** 모바일: 검색(쿠키) 후 항상 클린 list URL. 더보기/필터 칩 경로 안 탐. */
 async function openMobilePlaceList(human, page, query, note, signal) {
   const searched = await human.search('naver', query, { mobile: true, note })
-  if (!searched) return false
+  if (!searched) {
+    // 검색 실패해도 목록 직행 한 번
+    note?.(`검색 실패 → 목록 직행 · ${query}`, false)
+  }
   checkAbort(signal)
-  // 절대 일반「더보기」클릭 금지 — 광고 캐러셀 clid=image_more → ader → ERR_FAILED
-  const clicked = await page.evaluate(() => {
-    const nodes = [...document.querySelectorAll('a[href], button, span, div[role="button"]')]
-    const listHref = nodes.find((n) => {
-      const h = n.href || n.getAttribute?.('href') || ''
-      return /m\.place\.naver\.com\/[^?\s]*list/i.test(h) && !/ader\.naver/i.test(h)
-    })
-    if (listHref) {
-      listHref.click()
-      return 'list'
-    }
-    const expand = nodes.find((n) => {
-      const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
-      if (t !== '펼쳐서 더보기') return false
-      const card = n.closest?.('li, article, .bx, [class*="item"]')
-      if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
-      const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
-      if (/ader\.naver|adcr\.naver|clid=image|\/photo|booking/i.test(href)) return false
-      return true
-    })
-    if (expand) {
-      expand.click()
-      return 'expand'
-    }
-    return ''
-  }).catch(() => '')
-  if (clicked) {
-    await sleep(700 + Math.floor(Math.random() * 400), signal)
-    await page.waitForLoadState('domcontentloaded', { timeout: 12000 }).catch(() => {})
-    await escapeAderOrError(page, note)
-  }
-  if (/m\.place\.naver\.com\/.*list/i.test(page.url())) {
-    if (await placeListEmpty(page)) return clearPlaceListFilters(page, query, note, signal)
-    return true
-  }
-  if (!(await gotoSafe(page, mobilePlaceListUrl(query), 30000, note))) return false
-  if (await placeListEmpty(page)) return clearPlaceListFilters(page, query, note, signal)
-  return true
+  await escapeAderOrError(page, note)
+  return openCleanPlaceList(page, query, note, signal)
 }
 
 /** m.place 목록은 body.prevent_scroll → #_list_scroll_container(.ir3Ik)만 스크롤됨. */
@@ -993,7 +1003,7 @@ function usableLinks(links, visited) {
   return links
     .filter((h) => !isAdHref(h) && !isJunkHref(h) && !visited.has(h))
     .filter((h) => !/google\.[a-z.]+\/(maps|aclk|advanced_search|advanced_image_search)/.test(h))
-    .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver|help\.pay\.naver|help\.naver/.test(h))
+    .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver|help\.pay\.naver|help\.naver|shopping\.naver|smartstore\.naver|msearch\.shopping/i.test(h))
 }
 
 function pickOpenHref(links, visited, rng) {
@@ -1204,23 +1214,13 @@ export async function warm(params, api) {
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
         if (await human.bailIfJunk()) continue
         if (await placeListEmpty(page)) {
-          await clearPlaceListFilters(page, query, note, signal)
-        }
-        await page.waitForFunction(() => {
-          if (/조건에 맞는 업체가 없습니다/.test(document.body?.innerText || '')) return true
-          const as = document.querySelectorAll('a[href]')
-          for (const a of as) {
-            const h = a.href || ''
-            if (/\/place\/\d+/.test(h)) return true
-            if (/ader\.naver/.test(h) && /place|fu=/.test(h)) return true
+          // openClean 후에도 비면 재시도 1회
+          if (!(await openCleanPlaceList(page, query, note, signal))) {
+            actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: 0, empty: true })
+            note(`플레이스 빈목록 · ${query}`, false)
+            await sleep(between(rng, 400, 800), signal)
+            continue
           }
-          return false
-        }, { timeout: 8000 }).catch(() => {})
-        if (await placeListEmpty(page)) {
-          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: 0, empty: true })
-          note(`플레이스 빈목록 · ${query}`, false)
-          await sleep(between(rng, 400, 800), signal)
-          continue
         }
         // 목표가 있으면 목표 일반만. 없으면 아무 일반도 안 들어감(다른 업체 진입 금지).
         const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null

@@ -61,20 +61,28 @@ export function isAdHref(href) {
 }
 
 export function isLoginHref(href) {
-  return /nid\.naver\.com\/nidlogin|accounts\.google\.com\/.+\/signin|accounts\.google\.com\/ServiceLogin/i.test(
+  return /nid\.naver\.com(?:\/|$)|accounts\.google\.com\/.+\/signin|accounts\.google\.com\/ServiceLogin/i.test(
     href || '',
   )
 }
 
-// 고객센터·계정·정책·동의·헬프 — 클릭/체류 금지
+/** 쇼핑·스마트스토어 — 로그인 유도·쿠키봇 무관. */
+export function isShoppingHref(href) {
+  return /shopping\.naver\.com|smartstore\.naver\.com|msearch\.shopping|cr\.shopping\.naver|order\.naver\.com|pay\.naver\.com/i.test(
+    href || '',
+  )
+}
+
+// 고객센터·계정·정책·동의·헬프·쇼핑·로그인 — 클릭/체류 금지
 export function isJunkHref(href) {
   if (!href) return true
   if (/^chrome-error:|^chrome:\/\//i.test(href)) return true
   if (isLoginHref(href)) return true
+  if (isShoppingHref(href)) return true
   // 구글 봇/캡차·동의·계정·헬프·고급검색 — 클릭/체류 금지
   if (/google\.[^/\s]+\/sorry|ipv4\.google\.com\/sorry|recaptcha|captcha/i.test(href)) return true
   if (/google\.[^/\s]+\/advanced_search|google\.[^/\s]+\/advanced_image_search/i.test(href)) return true
-  return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|help\.pay\.naver|m\.help\.pay\.naver|pay\.naver\.com\/(?:faq|help)|nid\.naver\.com\/.+\/help|customerservice|customer.?center|고객센터|support\.naver|help\.google|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)|adssettings\.google|chrome\.google\.com\/webstore/i.test(
+  return /support\.google\.com|accounts\.google\.com|policies\.google\.com|consent\.google|myaccount\.google|safebrowsing\.google|help\.naver\.com|help\.pay\.naver|m\.help\.pay\.naver|nid\.naver\.com\/.+\/help|customerservice|customer.?center|고객센터|support\.naver|help\.google|google\.[^/\s]+\/(?:intl\/[^/]+\/)?(?:support|policies|account|help)|adssettings\.google|chrome\.google\.com\/webstore/i.test(
     href,
   )
 }
