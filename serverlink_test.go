@@ -154,3 +154,17 @@ func TestNoAPIKeyNoRegister(t *testing.T) {
 		t.Fatal("네트워크가 나갔다")
 	}
 }
+
+func TestMarkExecutedReportsSaveFailure(t *testing.T) {
+	base := t.TempDir()
+	blocker := filepath.Join(base, "file")
+	os.WriteFile(blocker, []byte("x"), 0o600)
+	// 디렉터리 자리에 파일이 있어 저장할 수 없다
+	l := newServerLink(filepath.Join(blocker, "sub"), http.DefaultClient, "http://unused", func() string { return "" }, "dev")
+	if err := l.markExecuted("c1"); err == nil {
+		t.Fatal("저장 실패가 보고돼야 한다")
+	}
+	if !l.wasExecuted("c1") {
+		t.Fatal("메모리에는 남아야 한다")
+	}
+}

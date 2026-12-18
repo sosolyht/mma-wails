@@ -93,20 +93,20 @@ func (l *serverLink) save() error {
 	return os.Rename(tmp, l.path())
 }
 
-func (l *serverLink) markExecuted(id string) {
+func (l *serverLink) markExecuted(id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.load()
 	for _, e := range l.executed {
 		if e == id {
-			return
+			return nil
 		}
 	}
 	l.executed = append(l.executed, id)
 	if n := len(l.executed); n > executedKeep {
 		l.executed = append([]string(nil), l.executed[n-executedKeep:]...)
 	}
-	_ = l.save()
+	return l.save()
 }
 
 func (l *serverLink) wasExecuted(id string) bool {
