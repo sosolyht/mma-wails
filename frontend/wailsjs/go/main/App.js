@@ -86,6 +86,10 @@ export function FinishCycleThenStop() {
   return window['go']['main']['App']['FinishCycleThenStop']();
 }
 
+export function GetAutostart() {
+  return window['go']['main']['App']['GetAutostart']();
+}
+
 export function Headless() {
   return window['go']['main']['App']['Headless']();
 }
@@ -164,6 +168,10 @@ export function SaveRegion(arg1) {
 
 export function SetApiKey(arg1) {
   return window['go']['main']['App']['SetApiKey'](arg1);
+}
+
+export function SetAutostart(arg1) {
+  return window['go']['main']['App']['SetAutostart'](arg1);
 }
 
 export function SetHeadless(arg1) {

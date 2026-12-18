@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {ApiKeyMasked, ProxyBandwidth, WarmRandomKeywords} from '../wailsjs/go/main/App';
+import {ApiKeyMasked, GetAutostart, ProxyBandwidth, SetAutostart, WarmRandomKeywords} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {capitalize, dateText} from './format';
 
@@ -9,12 +9,20 @@ export default function Settings({account, connection, headless, onMode}: {
     const [key, setKey] = useState('');
     const [keywords, setKeywords] = useState<string[]>([]);
     const [bw, setBw] = useState<main.ProxyBandwidth>();
+    const [autostart, setAutostart] = useState(true);
+    const [autostartError, setAutostartError] = useState('');
 
     useEffect(() => {
         ApiKeyMasked().then(setKey).catch(() => {});
         WarmRandomKeywords().then((list) => setKeywords(list ?? [])).catch(() => {});
         ProxyBandwidth().then(setBw).catch(() => {});
+        GetAutostart().then(setAutostart).catch(() => {});
     }, []);
+
+    const toggleAutostart = (on: boolean) => {
+        setAutostartError('');
+        SetAutostart(on).then(() => setAutostart(on)).catch((e) => setAutostartError(`${e}`));
+    };
 
     return (
         <section className="sheet settings-sheet">
@@ -26,6 +34,17 @@ export default function Settings({account, connection, headless, onMode}: {
                     <button aria-pressed={!headless} onClick={() => onMode(false)}>창 보기</button>
                     <button aria-pressed={headless} onClick={() => onMode(true)}>창 없이</button>
                 </span>
+            </div>
+
+            <div className="setting">
+                <div>
+                    <h2>자동 실행</h2>
+                    <p className="hint">{autostartError || '로그인하면 최소화된 채로 켜집니다'}</p>
+                </div>
+                <label className="state">
+                    <input type="checkbox" checked={autostart} onChange={(e) => toggleAutostart(e.target.checked)}/>
+                    Windows 시작 시 자동 실행 (최소화)
+                </label>
             </div>
 
             <div className="setting">

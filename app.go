@@ -45,6 +45,7 @@ type App struct {
 	blocked   atomic.Bool  // 서버가 이 PC를 차단했다. 새 실행만 막는다
 	hbFailing bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
 	cmd       commandState // 서버가 내려준 원격 명령과 보낼 ack
+	auto      *autostart   // 로그온 자동 실행 작업 (autostart.go)
 }
 
 func NewApp() *App {
@@ -58,6 +59,7 @@ func NewApp() *App {
 		lp:      newLightning(),
 		upd:     newUpdater(),
 	}
+	a.auto = newAutostart(func(m string) { a.log.add("", m) })
 	a.ab = newAntibrowClient(root, loadAPIKey)
 	a.log.secret = loadAPIKey
 	a.ab.note = a.log.note
@@ -81,6 +83,7 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	go cleanUpdate()
+	go a.auto.ensure(a.store.autostartOn()) // schtasks 를 부르므로 시작을 막지 않게 따로
 	a.log.sink = func(e LogEntry) {
 		runtime.EventsEmit(ctx, "activity", e)
 		if e.Error {

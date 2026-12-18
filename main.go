@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -15,12 +16,18 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 
+	state := options.Normal
+	if startMinimized(os.Args) {
+		state = options.Minimised // 로그온 자동 실행: 스플래시·업데이트는 그대로 돈다
+	}
+
 	err := wails.Run(&options.App{
-		Title:     appName,
-		Width:     windowWidth,
-		Height:    windowHeight,
-		MinWidth:  windowMinWidth,
-		MinHeight: windowMinHeight,
+		Title:            appName,
+		Width:            windowWidth,
+		Height:           windowHeight,
+		MinWidth:         windowMinWidth,
+		MinHeight:        windowMinHeight,
+		WindowStartState: state,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

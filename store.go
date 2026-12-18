@@ -13,8 +13,9 @@ type store struct {
 
 	mu    sync.Mutex
 	state struct {
-		Headless         bool `json:"headless"`
-		WarmConcurrency  int  `json:"warmConcurrency"`
+		Headless        bool `json:"headless"`
+		WarmConcurrency int  `json:"warmConcurrency"`
+		AutostartOff    bool `json:"autostartOff"` // 기본 켜짐: 끈 사람만 true
 	}
 }
 
@@ -74,5 +75,18 @@ func (s *store) setWarmConcurrency(n int) error {
 		n = 10
 	}
 	s.state.WarmConcurrency = n
+	return s.save()
+}
+
+func (s *store) autostartOn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.state.AutostartOff
+}
+
+func (s *store) setAutostart(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.AutostartOff = !on
 	return s.save()
 }

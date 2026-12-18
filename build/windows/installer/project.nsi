@@ -103,11 +103,18 @@ Section
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
 
+    # Logon auto-start (hidden, highest privileges). Same task name as the app: MmaApp
+    nsExec::Exec 'schtasks /Create /TN MmaApp /TR "\"$INSTDIR\${PRODUCT_EXECUTABLE}\" --minimized" /SC ONLOGON /RL HIGHEST /F'
+    Pop $0
+
     !insertmacro wails.writeUninstaller
 SectionEnd
 
 Section "uninstall"
     !insertmacro wails.setShellContext
+
+    nsExec::Exec 'schtasks /Delete /TN MmaApp /F'
+    Pop $0
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 

@@ -42,3 +42,16 @@ func (a *App) LogError(message string) {
 func (a *App) SystemUsage() Usage {
 	return a.usage.read()
 }
+
+// GetAutostart 는 Windows 로그온 때 자동 실행(최소화) 설정이다. 기본 켜짐.
+func (a *App) GetAutostart() bool {
+	return a.store.autostartOn()
+}
+
+// SetAutostart 는 설정을 저장하고 작업 스케줄러의 MmaApp 작업을 만들거나 지운다.
+func (a *App) SetAutostart(on bool) error {
+	if err := a.auto.set(on); err != nil {
+		return a.log.failed("", "자동 실행 설정", err)
+	}
+	return a.log.failed("", "자동 실행 설정", a.store.setAutostart(on))
+}

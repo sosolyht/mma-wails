@@ -44,6 +44,8 @@ export function FetchLightningProxies(arg1:main.LightningRequest):Promise<main.P
 
 export function FinishCycleThenStop():Promise<void>;
 
+export function GetAutostart():Promise<boolean>;
+
 export function Headless():Promise<boolean>;
 
 export function ImportProfile():Promise<string>;
@@ -83,6 +85,8 @@ export function ResumeProfile(arg1:string):Promise<void>;
 export function SaveRegion(arg1:main.Region):Promise<main.Region>;
 
 export function SetApiKey(arg1:string):Promise<void>;
+
+export function SetAutostart(arg1:boolean):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
 
