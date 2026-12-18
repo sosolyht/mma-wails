@@ -801,3 +801,121 @@ func TestResumeFailedCycleRestRetriesSameNumber(t *testing.T) {
 		t.Fatalf("cycle numbers run = %v, want [1 2]", got)
 	}
 }
+
+func (rig *repeatRig) logCount(sub string) int {
+	n := 0
+	for _, e := range rig.a.log.entries() {
+		if strings.Contains(e.Message, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestResumeErrRunningEndsSilently(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	before := saveResting(t, rig, 3)
+	rig.a.warm.busy = true // another run owns the slot
+	rig.a.resumeRepeat()
+	if sl := rig.clock.slept(); len(sl) != 0 {
+		t.Fatalf("retried: %v", sl)
+	}
+	if rig.logCount("이어가기 건너뜀: 다른 작업이 실행 중") != 1 || rig.errCount("") != 0 {
+		t.Fatalf("log=%v alerts=%v", rig.a.log.entries(), rig.errs)
+	}
+	if w := rig.a.RepeatState(); w.RepeatError != "" {
+		t.Fatalf("RepeatError = %q", w.RepeatError)
+	}
+	after, err := os.ReadFile(rig.path)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("file touched: %v", err)
+	}
+}
+
+// resumeWaiting starts a resume whose targets always fail transiently and
+// returns once it sleeps between tries; the channel closes when resume ends.
+func resumeWaiting(t *testing.T, rig *repeatRig) chan struct{} {
+	t.Helper()
+	saveResting(t, rig, 3)
+	rig.clock.block = make(chan struct{})
+	ended := make(chan struct{})
+	go func() { rig.a.resumeRepeat(); close(ended) }()
+	select {
+	case <-rig.clock.block:
+	case <-time.After(5 * time.Second):
+		t.Fatal("resume never waited")
+	}
+	return ended
+}
+
+func waitClosed(t *testing.T, c chan struct{}) {
+	t.Helper()
+	select {
+	case <-c:
+	case <-time.After(2 * time.Second):
+		t.Fatal("not ended promptly")
+	}
+}
+
+func transientTargets() func(string) ([]warmTask, string, error) {
+	return func(string) ([]warmTask, string, error) {
+		return nil, "", errors.New("dial tcp: network is unreachable")
+	}
+}
+
+func TestStartRefusedWhileResuming(t *testing.T) {
+	rig := newRepeatRig(t, transientTargets())
+	ended := resumeWaiting(t, rig)
+	if w := rig.a.RepeatState(); w.Phase != "resuming" || !w.Repeat {
+		t.Fatalf("state = %+v, want resuming", w)
+	}
+	const want = "이어가기 대기 중입니다. 중지하려면 중지를 누르세요"
+	if err := rig.a.StartRepeat("r1", 3, 30); err == nil || err.Error() != want {
+		t.Fatalf("StartRepeat err = %v", err)
+	}
+	if err := rig.a.StartWarmup("r1", nil); err == nil || err.Error() != want {
+		t.Fatalf("StartWarmup err = %v", err)
+	}
+	rig.a.StopRepeat()
+	waitClosed(t, ended)
+}
+
+func TestStopCancelsResumeWait(t *testing.T) {
+	rig := newRepeatRig(t, transientTargets())
+	ended := resumeWaiting(t, rig)
+	rig.a.StopRepeat()
+	waitClosed(t, ended)
+	fileGone(t, rig.path)
+	if rig.logCount("반복 중지") != 1 || rig.errCount("") != 0 {
+		t.Fatalf("log=%v alerts=%v", rig.a.log.entries(), rig.errs)
+	}
+	if w := rig.a.RepeatState(); w.Phase != "idle" || w.Repeat || w.RepeatError != "" {
+		t.Fatalf("state = %+v", w)
+	}
+}
+
+func TestStopDuringFailedTargetFetchNoAlert(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	rig := newRepeatRig(t, func(string) ([]warmTask, string, error) {
+		once.Do(func() { entered <- struct{}{}; <-release })
+		return nil, "", errors.New("dial tcp: network is unreachable")
+	})
+	saveResting(t, rig, 3)
+	ended := make(chan struct{})
+	go func() { rig.a.resumeRepeat(); close(ended) }()
+	<-entered
+	if w := rig.a.RepeatState(); w.Phase != "resuming" || w.CycleTotal != 0 && w.Label == "" {
+		t.Fatalf("during fetch state = %+v, want resuming", w)
+	}
+	rig.a.StopRepeat()
+	close(release)
+	waitClosed(t, ended)
+	if rig.errCount("") != 0 || rig.logCount("이어가기 대기") != 0 {
+		t.Fatalf("log=%v alerts=%v", rig.a.log.entries(), rig.errs)
+	}
+	if len(rig.clock.slept()) != 0 {
+		t.Fatal("retried after stop")
+	}
+	fileGone(t, rig.path)
+}

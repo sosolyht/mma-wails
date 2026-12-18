@@ -222,6 +222,9 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 	if a.blocked.Load() {
 		return errBlocked
 	}
+	if a.resumingNow() {
+		return errResuming
+	}
 	a.warm.mu.Lock()
 	if a.warm.busy {
 		a.warm.mu.Unlock()

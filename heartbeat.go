@@ -16,7 +16,7 @@ const (
 // workStatus 는 하트비트로 서버에 알리는 "지금 하는 일".
 // 시각은 Unix 밀리초, 모르면 0.
 type workStatus struct {
-	Phase        string `json:"phase"` // idle | running | resting
+	Phase        string `json:"phase"` // idle | running | resting | starting | resuming
 	Label        string `json:"label"`
 	Repeat       bool   `json:"repeat"`
 	Cycle        int    `json:"cycle"`

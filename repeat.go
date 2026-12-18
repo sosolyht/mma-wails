@@ -37,6 +37,7 @@ const (
 
 var (
 	errRunning        = errors.New("이미 실행 중입니다")
+	errResuming       = errors.New("이어가기 대기 중입니다. 중지하려면 중지를 누르세요")
 	errRepeatStopped  = errors.New("시작하는 중에 중지되었습니다")
 	errAntibrowNoKey  = errors.New("Antibrow API 키가 없습니다")
 	errNoRepeatTarget = errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
@@ -63,6 +64,10 @@ type repeatJob struct {
 	mu       sync.Mutex
 	on       bool
 	starting bool // on, but beginRepeat is still fetching targets: no saves yet
+	resuming bool // resumeRepeat is trying (fetching or waiting between tries)
+	resumeCancel context.CancelFunc
+	resumeCycle  int // the saved cycle/cycles, shown while resuming
+	resumeCycles int
 	stopping bool // stop/finish cleared the file: no more saves
 	sched    *schedule
 	cancel   context.CancelFunc
@@ -119,6 +124,14 @@ func (a *App) repeatDeps() {
 	}
 }
 
+// resumingNow: resume is trying and no repeat has started yet. New starts are
+// refused then (errResuming) so they don't race the resume for the slot.
+func (a *App) resumingNow() bool {
+	a.rep.mu.Lock()
+	defer a.rep.mu.Unlock()
+	return a.rep.resuming && !a.rep.on
+}
+
 func (a *App) repeatOn() bool {
 	a.rep.mu.Lock()
 	defer a.rep.mu.Unlock()
@@ -165,6 +178,9 @@ func (a *App) StartRepeat(regionID string, cycles, restMin int) error {
 	}
 	if cycles < 0 {
 		return errors.New("사이클 수가 잘못되었습니다")
+	}
+	if a.resumingNow() {
+		return errResuming
 	}
 	if a.currentWork().Phase != "idle" {
 		return errRunning
@@ -238,8 +254,8 @@ func (a *App) beginRepeat(s *schedule) error {
 	}
 
 	r.mu.Lock()
-	if err == nil && (r.stopping || ctx.Err() != nil) {
-		err = errRepeatStopped
+	if r.stopping || ctx.Err() != nil {
+		err = errRepeatStopped // a stop wins over any fetch error: no alert after it
 	}
 	if err != nil {
 		done := r.done
@@ -296,7 +312,26 @@ func (a *App) resumeRepeat() {
 	if base == nil {
 		base = context.Background()
 	}
+	// Own ctx: StopRepeat cancels the waits between tries.
+	ctx, cancel := context.WithCancel(base)
+	defer cancel()
+	r.mu.Lock()
+	if r.on || r.resuming {
+		r.mu.Unlock()
+		return
+	}
+	r.resuming, r.resumeCancel = true, cancel
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.resuming, r.resumeCancel = false, nil
+		r.mu.Unlock()
+		a.emitRepeat()
+	}()
 	for try := 1; ; try++ {
+		if ctx.Err() != nil {
+			return
+		}
 		s, err := loadSchedule(r.file())
 		if err != nil {
 			a.resumeFailed("schedule.json 을 읽을 수 없습니다: "+err.Error(), false)
@@ -319,7 +354,14 @@ func (a *App) resumeRepeat() {
 			s.Retry = true // nothing finished yet: the next run is cycle 1
 		}
 		crashed := s.Phase == "running"
+		r.mu.Lock()
+		r.resumeCycle, r.resumeCycles = s.Cycle, s.Cycles
+		r.mu.Unlock()
+		a.emitRepeat()
 		err = a.beginRepeat(s)
+		if err != nil && ctx.Err() != nil {
+			return // stopped while trying: StopRepeat already logged and deleted
+		}
 		switch {
 		case err == nil:
 			cyc := fmt.Sprintf("사이클 %d/%s", s.Cycle, cyclesText(s.Cycles))
@@ -330,6 +372,10 @@ func (a *App) resumeRepeat() {
 			}
 			return
 		case errors.Is(err, errRepeatStopped):
+			return
+		case errors.Is(err, errRunning):
+			// another run owns the slot (and maybe the file): leave both alone
+			a.log.add("", "반복 이어가기 건너뜀: 다른 작업이 실행 중")
 			return
 		case fatalRepeatErr(err):
 			a.resumeFailed(err.Error(), true)
@@ -342,7 +388,7 @@ func (a *App) resumeRepeat() {
 			a.resumeFailed(fmt.Sprintf("네트워크 등 일시 오류(%s), 다음에 켤 때 다시 시도", err.Error()), false)
 			return
 		}
-		if r.sleep(base, resumeGap) != nil {
+		if r.sleep(ctx, resumeGap) != nil {
 			return
 		}
 	}
@@ -626,14 +672,17 @@ func (a *App) repeatHooks() cycleHooks {
 func (a *App) StopRepeat() {
 	r := &a.rep
 	r.mu.Lock()
-	on, label := r.on, r.label
+	on, label, resuming, cancelResume := r.on, r.label, r.resuming, r.resumeCancel
 	a.clearLocked()
 	if !on {
 		r.stopping = false
 	}
 	r.mu.Unlock()
+	if cancelResume != nil {
+		cancelResume()
+	}
 	a.stopWarm()
-	if on {
+	if on || resuming {
 		a.log.add("", "반복 중지: "+label)
 	}
 }
@@ -690,6 +739,19 @@ func (a *App) repeatStatus() (workStatus, bool) {
 	r := &a.rep
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.starting || (r.resuming && !r.on) {
+		// still fetching targets / waiting to retry: no label or counts yet
+		w := workStatus{Phase: "starting", Repeat: true}
+		if r.resuming {
+			w.Phase = "resuming"
+		}
+		if r.sched != nil {
+			w.Cycle, w.Cycles = r.sched.Cycle, r.sched.Cycles
+		} else {
+			w.Cycle, w.Cycles = r.resumeCycle, r.resumeCycles
+		}
+		return w, true
+	}
 	if !r.on || r.sched == nil {
 		return workStatus{}, false
 	}
