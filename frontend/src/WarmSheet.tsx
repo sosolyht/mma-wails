@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {StartWarmup, StopWarmup} from '../wailsjs/go/main/App';
+import {FinishCycleThenStop, RepeatState, StartRepeat, StartWarmup, StopRepeat, StopWarmup} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
+import ConfirmModal from './ConfirmModal';
+import {repeatActive, repeatLines, type RepeatStatus} from './repeatFormat';
 import './WarmSheet.css';
 
 type ProfileLite = {uuid?: string, name?: string, group?: string};
@@ -52,7 +54,7 @@ const rosterFor = (target: WarmTarget, profiles: ProfileLite[], regions: RegionL
     }));
 };
 
-export default function WarmSheet({target, profiles, regions, concurrencyLimit, onClose, onError, onBusy}: {
+export default function WarmSheet({target, profiles, regions, concurrencyLimit, onClose, onError, onBusy, onRepeatActive}: {
     target: WarmTarget | null,
     profiles: ProfileLite[],
     regions: RegionLite[],
@@ -60,8 +62,20 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
     onClose: () => void,
     onError: (msg: string) => void,
     onBusy?: (busy: boolean) => void,
+    // 앱이 켜질 때 반복이 이미 돌고 있으면 알려서 창을 열게 한다
+    onRepeatActive?: () => void,
 }) {
-    const [busy, setBusy] = useState(false);
+    const [busyLocal, setBusy] = useState(false);
+    const [rep, setRep] = useState<RepeatStatus | null>(null);
+    const [now, setNow] = useState(() => Date.now());
+    const [repeatOn, setRepeatOn] = useState(false);
+    const [infinite, setInfinite] = useState(false);
+    const [cycleN, setCycleN] = useState('3');
+    const [restMin, setRestMin] = useState('60');
+    const [starting, setStarting] = useState(false);
+    const [askStop, setAskStop] = useState(false);
+    const repActive = repeatActive(rep);
+    const busy = busyLocal || repActive || starting;
     const [stopping, setStopping] = useState(false);
     const [minimized, setMinimized] = useState(false);
     const [outcome, setOutcome] = useState<Outcome>('idle');
@@ -73,6 +87,56 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
     useEffect(() => {
         onBusy?.(busy);
     }, [busy, onBusy]);
+
+    // 반복 상태: 켜질 때 한 번 읽고, 이후 이벤트로 맞춘다
+    useEffect(() => {
+        let alive = true;
+        const apply = (w: RepeatStatus) => {
+            if (!alive) return;
+            setRep(w);
+            setNow(Date.now());
+        };
+        const read = () => RepeatState().then((w) => {
+            if (alive && w) apply(w as unknown as RepeatStatus);
+        }).catch(() => {});
+        const off = EventsOn('repeat:state', (w: RepeatStatus) => {
+            apply(w);
+            // 이벤트에는 실패 사유가 없다: 멈췄으면 한 번 더 읽어 사유를 가져온다
+            if (w.phase === 'idle') read();
+        });
+        read();
+        return () => {
+            alive = false;
+            off();
+        };
+    }, []);
+
+    // 이미 돌고 있는 반복을 처음 보면 창을 연다 (target 이 없을 때만 App 이 반응)
+    const announced = useRef(false);
+    useEffect(() => {
+        if (repActive && !announced.current) {
+            announced.current = true;
+            if (!target) onRepeatActive?.();
+        }
+        if (!repActive) announced.current = false;
+    }, [repActive, target, onRepeatActive]);
+
+    // 남은 분이 이벤트 사이에도 줄어들게 30초마다 다시 그린다
+    useEffect(() => {
+        if (!repActive) return;
+        const t = setInterval(() => setNow(Date.now()), 30000);
+        return () => clearInterval(t);
+    }, [repActive]);
+
+    useEffect(() => {
+        if (!repActive) setStopping(false);
+    }, [repActive]);
+
+    // 새 사이클이 시작되면 목록을 대기로 되돌린다
+    const repCycle = rep?.phase === 'running' ? rep.cycle : 0;
+    useEffect(() => {
+        if (repCycle > 0) setJobs((prev) => prev.map((j) => ({...j, phase: 'queued', message: undefined})));
+    }, [repCycle]);
 
     useEffect(() => {
         return EventsOn('warm:progress', (p: WarmProgress) => {
@@ -178,8 +242,22 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
 
     const start = async () => {
         if (!target) return;
+        const cycles = infinite ? 0 : Math.floor(Number(cycleN));
+        const rest = Math.floor(Number(restMin));
+        const useRepeat = repeatOn && target.kind !== 'profiles';
+        if (useRepeat) {
+            if (!infinite && !(cycles >= 1)) {
+                onError('사이클 수는 1 이상이어야 합니다');
+                return;
+            }
+            if (!(rest >= 5)) {
+                onError('휴식은 5분 이상이어야 합니다');
+                return;
+            }
+        }
         const limit = concurrencyLimit && concurrencyLimit > 0 ? concurrencyLimit : 0;
-        if (limit > 0 && jobMeta.total > limit) {
+        // 반복은 한도보다 많으면 사이클마다 한도까지만 돌므로 막지 않는다 (사이클 1 은 한 번 실행이라 막는다)
+        if (limit > 0 && jobMeta.total > limit && !(useRepeat && cycles !== 1)) {
             onError(`동시실행 한도가 ${limit}개입니다`);
             return;
         }
@@ -189,8 +267,11 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
         setOutcome('run');
         setJobs((prev) => prev.map((j) => ({...j, phase: 'queued', message: undefined})));
         setJobMeta((m) => ({...m, status: '프록시 갈아엎는중'}));
+        if (useRepeat) setStarting(true);
         try {
-            if (target.kind === 'profiles') {
+            if (useRepeat) {
+                await StartRepeat(target.kind === 'all' ? '*' : target.id, cycles, rest);
+            } else if (target.kind === 'profiles') {
                 await StartWarmup('*', target.names);
             } else {
                 await StartWarmup(target.kind === 'all' ? '*' : target.id, []);
@@ -201,12 +282,19 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
             setBusy(false);
             setOutcome('idle');
             setJobMeta((m) => ({...m, status: ''}));
+        } finally {
+            setStarting(false);
         }
     };
 
     const stop = () => {
         setStopping(true);
-        StopWarmup();
+        if (repActive) StopRepeat();
+        else StopWarmup();
+    };
+
+    const finishCycle = () => {
+        FinishCycleThenStop();
     };
 
     const dismiss = () => {
@@ -221,9 +309,14 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
 
     const doneN = jobs.filter((j) => terminal(j.phase)).length;
     const failN = jobs.filter((j) => j.phase === 'failed').length;
-    const pct = jobMeta.total ? Math.round((doneN / jobMeta.total) * 100) : 0;
+    const pct = repActive && rep && rep.cycleTotal > 0
+        ? Math.round((rep.cycleDone / rep.cycleTotal) * 100)
+        : jobMeta.total ? Math.round((doneN / jobMeta.total) * 100) : 0;
     const label = jobMeta.label || (target.kind === 'all' ? '전체 봇 시작' : target.kind === 'region' ? target.name : '봇 시작');
-    const statusText = outcome === 'run'
+    const statusText = repActive
+        ? (rep?.phase === 'resting' ? '휴식 중' : rep?.phase === 'starting' ? '시작하는 중…'
+            : rep?.phase === 'resuming' ? '이어가기 대기 중…' : stopping ? '중지 중' : '반복 중')
+        : outcome === 'run'
         ? (stopping ? '중지 중' : (jobMeta.status?.includes('프록시') ? '프록시' : '실행 중'))
         : outcome === 'done' ? '완료'
             : outcome === 'failed' ? '실패'
@@ -232,6 +325,13 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
 
     return (
         <>
+            <ConfirmModal open={askStop} title="반복 중지" danger confirmLabel="중지"
+                          message="반복을 멈추고 돌고 있는 브라우저를 모두 끕니다. 남은 사이클은 하지 않습니다."
+                          onCancel={() => setAskStop(false)}
+                          onConfirm={() => {
+                              setAskStop(false);
+                              stop();
+                          }}/>
             {!minimized && (
                 <div className="warm-modal-back" role="presentation" onClick={dismiss}>
                     <div className="warm-modal" role="dialog" aria-modal="true"
@@ -239,18 +339,55 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                          onClick={(e) => e.stopPropagation()}>
                         <div className="warm-sheet-head">
                             <h2>{label}</h2>
-                            <span className={'warm-badge' + (outcome === 'run' ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
+                            <span className={'warm-badge' + ((outcome === 'run' || repActive) ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
                                 {statusText}
                             </span>
                             {!busy && outcome === 'idle' && (
                                 <button type="button" className="act start" disabled={!jobMeta.total} onClick={start}>시작</button>
                             )}
-                            {busy && <button type="button" className="act danger" disabled={stopping} onClick={stop}>중지</button>}
+                            {repActive && (rep?.phase === 'running') && (
+                                <button type="button" className="act" disabled={stopping} onClick={finishCycle}
+                                        title="지금 사이클이 끝나면 쉬지 않고 멈춥니다">이번 사이클까지</button>
+                            )}
+                            {busy && <button type="button" className="act danger" disabled={stopping}
+                                             onClick={repActive ? () => setAskStop(true) : stop}>중지</button>}
                             <button type="button" className="act" onClick={dismiss}
                                     title={busy ? '작업은 계속되고, 아래 표시로 다시 열 수 있습니다' : undefined}>
                                 {busy ? '숨기기' : '닫기'}
                             </button>
                         </div>
+                        {!busy && outcome === 'idle' && target.kind !== 'profiles' && (
+                            <div className="warm-repeat">
+                                <label className="warm-check">
+                                    <input type="checkbox" checked={repeatOn} disabled={busy}
+                                           onChange={(e) => setRepeatOn(e.target.checked)}/>
+                                    반복
+                                </label>
+                                {repeatOn && (
+                                    <>
+                                        <label className="warm-conc">사이클
+                                            <input type="number" min={1} step={1} value={cycleN} disabled={infinite || busy}
+                                                   onChange={(e) => setCycleN(e.target.value)}/>
+                                        </label>
+                                        <label className="warm-check">
+                                            <input type="checkbox" checked={infinite} disabled={busy}
+                                                   onChange={(e) => setInfinite(e.target.checked)}/>
+                                            무한
+                                        </label>
+                                        <label className="warm-conc">휴식(분)
+                                            <input type="number" min={5} step={1} value={restMin} disabled={busy}
+                                                   onChange={(e) => setRestMin(e.target.value)}/>
+                                        </label>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                        {repActive && rep && (
+                            <div className="warm-repeat-info">
+                                {repeatLines(rep, now).map((l, i) => <p key={i}>{l}</p>)}
+                            </div>
+                        )}
+                        {!repActive && rep?.repeatError && <p className="error">{rep.repeatError}</p>}
                         <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>
                         <p className="hint warm-meta">
                             {jobMeta.status && outcome === 'run' ? <>{jobMeta.status} · </> : null}
@@ -275,14 +412,15 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                 <div className={'warm-dock' + (busy ? ' run' : '')}>
                     <button type="button" className="warm-dock-main" onClick={() => setMinimized(false)}
                             title="봇 진행 창 다시 열기">
-                        <span className={'warm-badge' + (outcome === 'run' ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
+                        <span className={'warm-badge' + ((outcome === 'run' || repActive) ? (stopping ? ' stop' : ' run') : outcome === 'done' ? ' ok' : '')}>
                             {statusText}
                         </span>
                         <b>{label}</b>
                         <span className="hint">{doneN}/{jobMeta.total}{failN > 0 ? ` · 실패 ${failN}` : ''}</span>
                     </button>
                     {busy ? (
-                        <button type="button" className="warm-dock-stop" disabled={stopping} onClick={stop}>중지</button>
+                        <button type="button" className="warm-dock-stop" disabled={stopping}
+                                onClick={repActive ? () => setAskStop(true) : stop}>중지</button>
                     ) : (
                         <button type="button" className="warm-dock-stop" onClick={onClose}>닫기</button>
                     )}

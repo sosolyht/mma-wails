@@ -219,3 +219,32 @@
     font-weight: 700;
     cursor: pointer;
 }
+
+.warm-repeat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.warm-check {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.warm-repeat-info {
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--hover, #f2f5f9);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.warm-repeat-info p {
+    margin: 0;
+}

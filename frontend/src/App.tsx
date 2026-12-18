@@ -396,6 +396,7 @@ function App() {
                            concurrencyLimit={account?.concurrency}
                            onClose={() => setWarmTarget(null)}
                            onBusy={setWarmBusy}
+                           onRepeatActive={() => setWarmTarget((t) => t ?? {kind: 'all'})}
                            onError={(msg) => setError(msg)}/>
 
                 <ConfirmModal open={!!deleteAsk} title="프로필 삭제"
