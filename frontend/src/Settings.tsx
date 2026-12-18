@@ -24,8 +24,11 @@ function KeyRow({title, masked, onSave}: {title: string, masked: string, onSave:
         setBusy(false);
     };
     return (
-        <div className="setting column">
-            <div><h2>{title}</h2><p className="hint">{note || `지금 키 ${masked || '없음'} · 서버에 저장됩니다`}</p></div>
+        <div className="setting keyset">
+            <div className="keyset-text">
+                <h2>{title}</h2>
+                <p className="hint">{note || `${masked || '없음'} · 서버에 저장`}</p>
+            </div>
             <div className="key-row">
                 <input type="password" autoComplete="off" aria-label={`${title} 새 값`} placeholder="새 키 붙여넣기"
                        value={value} onChange={(e) => setValue(e.target.value)}
@@ -103,20 +106,21 @@ export default function Settings({account, connection, headless, onMode}: {
             </div>
 
             <div className="setting">
-                <div><h2>Browser</h2><p className="hint">API 키 {key || '없음'}</p></div>
+                <div><h2>Browser</h2><p className="hint">Antibrow 계정</p></div>
                 <span className="state"><span className={`dot ${connection.dot}`}/>{connection.text}</span>
             </div>
+            <dl className="facts">
+                <div><dt>요금제</dt><dd>{account?.plan ? capitalize(account.plan) : '-'}</dd></div>
+                <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
+                <div><dt>만료일</dt><dd>{account?.expiresAt ? dateText(account.expiresAt) : '-'}</dd></div>
+            </dl>
+
             <KeyRow title="안티브라우저 API 키" masked={key} onSave={async (k) => {
                 try { await SetApiKey(k); } finally { ApiKeyMasked().then(setKey).catch(() => {}); }
             }}/>
             <KeyRow title="프록시 API 키" masked={proxyKey} onSave={async (k) => {
                 try { await SetLightningKey(k); } finally { LightningKeyMasked().then(setProxyKey).catch(() => {}); }
             }}/>
-            <dl className="facts">
-                <div><dt>요금제</dt><dd>{account?.plan ? capitalize(account.plan) : '-'}</dd></div>
-                <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
-                <div><dt>만료일</dt><dd>{account?.expiresAt ? dateText(account.expiresAt) : '-'}</dd></div>
-            </dl>
 
             <div className="setting">
                 <div>
