@@ -38,7 +38,7 @@ type commandHooks struct {
 	warmup func(regionID string) error                      // one plain run (cycles == 1)
 	stop   func()
 	finish func()
-	update func() (string, error) // Task 11 sets this to the real update-between-cycles
+	update func() (string, error) // nil = requestUpdate (autoupdate.go)
 }
 
 type queuedAck struct {
@@ -60,6 +60,8 @@ type commandState struct {
 	acks        []queuedAck
 	seq         uint64
 	regionsHash string // last regions list the server accepted
+
+	after func() // set by a command to run once its ack is queued (worker goroutine only)
 }
 
 func (c *commandState) addAck(k commandAck) {
@@ -230,13 +232,19 @@ func (a *App) execCommand(cmd remoteCommand) {
 		marked = true
 		ok, msg = a.runCommand(cmd)
 	}
-	msg = ackMessage(msg)
+	msg = ackMessage(a.redact(msg)) // every kind: no secret or URL query leaves the app
 	if marked {
 		if err := a.link.finishExecuted(cmd.ID, ok, msg); err != nil {
 			a.log.fail("", "원격 명령 결과 저장 실패: "+err.Error())
 		}
 	}
 	a.cmd.addAck(commandAck{ID: cmd.ID, OK: ok, Message: msg})
+	if f := a.cmd.after; f != nil {
+		a.cmd.after = nil
+		if ok {
+			go f() // e.g. the update: its last heartbeat carries this ack
+		}
+	}
 	if ok {
 		a.log.add("", fmt.Sprintf("원격 명령 완료: %s · %s", cmd.Kind, msg))
 	} else {
@@ -314,7 +322,7 @@ func (a *App) runCommand(cmd remoteCommand) (bool, string) {
 			strings.Contains(err.Error(), "이미 쿠키 쌓기가 진행 중"):
 			return false, "이미 실행 중"
 		}
-		return false, a.redact(err.Error())
+		return false, err.Error()
 	case "stop":
 		was := a.warmActive()
 		_, statErr := os.Stat(a.rep.file())
@@ -361,16 +369,6 @@ func (a *App) warmActive() bool {
 	a.warm.mu.Lock()
 	defer a.warm.mu.Unlock()
 	return a.warm.busy
-}
-
-// requestUpdate answers the "update" command. Until Task 11 replaces the hook
-// with the real update-between-cycles step it only acknowledges: the regular
-// latest.json check already picks up a new version.
-func (a *App) requestUpdate() (string, error) {
-	if a.cmd.hooks.update != nil {
-		return a.cmd.hooks.update()
-	}
-	return "업데이트 확인 예약됨", nil
 }
 
 var urlQuery = regexp.MustCompile(`(https?://[^\s?#]*)[?#]\S*`)

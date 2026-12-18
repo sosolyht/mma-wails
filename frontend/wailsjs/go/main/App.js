@@ -54,6 +54,10 @@ export function CreateProfile(arg1) {
   return window['go']['main']['App']['CreateProfile'](arg1);
 }
 
+export function DeferUpdate() {
+  return window['go']['main']['App']['DeferUpdate']();
+}
+
 export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
@@ -228,6 +232,10 @@ export function TrafficLogs() {
 
 export function UnwatchProfile(arg1) {
   return window['go']['main']['App']['UnwatchProfile'](arg1);
+}
+
+export function UpdateNow() {
+  return window['go']['main']['App']['UpdateNow']();
 }
 
 export function UpdateProfile(arg1, arg2) {

@@ -38,6 +38,7 @@ type App struct {
 
 	upd           updater
 	pendingUpdate atomic.Pointer[release]
+	au            autoUpdate  // 30초 확인과 사이클 사이 설치 (autoupdate.go)
 	quitting      atomic.Bool // 업데이트 후 다시 켤 때는 종료 확인을 묻지 않는다
 
 	link      *serverLink  // 서버 연결. 개발 빌드·키 없음이면 nil
@@ -87,7 +88,9 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 	go a.heartbeatLoop(ctx)
-	go a.resumeRepeat()
+	uctx, cancel := context.WithCancel(ctx)
+	a.au.cancel = cancel
+	go a.bootThenResume(uctx) // 업데이트 확인 → (없으면) 반복 이어가기 + 30초 확인
 }
 
 // 전송 실패는 일반 로그로 한 번만 남긴다. 에러로 남기면 다시 텔레그램으로 보내게 된다.
@@ -128,6 +131,9 @@ func keepOpen(ask func() (string, error)) bool {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	if a.au.cancel != nil {
+		a.au.cancel()
+	}
 	a.ab.Close()
 }
 

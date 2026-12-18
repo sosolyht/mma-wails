@@ -28,6 +28,8 @@ export function ClearTrafficLogs():Promise<void>;
 
 export function CreateProfile(arg1:main.ProfileForm):Promise<void>;
 
+export function DeferUpdate():Promise<void>;
+
 export function DeleteProfile(arg1:string):Promise<void>;
 
 export function DeleteRegion(arg1:string):Promise<void>;
@@ -115,6 +117,8 @@ export function SystemUsage():Promise<main.Usage>;
 export function TrafficLogs():Promise<Array<main.TrafficLog>>;
 
 export function UnwatchProfile(arg1:string):Promise<void>;
+
+export function UpdateNow():Promise<void>;
 
 export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
 

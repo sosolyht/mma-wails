@@ -16,7 +16,7 @@ const (
 // workStatus 는 하트비트로 서버에 알리는 "지금 하는 일".
 // 시각은 Unix 밀리초, 모르면 0.
 type workStatus struct {
-	Phase        string `json:"phase"` // idle | running | resting | starting | resuming
+	Phase        string `json:"phase"` // idle | running | resting | starting | resuming | updating
 	Label        string `json:"label"`
 	Repeat       bool   `json:"repeat"`
 	Cycle        int    `json:"cycle"`
@@ -27,7 +27,8 @@ type workStatus struct {
 	CycleEndsAt  int64  `json:"cycleEndsAt"`
 	NextCycleAt  int64  `json:"nextCycleAt"`
 	AllEndsAt    int64  `json:"allEndsAt"`
-	UpdatePend   bool   `json:"updatePending"`
+	UpdatePend   bool   `json:"updatePending"`         // 서버(이미 배포됨)는 bool 로 읽는다
+	UpdateVer    string `json:"updateVersion"`         // 기다리는 새 버전 ("" = 없음)
 	RepeatError  string `json:"repeatError,omitempty"` // RepeatState only: last resume/run failure
 }
 
@@ -43,11 +44,23 @@ type heartbeatResp struct {
 	Commands   []remoteCommand `json:"commands"`
 }
 
-// currentWork 는 반복 중이면 반복 상태(running/resting), 아니면 쿠키 쌓기나 프로필 봇이 돌면 running, 아니면 idle.
-// 프로필 봇은 activity 가 마지막으로 본 켜진 프로필 목록과 전체 실행(quickBusy)으로 본다.
+// currentWork 는 baseWork 에 업데이트 상태를 얹는다: 기다리는 새 버전, 설치 중이면 phase updating
+// (반복 중 휴식에서 설치하면 다시 켜질 때까지 updating 이다. idle 로 보이지 않는다).
 func (a *App) currentWork() workStatus {
+	w := a.baseWork()
+	if r := a.pendingUpdate.Load(); r != nil {
+		w.UpdatePend, w.UpdateVer = true, r.Version
+	}
+	if a.updatingNow() {
+		w.Phase = "updating"
+	}
+	return w
+}
+
+// baseWork 는 반복 중이면 반복 상태(running/resting), 아니면 쿠키 쌓기나 프로필 봇이 돌면 running, 아니면 idle.
+// 프로필 봇은 activity 가 마지막으로 본 켜진 프로필 목록과 전체 실행(quickBusy)으로 본다.
+func (a *App) baseWork() workStatus {
 	if w, ok := a.repeatStatus(); ok {
-		w.UpdatePend = a.pendingUpdate.Load() != nil
 		return w
 	}
 	a.warm.mu.Lock()
@@ -61,7 +74,7 @@ func (a *App) currentWork() workStatus {
 	if !busy && a.quickBusy.Load() {
 		busy = true
 	}
-	w := workStatus{Phase: "idle", UpdatePend: a.pendingUpdate.Load() != nil}
+	w := workStatus{Phase: "idle"}
 	if busy {
 		w.Phase = "running"
 		w.Label, w.CycleTotal, w.CycleDone = label, total, done

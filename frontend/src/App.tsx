@@ -15,6 +15,7 @@ import Settings from './Settings';
 import Traffic from './Traffic';
 import Usage from './Usage';
 import ConfirmModal from './ConfirmModal';
+import UpdateSoon from './UpdateSoon';
 import WarmSheet, {WarmTarget} from './WarmSheet';
 import {CONFIRM_MS, LOG_LINES, REFRESH_MS} from './config';
 import {copyName} from './format';
@@ -422,6 +423,7 @@ function App() {
                     <Settings account={account} connection={connection} headless={headless} onMode={chooseMode}/>
                 </div>
 
+                <UpdateSoon/>
                 {(error || notice) && (
                     <div className={error ? 'toast bad' : 'toast'} role={error ? 'alert' : 'status'}>
                         <span>{error || notice}</span>

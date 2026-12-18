@@ -715,6 +715,7 @@ export namespace main {
 	    nextCycleAt: number;
 	    allEndsAt: number;
 	    updatePending: boolean;
+	    updateVersion: string;
 	    repeatError?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -735,6 +736,7 @@ export namespace main {
 	        this.nextCycleAt = source["nextCycleAt"];
 	        this.allEndsAt = source["allEndsAt"];
 	        this.updatePending = source["updatePending"];
+	        this.updateVersion = source["updateVersion"];
 	        this.repeatError = source["repeatError"];
 	    }
 	}

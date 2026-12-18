@@ -1,14 +1,9 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"time"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // UpdateInfo 는 스플래시가 켜질 때 받는 업데이트 확인 결과.
@@ -22,54 +17,44 @@ type UpdateInfo struct {
 func (a *App) Version() string { return version }
 
 // CheckUpdate 는 서버에 더 새 버전이 있는지 본다. 서버에 닿지 않으면 업데이트 없이 그냥 켠다.
+// 켤 때 한 번 확인한 결과(bootCheck)를 돌려준다: 반복 이어가기도 같은 결과로 순서를 정한다.
 func (a *App) CheckUpdate() UpdateInfo {
-	info := UpdateInfo{Current: version}
-	if !semver.MatchString(version) {
-		return info
-	}
-	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
-	defer cancel()
-	r, err := a.upd.latest(ctx)
-	if err != nil {
-		a.log.add("", "업데이트 확인 실패: "+err.Error())
-		return info
-	}
-	info.Latest = r.Version
-	if newerVersion(version, r.Version) {
-		a.pendingUpdate.Store(&r)
-		info.Available = true
-	}
-	return info
+	return a.bootCheck(a.bgCtx())
 }
 
 // ApplyUpdate 는 CheckUpdate 가 찾은 버전을 받아 exe 를 바꾸고 새 버전을 띄운 뒤 이 창을 닫는다.
 // 진행률은 "update:progress" 이벤트(0~100)로 보낸다. 실패하면 지금 버전으로 계속 쓴다.
+// 켤 때는 bootThenResume 가 이미 설치를 시작했을 수 있다: 그러면 그 결과를 기다린다.
 func (a *App) ApplyUpdate() error {
 	r := a.pendingUpdate.Load()
 	if r == nil {
 		return errors.New("받을 업데이트가 없습니다")
 	}
-	err := a.applyUpdate(*r)
-	if err != nil {
-		a.log.fail("", "업데이트 실패: "+err.Error())
-	}
-	return err
-}
-
-func (a *App) applyUpdate(r release) error {
-	exe, err := os.Executable()
-	if err != nil {
+	// boot already tried this version and failed (it then resumed the repeat):
+	// do not try again from the splash — a success would end a cycle it started.
+	a.au.mu.Lock()
+	_, failed := a.au.failed[r.Version]
+	err := a.au.applyErr
+	a.au.mu.Unlock()
+	if failed && err != nil {
 		return err
 	}
-	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+	return a.runApply(*r, a.updateAllowed)
+}
+
+// applyUpdate 는 받기 → sha256 확인 → 실행 중인 exe 를 .old.exe 로 → 새 exe 를 제자리에 →
+// 마지막 하트비트(updating, 쌓인 ack) → 같은 인자로 새 병무청 → 이 창 닫기.
+func (a *App) applyUpdate(r release) error {
+	exe, err := a.exePath()
+	if err != nil {
 		return err
 	}
 	fresh := exeSibling(exe, ".new.exe")
 	last := -1
-	err = a.upd.download(a.ctx, r, fresh, func(p int) {
+	err = a.upd.download(a.bgCtx(), r, fresh, func(p int) {
 		if p != last {
 			last = p
-			runtime.EventsEmit(a.ctx, "update:progress", p)
+			a.emitEvent("update:progress", p)
 		}
 	})
 	if err != nil {
@@ -79,15 +64,16 @@ func (a *App) applyUpdate(r release) error {
 		os.Remove(fresh)
 		return err
 	}
-	// 지금 프로세스가 관리자 권한이라 새 병무청도 권한 확인 창 없이 같은 권한으로 뜬다.
-	cmd := exec.Command(exe)
-	cmd.Dir = filepath.Dir(exe)
-	if err := cmd.Start(); err != nil {
+	a.flushFinal()
+	args := os.Args
+	if a.au.args != nil {
+		args = a.au.args()
+	}
+	if err := a.startExe(exe, relaunchArgs(args)); err != nil {
 		return err // 새 exe 는 이미 제자리에 있다. 다음에 켜면 새 버전이다.
 	}
-	_ = cmd.Process.Release()
 	a.quitting.Store(true)
-	runtime.Quit(a.ctx)
+	a.quitApp()
 	return nil
 }
 

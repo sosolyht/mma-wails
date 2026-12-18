@@ -264,8 +264,9 @@ func TestFinishCycle(t *testing.T) {
 func TestUpdateCommandUsesHook(t *testing.T) {
 	a, _ := cmdApp(t, t.TempDir())
 	deliver(a, remoteCommand{ID: "50", Kind: "update"})
-	if acks := queued(a); len(acks) != 1 || !acks[0].OK || acks[0].Message != "업데이트 확인 예약됨" {
-		t.Fatalf("stub acks %+v", acks)
+	// no hook: the real update step; a dev build never updates
+	if acks := queued(a); len(acks) != 1 || acks[0].OK || acks[0].Message != "개발 빌드는 업데이트하지 않습니다" {
+		t.Fatalf("dev acks %+v", acks)
 	}
 	a.cmd.ackSent(a.cmd.pendingSeqs())
 	a.cmd.hooks.update = func() (string, error) { return "", errors.New("받기 실패") }

@@ -35,6 +35,8 @@ assert.deepEqual(repeatLines({...base, phase: 'resting', nextCycleAt: at(15, 35)
     ['휴식 중 · 42분 남음 (다음 사이클 15:35)']);
 // 업데이트 대기, 시작/이어가기
 assert.equal(repeatLines({...base, updatePending: true}, now).at(-1), '업데이트 대기 중 → 휴식 들어가면 설치');
+assert.equal(repeatLines({...base, updatePending: true, updateVersion: '1.0.14'}, now).at(-1), '업데이트 대기 중 1.0.14 → 휴식 들어가면 설치');
+assert.deepEqual(repeatLines({...base, phase: 'updating', updatePending: true, updateVersion: '1.0.14'}, now), ['업데이트 설치 중 1.0.14 · 다시 켜지면 이어서 돕니다']);
 assert.deepEqual(repeatLines({...base, phase: 'starting'}, now), ['시작하는 중…']);
 assert.deepEqual(repeatLines({...base, phase: 'resuming', cycle: 0}, now), ['이어가기 대기 중…']);
 assert.ok(shouldApplyRead(3, 3));

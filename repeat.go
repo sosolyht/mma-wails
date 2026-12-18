@@ -227,6 +227,9 @@ func (a *App) repeatLabel() string {
 // untouched (a stop already deleted it).
 func (a *App) beginRepeat(s *schedule) error {
 	a.repeatDeps()
+	if a.updatingNow() {
+		return errUpdating
+	}
 	r := &a.rep
 	base := a.ctx
 	if base == nil {
@@ -467,6 +470,7 @@ func (a *App) cycleFailed(err error) bool {
 	a.log.fail("", fmt.Sprintf("반복 사이클 %d 실패 (%d/%d): %s · 약 %d분 쉬고 다시",
 		cyc, n, maxCycleFailures, why, int(rest.Round(time.Minute)/time.Minute)))
 	a.emitRepeat()
+	a.restEntered()
 	return true
 }
 
@@ -488,7 +492,18 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 			if ctx.Err() != nil {
 				return
 			}
+			// An update being installed holds the rest: the new process resumes
+			// from the saved resting file. Checked under r.mu (see runApply).
 			r.mu.Lock()
+			for hold := a.updateHold(); hold != nil; hold = a.updateHold() {
+				r.mu.Unlock()
+				select {
+				case <-hold:
+				case <-ctx.Done():
+					return
+				}
+				r.mu.Lock()
+			}
 			s := r.sched
 			if s.Retry {
 				s.Retry = false // a failed cycle runs again under the same number
@@ -577,6 +592,7 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 		a.warm.mu.Unlock()
 		a.log.add("", fmt.Sprintf("반복 휴식: 약 %d분 (사이클 %d 끝)", int(rest.Round(time.Minute)/time.Minute), cyc))
 		a.emitRepeat()
+		a.restEntered() // schedule.json is saved as resting: a waiting update installs now
 	}
 }
 

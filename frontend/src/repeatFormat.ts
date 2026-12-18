@@ -6,7 +6,7 @@ export type RepeatStatus = {
     cycle: number, cycles: number,
     cycleTotal: number, cycleDone: number, cycleRunning: number,
     cycleEndsAt: number, nextCycleAt: number, allEndsAt: number,
-    updatePending: boolean, repeatError?: string,
+    updatePending: boolean, updateVersion?: string, repeatError?: string,
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -43,6 +43,7 @@ export function cycleText(w: Pick<RepeatStatus, 'cycle' | 'cycles'>): string {
 // 진행 영역에 한 줄씩 보일 문장들. 시간이 0 인 줄은 만들지 않는다.
 export function repeatLines(w: RepeatStatus, now: number): string[] {
     if (w.phase === 'starting') return ['시작하는 중…'];
+    if (w.phase === 'updating') return [`업데이트 설치 중${w.updateVersion ? ' ' + w.updateVersion : ''} · 다시 켜지면 이어서 돕니다`];
     if (w.phase === 'resuming') return [w.cycle > 0 ? `이어가기 대기 중… (사이클 ${cycleText(w)})` : '이어가기 대기 중…'];
     const head = ['반복', w.label].filter(Boolean);
     const lines: string[] = [];
@@ -69,7 +70,7 @@ export function repeatLines(w: RepeatStatus, now: number): string[] {
     if (w.cycles > 0 && w.allEndsAt) {
         lines.push(`전체 종료 예상: ${hhmm(w.allEndsAt)} (${approxMin(Math.ceil((w.allEndsAt - now) / 60000))} 뒤)`);
     }
-    if (w.updatePending) lines.push('업데이트 대기 중 → 휴식 들어가면 설치');
+    if (w.updatePending) lines.push(`업데이트 대기 중${w.updateVersion ? ' ' + w.updateVersion : ''} → 휴식 들어가면 설치`);
     return lines;
 }
 
