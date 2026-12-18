@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // serverBase 는 mma-server API 주소. .env 의 MMA_SERVER 가 있으면 그 값을 쓴다.
@@ -43,8 +44,10 @@ type serverLink struct {
 
 	mu       sync.Mutex
 	token    string
-	executed []string
+	executed []executedEntry
 	loaded   bool
+
+	registered atomic.Int64 // successful registrations (a new token = a new PC row)
 }
 
 func newServerLink(dir string, httpc *http.Client, base string, apiKey func() string, version string) *serverLink {
@@ -55,8 +58,29 @@ func newServerLink(dir string, httpc *http.Client, base string, apiKey func() st
 }
 
 type serverState struct {
-	Token    string   `json:"token"`
-	Executed []string `json:"executed"`
+	Token    string          `json:"token"`
+	Executed []executedEntry `json:"executed"`
+}
+
+// executedEntry is one remote command this PC took. Done=false: the id was
+// saved but the result never was (the app ended before or while running it).
+type executedEntry struct {
+	ID      string `json:"id"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+	Done    bool   `json:"done"`
+}
+
+// UnmarshalJSON also reads the old format (a plain id string): those ran and
+// were acked before results were kept.
+func (e *executedEntry) UnmarshalJSON(b []byte) error {
+	var id string
+	if json.Unmarshal(b, &id) == nil {
+		*e = executedEntry{ID: id, OK: true, Message: "이미 처리함", Done: true}
+		return nil
+	}
+	type plain executedEntry
+	return json.Unmarshal(b, (*plain)(e))
 }
 
 func (l *serverLink) path() string { return filepath.Join(l.dir, "server.json") }
@@ -93,32 +117,69 @@ func (l *serverLink) save() error {
 	return os.Rename(tmp, l.path())
 }
 
+// markExecuted saves the id (Done=false) before the command runs.
 func (l *serverLink) markExecuted(id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.load()
-	for _, e := range l.executed {
-		if e == id {
-			return nil
-		}
+	if l.findLocked(id) >= 0 {
+		return nil
 	}
-	l.executed = append(l.executed, id)
+	l.executed = append(l.executed, executedEntry{ID: id})
 	if n := len(l.executed); n > executedKeep {
-		l.executed = append([]string(nil), l.executed[n-executedKeep:]...)
+		l.executed = append([]executedEntry(nil), l.executed[n-executedKeep:]...)
 	}
 	return l.save()
 }
 
-func (l *serverLink) wasExecuted(id string) bool {
+// finishExecuted saves the command's result next to its id. The memory copy is
+// updated even if the save fails.
+func (l *serverLink) finishExecuted(id string, ok bool, message string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.load()
-	for _, e := range l.executed {
-		if e == id {
-			return true
+	i := l.findLocked(id)
+	if i < 0 {
+		return nil // pushed out by 100 newer ids
+	}
+	l.executed[i] = executedEntry{ID: id, OK: ok, Message: message, Done: true}
+	return l.save()
+}
+
+func (l *serverLink) findLocked(id string) int {
+	for i, e := range l.executed {
+		if e.ID == id {
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+func (l *serverLink) executedResult(id string) (executedEntry, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.load()
+	if i := l.findLocked(id); i >= 0 {
+		return l.executed[i], true
+	}
+	return executedEntry{}, false
+}
+
+func (l *serverLink) wasExecuted(id string) bool {
+	_, ok := l.executedResult(id)
+	return ok
+}
+
+// secrets are the values that must never leave the PC in a message.
+func (l *serverLink) secrets() []string {
+	var out []string
+	if l.apiKey != nil {
+		out = append(out, strings.TrimSpace(l.apiKey()))
+	}
+	l.mu.Lock()
+	out = append(out, l.token)
+	l.mu.Unlock()
+	return out
 }
 
 // ensureToken 은 토큰이 없을 때만 POST /pcs/register 를 부른다.
@@ -169,6 +230,7 @@ func (l *serverLink) register(ctx context.Context) error {
 		return errors.New("PC 등록 응답에 토큰이 없습니다")
 	}
 	l.token = out.Token
+	l.registered.Add(1)
 	return l.save()
 }
 

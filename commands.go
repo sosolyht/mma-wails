@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -154,7 +156,8 @@ func (a *App) regionsSent(hash string) {
 // receiveCommands takes the heartbeat's commands. It only sorts them and
 // queues them for the worker, so the heartbeat never blocks.
 //   - already executed (server.json): not run again, but acked again so the
-//     server stops resending (its earlier ack was lost).
+//     server stops resending (its earlier ack was lost) — with the saved
+//     result, or "결과 모름" when the app ended before the result was saved.
 //   - queued or running: nothing now; the ack goes out when it finishes.
 //   - new: handed to the worker.
 func (a *App) receiveCommands(cs []remoteCommand) {
@@ -173,9 +176,15 @@ func (a *App) receiveCommands(cs []remoteCommand) {
 		if busy {
 			continue
 		}
-		if a.link != nil && a.link.wasExecuted(cmd.ID) {
-			c.addAck(commandAck{ID: cmd.ID, OK: true, Message: "이미 처리함"})
-			continue
+		if a.link != nil {
+			if e, ok := a.link.executedResult(cmd.ID); ok {
+				if e.Done {
+					c.addAck(commandAck{ID: cmd.ID, OK: e.OK, Message: e.Message})
+				} else {
+					c.addAck(commandAck{ID: cmd.ID, OK: false, Message: "실행 중 앱이 종료됨 (결과 모름)"})
+				}
+				continue
+			}
 		}
 		c.mu.Lock()
 		if c.inflight == nil {
@@ -209,21 +218,24 @@ func (a *App) commandWorker() {
 // execCommand runs one new command at most once: the id is saved to
 // server.json BEFORE it runs, and it runs only if that save worked. If the app
 // dies between the save and the run (or mid-run), the command is lost — the
-// redelivery finds the id and is only re-acked. That is the at-most-once
-// trade-off: a lost start/stop is safer than one run twice.
+// redelivery finds the id (Done=false) and is acked "결과 모름" instead of run.
+// That is the at-most-once trade-off: a lost start/stop is safer than one run
+// twice. The result is saved after the run (best effort) so a redelivery
+// after a restart re-sends the real outcome.
 func (a *App) execCommand(cmd remoteCommand) {
 	summary := commandSummary(cmd)
 	a.log.add("", "원격 명령 받음: "+summary)
-	var ok bool
-	var msg string
-	if a.link == nil {
-		ok, msg = false, "저장 실패"
-	} else if err := a.link.markExecuted(cmd.ID); err != nil {
-		ok, msg = false, "저장 실패"
-	} else {
+	ok, msg, marked := false, "저장 실패", false
+	if a.link != nil && a.link.markExecuted(cmd.ID) == nil {
+		marked = true
 		ok, msg = a.runCommand(cmd)
 	}
 	msg = ackMessage(msg)
+	if marked {
+		if err := a.link.finishExecuted(cmd.ID, ok, msg); err != nil {
+			a.log.fail("", "원격 명령 결과 저장 실패: "+err.Error())
+		}
+	}
 	a.cmd.addAck(commandAck{ID: cmd.ID, OK: ok, Message: msg})
 	if ok {
 		a.log.add("", fmt.Sprintf("원격 명령 완료: %s · %s", cmd.Kind, msg))
@@ -269,6 +281,9 @@ func (a *App) runCommand(cmd remoteCommand) (bool, string) {
 		if len(cmd.Args) > 0 && json.Unmarshal(cmd.Args, &s) != nil {
 			return false, "잘못된 명령"
 		}
+		if s.Cycles < 0 || s.Cycles > 1000 || s.RestMin < 0 || s.RestMin > 1440 {
+			return false, "잘못된 명령"
+		}
 		if s.RegionID != "" && s.RegionID != "*" {
 			if a.regions == nil {
 				return false, "지역을 찾을 수 없습니다"
@@ -299,9 +314,11 @@ func (a *App) runCommand(cmd remoteCommand) (bool, string) {
 			strings.Contains(err.Error(), "이미 쿠키 쌓기가 진행 중"):
 			return false, "이미 실행 중"
 		}
-		return false, err.Error()
+		return false, a.redact(err.Error())
 	case "stop":
 		was := a.warmActive()
+		_, statErr := os.Stat(a.rep.file())
+		leftover := statErr == nil
 		// StopRepeat also stops a one-shot run and a waiting resume.
 		if h.stop != nil {
 			h.stop()
@@ -309,6 +326,9 @@ func (a *App) runCommand(cmd remoteCommand) (bool, string) {
 			a.StopRepeat()
 		}
 		if !was {
+			if leftover {
+				return true, "남은 반복 기록 지움"
+			}
 			return true, "실행 중이 아님"
 		}
 		return true, "중지함"
@@ -351,6 +371,27 @@ func (a *App) requestUpdate() (string, error) {
 		return a.cmd.hooks.update()
 	}
 	return "업데이트 확인 예약됨", nil
+}
+
+var urlQuery = regexp.MustCompile(`(https?://[^\s?#]*)[?#]\S*`)
+
+// redact strips URL query strings and the loaded secrets (MMA_API_KEY, PC
+// token, Antibrow key) from an error text before it goes to the server.
+func (a *App) redact(s string) string {
+	s = urlQuery.ReplaceAllString(s, "${1}")
+	var secrets []string
+	if a.link != nil {
+		secrets = a.link.secrets()
+	}
+	if a.ab != nil && a.ab.key != nil {
+		secrets = append(secrets, strings.TrimSpace(a.ab.key()))
+	}
+	for _, k := range secrets {
+		if len(k) >= 4 {
+			s = strings.ReplaceAll(s, k, "***")
+		}
+	}
+	return s
 }
 
 // ackMessage is one line of at most 200 runes (the server and Telegram limit).

@@ -62,6 +62,7 @@ func cmdApp(t *testing.T, dir string) (*App, *fakeOps) {
 		link: newServerLink(dir, nil, "http://127.0.0.1:1", func() string { return "KEY" }, "1.2.3"),
 	}
 	a.cmd.hooks = f.hooks()
+	a.rep.path = filepath.Join(dir, "schedule.json")
 	return a, f
 }
 
@@ -104,7 +105,7 @@ func TestCommandRunsOnce(t *testing.T) {
 	a.cmd.ackSent(a.cmd.pendingSeqs())
 	deliver(a, c)
 	acks = queued(a)
-	if len(acks) != 1 || !acks[0].OK || acks[0].Message != "이미 처리함" {
+	if len(acks) != 1 || !acks[0].OK || acks[0].Message != "시작함" {
 		t.Fatalf("re-ack %+v", acks)
 	}
 	if n := f.startCount(); n != 1 {
@@ -119,7 +120,7 @@ func TestCommandRunsOnce(t *testing.T) {
 	if g.startCount() != 0 {
 		t.Fatal("ran again after restart")
 	}
-	if acks := queued(b); len(acks) != 1 || acks[0].Message != "이미 처리함" {
+	if acks := queued(b); len(acks) != 1 || !acks[0].OK || acks[0].Message != "시작함" {
 		t.Fatalf("restart acks %+v", acks)
 	}
 }
@@ -454,5 +455,201 @@ func TestRegionsSentOnlyWhenChanged(t *testing.T) {
 	a.heartbeatOnce(ctx)
 	if _, req := h.last(t); req.Regions != nil {
 		t.Fatal("sent again")
+	}
+}
+
+// The review fix: a redelivery after a restart re-sends the real result.
+func TestFailedStartReackedAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	a, f := cmdApp(t, dir)
+	f.startFn = func() error { return errors.New("Antibrow 연결 실패") }
+	deliver(a, startCmd("85", "", 5, 30))
+	// restart before the ack went out: a fresh link reads server.json
+	b, g := cmdApp(t, dir)
+	deliver(b, startCmd("85", "", 5, 30))
+	if g.startCount() != 0 {
+		t.Fatal("ran again")
+	}
+	if acks := queued(b); len(acks) != 1 || acks[0].OK || acks[0].Message != "Antibrow 연결 실패" {
+		t.Fatalf("acks %+v", acks)
+	}
+}
+
+func TestCrashBetweenMarkAndResult(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := cmdApp(t, dir)
+	if err := a.link.markExecuted("90"); err != nil { // saved, then the app "died"
+		t.Fatal(err)
+	}
+	b, g := cmdApp(t, dir)
+	deliver(b, startCmd("90", "", 5, 30))
+	if g.startCount() != 0 {
+		t.Fatal("ran a command that may have run")
+	}
+	if acks := queued(b); len(acks) != 1 || acks[0].OK || acks[0].Message != "실행 중 앱이 종료됨 (결과 모름)" {
+		t.Fatalf("acks %+v", acks)
+	}
+}
+
+func TestOldServerJSONLoads(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "server.json"), []byte(`{"token":"t","executed":["a1","a2"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, f := cmdApp(t, dir)
+	e, ok := a.link.executedResult("a1")
+	if !ok || !e.Done || !e.OK || e.Message != "이미 처리함" {
+		t.Fatalf("entry %+v %v", e, ok)
+	}
+	deliver(a, startCmd("a2", "", 5, 30), startCmd("n1", "", 5, 30))
+	if f.startCount() != 1 {
+		t.Fatalf("starts %d", f.startCount())
+	}
+	l := newServerLink(dir, nil, "", nil, "")
+	if !l.wasExecuted("a1") || !l.wasExecuted("a2") {
+		t.Fatal("old ids lost on rewrite")
+	}
+	if e, _ := l.executedResult("n1"); !e.Done || !e.OK || e.Message != "시작함" {
+		t.Fatalf("new entry %+v", e)
+	}
+	if !l.hasToken() {
+		t.Fatal("token lost")
+	}
+}
+
+func TestStartErrorRedacted(t *testing.T) {
+	dir := t.TempDir()
+	a, f := cmdApp(t, dir)
+	a.link = newServerLink(dir, nil, "", func() string { return "MMAKEY-abc123" }, "")
+	a.link.loaded, a.link.token = true, "tok-xyz789"
+	a.ab = &antibrowClient{key: func() string { return "AB-SECRET-9" }}
+	f.startFn = func() error {
+		return errors.New("실패 https://x/y?key=SECRET123 MMAKEY-abc123 AB-SECRET-9 tok-xyz789")
+	}
+	deliver(a, startCmd("95", "", 5, 30))
+	acks := queued(a)
+	if len(acks) != 1 || acks[0].OK {
+		t.Fatalf("acks %+v", acks)
+	}
+	m := acks[0].Message
+	for _, s := range []string{"SECRET123", "key=", "MMAKEY-abc123", "AB-SECRET-9", "tok-xyz789"} {
+		if strings.Contains(m, s) {
+			t.Fatalf("%q leaked: %q", s, m)
+		}
+	}
+	if !strings.Contains(m, "https://x/y") {
+		t.Fatalf("url host/path dropped: %q", m)
+	}
+	if e, _ := a.link.executedResult("95"); e.Message != m {
+		t.Fatalf("saved %q", e.Message)
+	}
+}
+
+func TestStopIdleClearsLeftover(t *testing.T) {
+	a, _ := cmdApp(t, t.TempDir())
+	a.cmd.hooks.stop = nil
+	if err := os.WriteFile(a.rep.path, []byte(`{"cycles":5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deliver(a, remoteCommand{ID: "96", Kind: "stop"})
+	if acks := queued(a); len(acks) != 1 || !acks[0].OK || acks[0].Message != "남은 반복 기록 지움" {
+		t.Fatalf("acks %+v", acks)
+	}
+	if _, err := os.Stat(a.rep.path); !os.IsNotExist(err) {
+		t.Fatal("schedule.json still there")
+	}
+}
+
+func TestStartArgsValidated(t *testing.T) {
+	a, f := cmdApp(t, t.TempDir())
+	bad := []remoteCommand{
+		startCmd("v1", "", -1, 30), startCmd("v2", "", 1001, 30),
+		startCmd("v3", "", 5, -1), startCmd("v4", "", 5, 1441),
+		{ID: "v5", Kind: "start", Args: json.RawMessage(`{"cycles":"x"}`)},
+	}
+	deliver(a, bad...)
+	acks := queued(a)
+	if len(acks) != len(bad) {
+		t.Fatalf("acks %+v", acks)
+	}
+	for i, k := range acks {
+		if k.OK || k.Message != "잘못된 명령" || !a.link.wasExecuted(bad[i].ID) {
+			t.Fatalf("ack %+v", k)
+		}
+	}
+	if f.startCount() != 0 {
+		t.Fatal("started")
+	}
+}
+
+func TestAcksSpanTwoBeats(t *testing.T) {
+	h := &hbCapture{}
+	srv := hbServer(t, h.handler)
+	defer srv.Close()
+	a := hbApp(t, srv)
+	for i := 0; i < 25; i++ {
+		a.cmd.addAck(commandAck{ID: itoa(i), OK: true})
+	}
+	ctx := context.Background()
+	a.heartbeatOnce(ctx)
+	if _, req := h.last(t); len(req.Acks) != 20 || req.Acks[0].ID != "0" || req.Acks[19].ID != "19" {
+		t.Fatalf("beat 1 acks %d", len(req.Acks))
+	}
+	a.heartbeatOnce(ctx)
+	if _, req := h.last(t); len(req.Acks) != 5 || req.Acks[0].ID != "20" {
+		t.Fatalf("beat 2 acks %+v", req.Acks)
+	}
+	a.heartbeatOnce(ctx)
+	if _, req := h.last(t); len(req.Acks) != 0 {
+		t.Fatalf("beat 3 acks %+v", req.Acks)
+	}
+}
+
+func TestQueueFullDropsCommand(t *testing.T) {
+	a, f := cmdApp(t, t.TempDir())
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	f.startFn = func() error { entered <- struct{}{}; <-gate; return nil }
+	a.receiveCommands([]remoteCommand{startCmd("s", "", 5, 30)})
+	<-entered // the worker holds "s"; the queue is empty
+	var fill []remoteCommand
+	for i := 0; i < commandQueueSize; i++ {
+		fill = append(fill, remoteCommand{ID: "f" + itoa(i), Kind: "finish_cycle"})
+	}
+	a.receiveCommands(append(fill, remoteCommand{ID: "drop", Kind: "stop"}))
+	close(gate)
+	a.cmd.wg.Wait()
+	acks, _ := a.cmd.takeAcks(maxAcksQueued)
+	if len(ackFor(acks, "drop")) != 0 || a.link.wasExecuted("drop") || f.stops != 0 {
+		t.Fatal("dropped command was acked, marked or run")
+	}
+	if len(acks) != 1+commandQueueSize {
+		t.Fatalf("acks %d", len(acks))
+	}
+	// the server resends it: now it runs
+	deliver(a, remoteCommand{ID: "drop", Kind: "stop"})
+	if f.stops != 1 {
+		t.Fatal("resend did not run")
+	}
+}
+
+func TestStopQueuedBehindSlowStart(t *testing.T) {
+	a, f := cmdApp(t, t.TempDir())
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	f.startFn = func() error { entered <- struct{}{}; <-gate; return nil }
+	a.receiveCommands([]remoteCommand{startCmd("o1", "", 5, 30), {ID: "o2", Kind: "stop"}})
+	<-entered
+	f.mu.Lock()
+	early := f.stops
+	f.mu.Unlock()
+	if early != 0 {
+		t.Fatal("stop ran before the start finished")
+	}
+	close(gate)
+	a.cmd.wg.Wait()
+	acks := queued(a)
+	if f.stops != 1 || len(acks) != 2 || acks[0].ID != "o1" || acks[1].ID != "o2" {
+		t.Fatalf("stops %d acks %+v", f.stops, acks)
 	}
 }

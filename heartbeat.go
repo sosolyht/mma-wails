@@ -87,6 +87,7 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 	defer cancel()
 	acks, seqs := a.cmd.takeAcks(maxAcksPerBeat)
 	regions, regionsHash := a.regionsReport()
+	regs := a.link.registered.Load()
 	var resp heartbeatResp
 	err := a.link.do(ctx, http.MethodPost, "/heartbeat",
 		heartbeatReq{Version: version, Work: a.currentWork(), Regions: regions, Acks: acks}, &resp)
@@ -98,7 +99,15 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 		return err
 	}
 	a.cmd.ackSent(seqs)
-	a.regionsSent(regionsHash)
+	if a.link.registered.Load() != regs {
+		// re-registered (INVALID_TOKEN): a new PC row only has what this beat
+		// carried; without regions in it, send them next time
+		a.cmd.mu.Lock()
+		a.cmd.regionsHash = regionsHash
+		a.cmd.mu.Unlock()
+	} else {
+		a.regionsSent(regionsHash)
+	}
 	a.blocked.Store(resp.Status == "blocked")
 	if len(resp.Commands) > 0 {
 		a.receiveCommands(resp.Commands)
