@@ -189,3 +189,24 @@ func TestNamesAreSortedByTheirNumbers(t *testing.T) {
 		}
 	}
 }
+
+// 지역을 고르면 만든 프로필의 그룹(지역)으로 들어간다. 비우면 그룹 없음.
+func TestQuickCreateSetsRegionAsGroup(t *testing.T) {
+	c, created := quickBridge(t, nil, nil)
+	got := c.QuickCreate(context.Background(), QuickPlan{Windows: 2, Region: " 서울 "}, nil, never, nil)
+	if got.Error != "" || len(*created) != 2 {
+		t.Fatalf("got %+v", got)
+	}
+	for _, p := range *created {
+		if p["group"] != "서울" {
+			t.Errorf("group = %v", p["group"])
+		}
+	}
+	c2, created2 := quickBridge(t, nil, nil)
+	if r := c2.QuickCreate(context.Background(), QuickPlan{Android: 1}, nil, never, nil); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if g := (*created2)[0]["group"]; g != "" && g != nil {
+		t.Errorf("group = %v", g)
+	}
+}

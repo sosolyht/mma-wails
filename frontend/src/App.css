@@ -1619,3 +1619,28 @@ textarea:focus,
     background: var(--card);
     border-color: var(--field);
 }
+
+.quick-region {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    font-size: 13px;
+}
+
+.quick-region span {
+    flex: none;
+    min-width: 60px;
+}
+
+.quick-region select {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}

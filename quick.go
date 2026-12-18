@@ -12,9 +12,10 @@ const quickLimit = 20
 
 // QuickPlan is what 빠른 생성 was asked to make.
 type QuickPlan struct {
-	Windows int  `json:"windows"`
-	Android int  `json:"android"`
-	Proxy   bool `json:"proxy"` // give each a saved proxy no profile has
+	Windows int    `json:"windows"`
+	Android int    `json:"android"`
+	Proxy   bool   `json:"proxy"`  // give each a saved proxy no profile has
+	Region  string `json:"region"` // 지역 이름: 만든 프로필의 그룹(지역)으로 넣는다. 비면 없음
 }
 
 type QuickProgress struct {
@@ -100,7 +101,7 @@ func (c *antibrowClient) QuickCreate(ctx context.Context, plan QuickPlan, pool [
 		if i >= plan.Windows {
 			device = "android"
 		}
-		form := ProfileForm{Name: quickName(list, device), CanvasNoise: true}
+		form := ProfileForm{Name: quickName(list, device), Group: strings.TrimSpace(plan.Region), CanvasNoise: true}
 		if plan.Proxy {
 			free := freeProxies(list, pool)
 			if short := total - i - len(free); short > 0 {

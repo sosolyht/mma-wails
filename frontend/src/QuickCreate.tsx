@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {QuickCreate as Create, StopQuickCreate} from '../wailsjs/go/main/App';
+import {QuickCreate as Create, Regions, StopQuickCreate} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Icon from './Icon';
@@ -7,16 +7,16 @@ import Icon from './Icon';
 const LIMIT = 20; // of one kind at once, as in quick.go
 const KEY = 'quick-create';
 
-type Plan = {windows: number, android: number, proxy: boolean};
+type Plan = {windows: number, android: number, proxy: boolean, region: string};
 const clamp = (n: unknown) => Math.min(LIMIT, Math.max(0, Math.floor(Number(n)) || 0));
 
 // the last plan used, offered again
 function lastPlan(): Plan {
     try {
         const p = JSON.parse(localStorage.getItem(KEY) ?? '');
-        return {windows: clamp(p.windows), android: clamp(p.android), proxy: p.proxy !== false};
+        return {windows: clamp(p.windows), android: clamp(p.android), proxy: p.proxy === true, region: typeof p.region === 'string' ? p.region : ''};
     } catch {
-        return {windows: 1, android: 0, proxy: true};
+        return {windows: 1, android: 0, proxy: false, region: ''};
     }
 }
 
@@ -45,11 +45,13 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
     const [plan, setPlan] = useState<Plan>(lastPlan);
     const [progress, setProgress] = useState<{done: number, total: number}>();
     const [stopping, setStopping] = useState(false);
+    const [regionNames, setRegionNames] = useState<string[]>([]);
     const box = useRef<HTMLDivElement>(null);
     const button = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         if (!open) return;
+        Regions().then((list) => setRegionNames((list ?? []).map((r) => r.name))).catch(() => {});
         const outside = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
         const escape = (e: KeyboardEvent) => {
             if (e.key !== 'Escape') return;
@@ -121,6 +123,14 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
                 }}>
                     <Stepper icon="desktop" label="윈도우" value={plan.windows} onChange={(windows) => setPlan({...plan, windows})}/>
                     <Stepper icon="phone" label="안드로이드" value={plan.android} onChange={(android) => setPlan({...plan, android})}/>
+                    <label className="quick-region">
+                        <span>지역</span>
+                        <select value={plan.region} onChange={(e) => setPlan({...plan, region: e.target.value})}>
+                            <option value="">지역 없음</option>
+                            {plan.region && !regionNames.includes(plan.region) && <option value={plan.region}>{plan.region}</option>}
+                            {regionNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                    </label>
                     <label className="check">
                         <input type="checkbox" checked={withProxy} disabled={!proxies.length} onChange={(e) => setPlan({...plan, proxy: e.target.checked})}/>
                         <span>안 쓰는 프록시 자동 배정
