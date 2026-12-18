@@ -320,8 +320,8 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                 onError('사이클 수는 1 이상이어야 합니다');
                 return;
             }
-            if (!(rest >= 5)) {
-                onError('휴식은 5분 이상이어야 합니다');
+            if (!(rest === 0 || rest >= 5)) {
+                onError('휴식은 없음(0) 또는 5분 이상이어야 합니다');
                 return;
             }
         }
@@ -445,7 +445,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                                             무한
                                         </label>
                                         <label className="warm-conc">휴식(분)
-                                            <input type="number" min={5} step={1} value={restMin} disabled={busy}
+                                            <input type="number" min={0} step={1} value={restMin} disabled={busy}
                                                    onChange={(e) => setRestMin(e.target.value)}/>
                                         </label>
                                     </>

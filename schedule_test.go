@@ -60,6 +60,18 @@ func TestPickProfilesMinimumOne(t *testing.T) {
 	}
 }
 
+func TestRestForZeroMeansNoRest(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	if d := restFor(rng, 0); d != 0 {
+		t.Fatalf("restFor(0) = %v, want 0", d)
+	}
+	s := &schedule{RestMin: 0}
+	scheduleDefaults(s)
+	if s.RestMin != 0 {
+		t.Fatalf("normalize changed RestMin 0 to %d", s.RestMin)
+	}
+}
+
 func TestRestForRange(t *testing.T) {
 	rng := rand.New(rand.NewSource(3))
 	for _, rm := range []int{60, 8} {

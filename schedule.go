@@ -58,7 +58,10 @@ func scheduleDefaults(s *schedule) {
 	if s.PctMax < s.PctMin {
 		s.PctMax = s.PctMin
 	}
-	if s.RestMin < minRestMin {
+	// 0 = 휴식 없음. 1~4분은 5분으로 올린다.
+	if s.RestMin < 0 {
+		s.RestMin = 0
+	} else if s.RestMin > 0 && s.RestMin < minRestMin {
 		s.RestMin = minRestMin
 	}
 }
@@ -90,8 +93,11 @@ func pickProfiles(rng *rand.Rand, all []string, counts map[string]int, pctMin, p
 	return order[:n]
 }
 
-// restFor is restMin ± 10 minutes, uniform, never under 5 minutes.
+// restFor is restMin ± 10 minutes, uniform, never under 5 minutes. restMin 0 = no rest.
 func restFor(rng *rand.Rand, restMin int) time.Duration {
+	if restMin <= 0 {
+		return 0
+	}
 	lo, hi := restMin-restJitterMin, restMin+restJitterMin
 	if lo < minRestMin {
 		lo = minRestMin
