@@ -253,7 +253,8 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 2. 후보에서 `targetGdids` 매칭 → 클릭.
 3. **진입 URL 예**
    - PC: `map.naver.com/p/entry/place/{gdid}` 또는 검색 결과 place 경로
-   - 모바일: `m.place.naver.com/place/{gdid}/home` (목록은 `m.place.naver.com/…/list?query=…`). 목록 카드가 `ader.naver.com?fu=`로 감싸져 있어도 `fu`에서 gdid만 뽑아 깨끗한 place URL로 들어간다(광고 클릭 아님). 목표 미발견 시 같은 목록을 더 스크롤한 뒤 키워드를 바꾸고, 목록 URL을 연달아 새로고침하지 않는다.
+   - 모바일: 목록(`m.place…/list?query=…`)에서 gdid **일반(비광고)** 카드만 **실클릭**(광고·goto 직접 진입 금지). 상세 탭도 DOM 링크 클릭. 목표 미발견 시 같은 목록을 더 스크롤한 뒤 키워드를 바꾸고, 목록 URL을 연달아 새로고침하지 않는다.
+   - PC: 검색 결과 place 링크를 동일하게 실클릭 후 `map.naver.com/p/entry/place/…` 등으로 진입.
 4. 상세에서 **탭 목록을 DOM/링크로 수집**한다. 업체마다 다르다.
 
 | 탭 후보 (이름) | PC path 예 | 모바일 path 예 |
