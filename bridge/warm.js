@@ -280,12 +280,41 @@ async function allowLocation(context) {
   }
 }
 
-// 네이버맵/전화 앱 스키마·런치 URL은 Chromium "앱 열기" 팝업을 뜸 → 차단.
+// 네이버맵/전화 앱 스키마·런치 URL은 Chromium "앱 선택" 모달 → 자동화 정지. 네트워크·스키마 모두 차단.
 async function blockAppLaunches(page) {
   const deny = (route) => route.abort().catch(() => {})
-  await page.route('**/nmap.place.naver.com/**', deny).catch(() => {})
-  await page.route('**/launchApp/**', deny).catch(() => {})
-  await page.route('**/intent:**', deny).catch(() => {})
+  for (const pat of [
+    '**/nmap.place.naver.com/**',
+    '**/launchApp/**',
+    '**/intent:**',
+    'tel:**',
+    'sms:**',
+    'nmap:**',
+    'navermaps:**',
+    'intent:**',
+    'market:**',
+  ]) {
+    await page.route(pat, deny).catch(() => {})
+  }
+}
+
+/** 클릭 직전: 앱 스키마 href만 무력화. 마우스 실클릭·nlog는 유지, OS 앱 모달만 방지. */
+async function disarmAppHref(page, selector) {
+  return page.evaluate((sel) => {
+    const APP = /^(tel:|sms:|mailto:|intent:|nmap:|navermaps:|market:|ispmobile:)/i
+    const APPU = /launchApp|nmap\.place\.naver\.com|intent:/i
+    const el = document.querySelector(sel)
+    if (!el) return false
+    const a = el.tagName === 'A' ? el : el.closest?.('a')
+    if (!a) return false
+    const h = a.getAttribute('href') || ''
+    if (!APP.test(h) && !APPU.test(h)) return false
+    if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
+    a.setAttribute('href', '#')
+    a.removeAttribute('target')
+    a.addEventListener('click', (e) => e.preventDefault(), { capture: true, once: true })
+    return true
+  }, selector).catch(() => false)
 }
 
 // ABORT — 광고·지도·에디터·쇼핑·페북/GTM·페이헬프. 비콘(nlog 등)은 프록시로 통과.
@@ -337,6 +366,10 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
       return route.abort().catch(() => {})
     }
     if (!allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')) {
+      // nlog/ntm/lcs/wcs 비콘(gif 등)은 유입 지표용 — 이미지 절약 대상에서 제외
+      if ((t === 'image' || t === 'media') && mustProxyNaver(url, t)) {
+        return route.continue().catch(() => {})
+      }
       aborted[t]++
       return route.abort().catch(() => {})
     }
@@ -382,7 +415,7 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
 }
 
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
-/** 상세에서 전화·길찾기 실클릭. 앱 스키마만 차단(가짜 preventDefault 금지). */
+/** 상세에서 전화·길찾기 실클릭. 앱 실행(OS「앱 선택」모달)만 막고 클릭·nlog는 유지. */
 async function mobilePlaceActions(human, page, rng, signal) {
   checkAbort(signal)
   await blockAppLaunches(page)
@@ -394,13 +427,13 @@ async function mobilePlaceActions(human, page, rng, signal) {
   ]
   let called = false
   for (const sel of callSels) {
+    await disarmAppHref(page, sel)
     if (await human.click(sel, { waitForSelector: 2500 })) {
       called = true
       break
     }
   }
   await sleep(between(rng, 8000, 13000), signal)
-  // tel: 등으로 이탈했으면 복귀
   if (!samePlacePath(before, page.url()) && !/\/place\/\d+/i.test(page.url())) {
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
   }
@@ -413,13 +446,13 @@ async function mobilePlaceActions(human, page, rng, signal) {
   ]
   let way = false
   for (const sel of waySels) {
+    await disarmAppHref(page, sel)
     if (await human.click(sel, { waitForSelector: 2500 })) {
       way = true
       break
     }
   }
   await sleep(between(rng, 1200, 2200), signal)
-  // 길찾기 웹페이지로 나갔으면 짧게 보고 복귀
   if (way && !/\/place\/\d+/i.test(page.url())) {
     await sleep(between(rng, 1500, 3000), signal)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
