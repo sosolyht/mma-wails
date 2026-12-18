@@ -752,3 +752,52 @@ func TestRegionMissingIsFatal(t *testing.T) {
 	}
 	fileGone(t, rig2.path)
 }
+
+// While a failed cycle rests, everything reports the cycle that will be
+// retried (never one lower, never 0), and a restart resumes that same number.
+func TestFailedCycleRestShowsRetriedNumber(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	rig.runner.fail = failCalls(1, 3)
+	nums := cycleNumbers(rig, t)
+	type seen struct{ state, file int }
+	var rests []seen
+	rig.clock.onRest = func() {
+		w := rig.a.RepeatState()
+		s := rig.load(t)
+		rests = append(rests, seen{w.Cycle, s.Cycle})
+	}
+	if err := rig.a.StartRepeat("r1", 3, 30); err != nil {
+		t.Fatal(err)
+	}
+	rig.wait(t)
+	// calls: c1 fail, c1 ok, c2 fail, c2 ok, c3 ok
+	if got := *nums; len(got) != 5 || got[0] != 1 || got[1] != 1 || got[2] != 2 || got[3] != 2 || got[4] != 3 {
+		t.Fatalf("cycle numbers run = %v, want [1 1 2 2 3]", got)
+	}
+	// rests: after c1 fail (1), after c1 ok (1), after c2 fail (2), after c2 ok (2)
+	want := []int{1, 1, 2, 2}
+	if len(rests) != len(want) {
+		t.Fatalf("rests = %+v", rests)
+	}
+	for i, r := range rests {
+		if r.state != want[i] || r.file != want[i] {
+			t.Fatalf("rest %d reported cycle state=%d file=%d, want %d", i, r.state, r.file, want[i])
+		}
+	}
+}
+
+func TestResumeFailedCycleRestRetriesSameNumber(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	now := rig.clock.now().UnixMilli()
+	s := &schedule{RegionID: "r1", Cycles: 2, RestMin: 30, Cycle: 1, Phase: "resting", Retry: true,
+		Failures: 1, RestUntil: now - 1000, RunCounts: map[string]int{}}
+	if err := s.save(rig.path); err != nil {
+		t.Fatal(err)
+	}
+	nums := cycleNumbers(rig, t)
+	rig.a.resumeRepeat()
+	rig.wait(t)
+	if got := *nums; len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("cycle numbers run = %v, want [1 2]", got)
+	}
+}

@@ -36,6 +36,7 @@ type schedule struct {
 	CycleSamples   []cycleSample  `json:"cycleSamples"`
 	StopAfterCycle bool           `json:"stopAfterCycle"`
 	Failures       int            `json:"failures"` // failed cycles in a row
+	Retry          bool           `json:"retry"`    // resting after a failed cycle: the next run is this same Cycle
 	StartedAt      int64          `json:"startedAt"`
 }
 

@@ -314,8 +314,9 @@ func (a *App) resumeRepeat() {
 			if s.Cycle < 1 {
 				s.Cycle = 1
 			}
-		} else if s.Cycle < 0 {
-			s.Cycle = 0
+		} else if s.Cycle < 1 {
+			s.Cycle = 1
+			s.Retry = true // nothing finished yet: the next run is cycle 1
 		}
 		crashed := s.Phase == "running"
 		err = a.beginRepeat(s)
@@ -379,7 +380,8 @@ func (a *App) endRepeat() {
 // or nothing finished). Exactly one alert per failure. Fatal errors, the 3rd
 // failure in a row, or "이번 사이클까지" stop the repeat (file deleted).
 // Otherwise it rests the normal length and retries the same cycle number:
-// sched.Cycle is stepped back one so the after-rest ++ lands on it again.
+// sched.Retry tells the after-rest step not to ++, so Cycle (and the screen,
+// heartbeat and schedule.json) keep showing the cycle that will be retried.
 // Failures is saved, so a restart does not reset the streak. Failed cycles
 // never enter CycleSamples. Returns false when the repeat stopped.
 func (a *App) cycleFailed(err error) bool {
@@ -406,7 +408,7 @@ func (a *App) cycleFailed(err error) bool {
 		return false
 	}
 	rest := restFor(r.rng, s.RestMin)
-	s.Cycle--
+	s.Retry = true
 	s.Phase = "resting"
 	s.RestUntil = r.now().Add(rest).UnixMilli()
 	s.Picked, s.Finished = nil, nil
@@ -442,7 +444,11 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 			}
 			r.mu.Lock()
 			s := r.sched
-			s.Cycle++
+			if s.Retry {
+				s.Retry = false // a failed cycle runs again under the same number
+			} else {
+				s.Cycle++
+			}
 			s.Phase, s.RestUntil, s.Picked, s.Finished = "running", 0, nil, nil
 			a.saveLocked()
 			r.mu.Unlock()
@@ -675,10 +681,11 @@ func (a *App) RepeatState() workStatus {
 // Estimates (Unix ms, "약" on screen):
 //   - running: CycleEndsAt = estimateCycle(...); NextCycleAt = CycleEndsAt +
 //     RestMin (none on the last cycle); AllEndsAt = estimateAll(sched, CycleEndsAt).
-//   - resting: the cycle in sched.Cycle is over and RestUntil already holds this
-//     rest. So estimateAll gets Cycle+1 and cycleEnds = RestUntil + avg cycle
-//     (the next cycle's end); it adds (avg + RestMin) only for cycles after that,
-//     and this rest is counted once.
+//   - resting: RestUntil already holds this rest. The next cycle is Cycle+1, or
+//     Cycle itself when Retry (a failed cycle runs again). estimateAll gets that
+//     next number and cycleEnds = RestUntil + avg cycle (the next cycle's end);
+//     it adds (avg + RestMin) only for cycles after that, so this rest is
+//     counted once.
 func (a *App) repeatStatus() (workStatus, bool) {
 	r := &a.rep
 	r.mu.Lock()
@@ -698,7 +705,9 @@ func (a *App) repeatStatus() (workStatus, bool) {
 	if s.Phase == "resting" {
 		w.NextCycleAt = s.RestUntil
 		next := *s
-		next.Cycle++
+		if !s.Retry {
+			next.Cycle++
+		}
 		w.AllEndsAt = estimateAll(next, s.RestUntil+int64(avg)*1000, avg, now)
 		return w, true
 	}
