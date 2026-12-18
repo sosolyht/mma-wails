@@ -556,28 +556,52 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   return gotoSafe(page, listUrl, 30000, note)
 }
 
-/** 목록 컨테이너·윈도우를 내려 lazyload(.oncelazyload-placeholder) 유발. */
+/** m.place 목록은 body.prevent_scroll → #_list_scroll_container(.ir3Ik)만 스크롤됨. */
 async function scrollPlaceListDown(page, rng, signal) {
-  await page.evaluate((px) => {
-    const step = Math.max(280, px | 0)
+  const step = between(rng, 420, 980)
+  const moved = await page.evaluate((px) => {
+    const delta = Math.max(280, px | 0)
+    // window/body는 prevent_scroll이라 안 움직임 — 실제 스크롤러 우선
     const roots = [
+      document.querySelector('#_list_scroll_container'),
+      document.querySelector('.ir3Ik'),
+      document.querySelector('.copUI'),
+      document.querySelector('[id*="scroll_container"]'),
+      document.querySelector('.place_business_list_wrapper'),
+      document.querySelector('[class*="list_wrapper"]'),
       document.scrollingElement,
       document.documentElement,
       document.body,
-      document.querySelector('.place_business_list_wrapper'),
-      document.querySelector('[class*="list_wrapper"]'),
-      document.querySelector('ul'),
     ].filter(Boolean)
+    let ok = false
     for (const el of roots) {
       try {
-        if (typeof el.scrollBy === 'function') el.scrollBy(0, step)
-        else el.scrollTop = (el.scrollTop || 0) + step
+        const before = el.scrollTop || 0
+        if (typeof el.scrollBy === 'function') el.scrollBy(0, delta)
+        else el.scrollTop = before + delta
+        if ((el.scrollTop || 0) !== before) {
+          el.dispatchEvent(new Event('scroll', { bubbles: true }))
+          ok = true
+          break
+        }
       } catch { /* */ }
     }
-    window.scrollBy(0, step)
-  }, between(rng, 420, 980)).catch(() => {})
+    if (!ok) {
+      try { window.scrollBy(0, delta) } catch { /* */ }
+    }
+    return ok
+  }, step).catch(() => false)
+  // 휠 리스너용: 컨테이너 위에 올린 뒤 wheel (윈도우 휠은 no-op)
+  const box = await page
+    .locator('#_list_scroll_container, .ir3Ik, .place_business_list_wrapper')
+    .first()
+    .boundingBox()
+    .catch(() => null)
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(220, box.height / 2)).catch(() => {})
+    await page.mouse.wheel(0, moved ? Math.round(step * 0.45) : step).catch(() => {})
+  }
   await sleep(between(rng, 350, 700), signal)
-  // placeholder가 실제 카드로 바뀌길 짧게 대기
   await page.waitForFunction(() => {
     const ph = document.querySelectorAll('.oncelazyload-placeholder, .lazyload-wrapper:empty')
     return ph.length < 3
@@ -769,10 +793,9 @@ async function advancePlaceList(page, human, rng, signal) {
     await human.think(400, 900)
     return true
   }
-  // 버튼 없으면 바닥까지 내려 lazyload 유발
+  // 버튼 없으면 바닥까지 내려 lazyload 유발 (#_list_scroll_container)
   for (let i = 0; i < between(rng, 3, 5); i++) {
     await scrollPlaceListDown(page, rng, signal)
-    await page.mouse.wheel(0, between(rng, 500, 900)).catch(() => {})
   }
   await sleep(between(rng, 600, 1100), signal)
   const after = await page.evaluate(() => document.querySelectorAll('li.UISbl, a[href*="/place/"]').length).catch(() => 0)
