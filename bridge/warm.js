@@ -447,32 +447,105 @@ async function markPlaceListLink(page, gdid) {
       } catch { /* */ }
       return false
     }
-    for (const a of document.querySelectorAll('a[data-mma-hit]')) a.removeAttribute('data-mma-hit')
+    for (const el of document.querySelectorAll('[data-mma-hit]')) el.removeAttribute('data-mma-hit')
     const pick = [...document.querySelectorAll('a[href], a[data-nlog-params]')]
       .find((a) => from(a) === id && !isAd(a))
     if (!pick) return false
-    pick.setAttribute('data-mma-hit', '1')
-    pick.scrollIntoView({ block: 'center', inline: 'nearest' })
+    // 사람처럼 상호명(.nuCTT) 우선 클릭
+    const card = pick.closest('li, article, [data-id], [class*="item"], [class*="Item"]') || pick.parentElement || pick
+    const title = card.querySelector?.('.nuCTT, .place_bluelink, [class*="TYaxT"]') || pick
+    title.setAttribute('data-mma-hit', '1')
+    title.scrollIntoView({ block: 'center', inline: 'nearest' })
     return true
   }, String(gdid)).catch(() => false)
 }
 
-/** 목록 카드 실클릭 → 상세. goto 금지. */
+function urlHasGdid(url, gdid) {
+  return new RegExp(`(?:place|entry/place)/${gdid}(?:\\D|$)`).test(String(url || ''))
+}
+
+/** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid만 인정. */
 async function clickPlaceFromList(human, page, gdid, note) {
   if (!(await markPlaceListLink(page, gdid))) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 링크 없음`, true)
     return false
   }
-  const ok = await human.click('a[data-mma-hit="1"]', { waitForSelector: 8000 })
+  const ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
   if (!ok) {
     note?.(`목록 클릭 실패 · gdid ${gdid}`, true)
     return false
   }
-  await page.waitForURL((u) => /\/place\/\d+|map\.naver\.com\/p\/entry\/place\/\d+/i.test(String(u)), {
-    timeout: 20000,
-  }).catch(() => {})
+  await page.waitForURL((u) => urlHasGdid(u, gdid), { timeout: 20000 }).catch(() => {})
   await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-  return /\/place\/\d+|map\.naver\.com\/p\/entry\/place\/\d+/i.test(page.url())
+  if (!urlHasGdid(page.url(), gdid)) {
+    note?.(`잘못된 플레이스 · 기대 ${gdid} · ${page.url()}`, true)
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
+    return false
+  }
+  return true
+}
+
+/** 상세 진입 직후 배너·동의 닫기 (녹음: 나중에 할게요 / 30일 보지 않기). */
+async function dismissPlacePopups(page) {
+  for (let i = 0; i < 3; i++) {
+    const hit = await page.evaluate(() => {
+      const wants = ['나중에 할게요', '30일동안 보지 않기', '30일 동안 보지 않기']
+      for (const t of wants) {
+        const el = [...document.querySelectorAll('a, button')].find((e) =>
+          (e.textContent || '').replace(/\s+/g, '').includes(t.replace(/\s+/g, '')),
+        )
+        if (el) {
+          el.click()
+          return t
+        }
+      }
+      return ''
+    }).catch(() => '')
+    if (!hit) break
+    await sleep(400)
+  }
+}
+
+/** 모바일: 검색 → 더보기 → 플레이스 목록 (녹음과 동일). 실패 시 list URL. */
+async function openMobilePlaceList(human, page, query, note, signal) {
+  const searched = await human.search('naver', query, { mobile: true, note })
+  if (!searched) return false
+  checkAbort(signal)
+  for (const label of ['펼쳐서 더보기', '더보기']) {
+    const clicked = await page.evaluate((want) => {
+      const nodes = [...document.querySelectorAll('a, button, span, div[role="button"]')]
+      const el = nodes.find((n) => (n.textContent || '').replace(/\s+/g, ' ').trim().includes(want))
+      if (!el) return false
+      el.click()
+      return true
+    }, label).catch(() => false)
+    if (clicked) {
+      await sleep(900 + Math.floor(Math.random() * 500), signal)
+      await page.waitForLoadState('domcontentloaded', { timeout: 12000 }).catch(() => {})
+    }
+  }
+  if (/m\.place\.naver\.com\/.*list/i.test(page.url())) return true
+  const listUrl = `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
+  return gotoSafe(page, listUrl, 30000, note)
+}
+
+/** 같은 목록에서 스크롤·다음페이지로 일반 gdid를 찾을 때까지. */
+async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 16 } = {}) {
+  let pool = []
+  for (let round = 0; round < maxRounds && Date.now() < hardStop; round++) {
+    checkAbort(signal)
+    pool = mergePlaceHits(pool, await collect())
+    let hit = pickHit(pool)
+    if (hit) return { hit, pool }
+    await human.scroll(between(rng, 2, 5))
+    await human.think(500, 1200)
+    pool = mergePlaceHits(pool, await collect())
+    hit = pickHit(pool)
+    if (hit) return { hit, pool }
+    const advanced = await advancePlaceList(page, human, rng, signal)
+    if (!advanced && round >= 3) break
+  }
+  return { hit: null, pool }
 }
 
 // m.place 목록: gdid 추출. ader/adcr 등은 ad=true (순위는 광고 제외).
@@ -831,12 +904,12 @@ export async function warm(params, api) {
       }
       note(`헌트 시작 · 목표 ${missed.length}개 · 남은 ${Math.round(Math.max(0, hardStop - Date.now()) / 1000)}초`, false)
     }
-    while (Date.now() < hardStop && (targets.length === 0 || missed.length > 0)) {
+    // 목표 gdid 일반 카드만 진입. 목표 없으면 헌트 스킵(다른 업체 랜덤 진입 금지).
+    while (Date.now() < hardStop && missed.length > 0) {
       checkAbort(signal)
       const query = pick(rng, huntKeywords)
       if (ui === 'mobile') {
-        const listUrl = `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
-        if (!(await gotoSafe(page, listUrl, 30000, noteNet))) {
+        if (!(await openMobilePlaceList(human, page, query, noteNet, signal))) {
           huntFails++
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)
@@ -854,24 +927,11 @@ export async function warm(params, api) {
           }
           return false
         }, { timeout: 12000 }).catch(() => {})
-        await human.scroll(between(rng, 2, 5))
-        const pickHit = (p) =>
-          p.find((f) => missed.includes(f.gdid) && !f.ad) ||
-          (targets.length === 0 ? p.find((f) => !f.ad) : null)
-        let pool = mergePlaceHits([], await collectMobilePlaceHits(page))
-        let hit = pickHit(pool)
-        if (!hit) {
-          // 못 찾으면 스크롤·다음페이지로 목록 누적 (순위 = 광고 제외 누적 순서)
-          await human.scroll(between(rng, 3, 6))
-          await human.think(800, 1600)
-          pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
-          hit = pickHit(pool)
-        }
-        if (!hit) {
-          await advancePlaceList(page, human, rng, signal)
-          pool = mergePlaceHits(pool, await collectMobilePlaceHits(page))
-          hit = pickHit(pool)
-        }
+        // 목표가 있으면 목표 일반만. 없으면 아무 일반도 안 들어감(다른 업체 진입 금지).
+        const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
+        const { hit, pool } = await huntListForHit(
+          human, page, () => collectMobilePlaceHits(page), pickHit, rng, signal, hardStop,
+        )
         const pageHint = await listPageHint(page)
         if (!hit) {
           const org = pool.filter((h) => !h.ad).length
@@ -891,6 +951,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
+        await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
         const taps = await mobilePlaceActions(page, rng, signal)
@@ -952,7 +1013,6 @@ export async function warm(params, api) {
           timeout: 15000,
         }).catch(() => {})
         actions.push({ do: 'search', engine: 'naver', ui: 'pc', query, placeHunt: true })
-        await human.scroll(between(rng, 3, 7))
         const collectPc = () => page.$$eval(
           '#place-main-section-root a[data-nlog-params], a[href*="map.naver.com/p/entry/place/"], a[href*="place.naver.com/place/"]',
           (as) => {
@@ -980,22 +1040,8 @@ export async function warm(params, api) {
             return out
           },
         ).catch(() => [])
-        const pickHit = (p) =>
-          p.find((f) => missed.includes(f.gdid) && !f.ad) ||
-          (targets.length === 0 ? p.find((f) => !f.ad) : null)
-        let pool = mergePlaceHits([], await collectPc())
-        let hit = pickHit(pool)
-        if (!hit) {
-          await human.scroll(between(rng, 2, 4))
-          await human.think(800, 1600)
-          pool = mergePlaceHits(pool, await collectPc())
-          hit = pickHit(pool)
-        }
-        if (!hit) {
-          await advancePlaceList(page, human, rng, signal)
-          pool = mergePlaceHits(pool, await collectPc())
-          hit = pickHit(pool)
-        }
+        const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
+        const { hit, pool } = await huntListForHit(human, page, collectPc, pickHit, rng, signal, hardStop)
         const pageHint = await listPageHint(page)
         if (!hit) {
           const org = pool.filter((h) => !h.ad).length
@@ -1013,6 +1059,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
+        await dismissPlacePopups(page)
         const entryUrl = page.url()
         await human.think(1200, 2800)
         const tabsPresent = await page.$$eval('a[href*="placePath"], a[role="tab"], a._tab-menu', (as) => {
@@ -1057,7 +1104,6 @@ export async function warm(params, api) {
         targetsHit.push(hit.gdid)
         missed.splice(missed.indexOf(hit.gdid), 1)
       }
-      if (!targets.length) break
     }
 
     const ab = routes.aborted
