@@ -50,6 +50,8 @@ try {
     # -nsis 로 설치 파일(build\bin\병무청-amd64-installer.exe)도 만든다. 설치하면 병무청.exe 라는 이름으로 깔린다.
     wails build -nsis -o mma-release.exe -ldflags "-X main.version=$Version"
     if ($LASTEXITCODE -ne 0) { throw "wails build 실패" }
+    # wails build 가 템플릿을 값으로 바꿔 써서 매번 변경으로 보인다: 커밋된 템플릿으로 되돌린다
+    git checkout -- build/windows/installer/wails_tools.nsh 2>$null
 } finally {
     Pop-Location
 }
