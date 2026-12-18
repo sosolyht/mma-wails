@@ -168,6 +168,8 @@ func (a *App) TrafficLogs() ([]TrafficLog, error) {
 	return out, nil
 }
 
+var errRegionNotFound = errors.New("지역을 찾을 수 없습니다")
+
 type warmTask struct {
 	profile string
 	region  Region
@@ -293,7 +295,7 @@ func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, er
 	} else {
 		region, ok := a.regions.get(regionID)
 		if !ok {
-			return nil, "", errors.New("지역을 찾을 수 없습니다")
+			return nil, "", errRegionNotFound
 		}
 		regions = []Region{region}
 	}
@@ -397,8 +399,9 @@ func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 // cycleHooks lets the repeat loop see each profile start and finish.
 // Both may be called from several goroutines at once.
 type cycleHooks struct {
-	onStart func(profile string)
-	onDone  func(profile string)
+	onStart   func(profile string)
+	onDone    func(profile string)
+	quietPrep bool // repeat: a proxy-prep failure is alerted by the repeat loop, not here
 }
 
 // cycleResult: finished = profiles whose session ran to its end (success or
@@ -426,9 +429,13 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 
 	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
 	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
-		a.log.fail("", "프록시 준비 실패: "+err.Error())
+		if h.quietPrep {
+			a.log.add("", "프록시 준비 실패: "+err.Error())
+		} else {
+			a.log.fail("", "프록시 준비 실패: "+err.Error())
+		}
 		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
-		res.prepErr = err
+		res.prepErr = fmt.Errorf("프록시 준비 실패: %w", err)
 		return res
 	}
 	if ctx.Err() != nil {

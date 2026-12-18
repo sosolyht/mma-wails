@@ -35,6 +35,7 @@ type schedule struct {
 	RunCounts      map[string]int `json:"runCounts"`
 	CycleSamples   []cycleSample  `json:"cycleSamples"`
 	StopAfterCycle bool           `json:"stopAfterCycle"`
+	Failures       int            `json:"failures"` // failed cycles in a row
 	StartedAt      int64          `json:"startedAt"`
 }
 

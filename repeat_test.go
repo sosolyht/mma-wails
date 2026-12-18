@@ -21,6 +21,7 @@ type fakeRunner struct {
 	started chan []string
 	seconds int
 	onRun   func(names []string) // runs before finishing (sees the saved file)
+	fail    func(call int) error // non-nil error: the cycle fails, nothing finishes
 }
 
 func (f *fakeRunner) RunCycle(ctx context.Context, label string, tasks []warmTask, h cycleHooks) ([]string, int, error) {
@@ -30,7 +31,16 @@ func (f *fakeRunner) RunCycle(ctx context.Context, label string, tasks []warmTas
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, names)
+	call := len(f.calls)
 	f.mu.Unlock()
+	if f.onRun != nil && f.fail != nil {
+		f.onRun(names)
+	}
+	if f.fail != nil {
+		if err := f.fail(call); err != nil {
+			return nil, 0, err
+		}
+	}
 	for _, n := range names {
 		if h.onStart != nil {
 			h.onStart(n)
@@ -39,7 +49,7 @@ func (f *fakeRunner) RunCycle(ctx context.Context, label string, tasks []warmTas
 	if f.started != nil {
 		f.started <- names
 	}
-	if f.onRun != nil {
+	if f.onRun != nil && f.fail == nil {
 		f.onRun(names)
 	}
 	if f.gate != nil {
@@ -423,7 +433,7 @@ func TestCycleCappedByLimit(t *testing.T) {
 
 func TestResumeFailureNotifies(t *testing.T) {
 	rig := newRepeatRig(t, func(string) ([]warmTask, string, error) {
-		return nil, "", errors.New("지역을 찾을 수 없습니다")
+		return nil, "", errRegionNotFound
 	})
 	s := &schedule{RegionID: "gone", Cycles: 3, RestMin: 30, Cycle: 1, Phase: "resting", RunCounts: map[string]int{}}
 	if err := s.save(rig.path); err != nil {
@@ -500,4 +510,245 @@ func TestRepeatStateRestingAllEnds(t *testing.T) {
 	if w.AllEndsAt != want || w.NextCycleAt != s.RestUntil || w.Phase != "resting" {
 		t.Fatalf("got all=%d next=%d phase=%s, want all=%d", w.AllEndsAt, w.NextCycleAt, w.Phase, want)
 	}
+}
+
+// blockingTargets blocks the first call until release is closed (entered is
+// signalled first); later calls return right away.
+func blockingTargets(entered chan struct{}, release chan struct{}) func(string) ([]warmTask, string, error) {
+	var once sync.Once
+	return func(id string) ([]warmTask, string, error) {
+		once.Do(func() {
+			entered <- struct{}{}
+			<-release
+		})
+		return targetsOf("a", "b")(id)
+	}
+}
+
+func TestStopDuringStartIsNotLost(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	rig := newRepeatRig(t, blockingTargets(entered, release))
+	errc := make(chan error, 1)
+	go func() { errc <- rig.a.StartRepeat("r1", 3, 30) }()
+	<-entered // StartRepeat is fetching targets
+	rig.a.StopRepeat()
+	close(release)
+	if err := <-errc; err == nil {
+		t.Fatal("StartRepeat succeeded after a stop")
+	}
+	fileGone(t, rig.path)
+	if w := rig.a.RepeatState(); w.Repeat || w.Phase != "idle" {
+		t.Fatalf("state = %+v", w)
+	}
+	if rig.a.warm.busy || len(rig.runner.runs()) != 0 {
+		t.Fatal("left running")
+	}
+}
+
+func TestFinishCycleDuringStartHonored(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	rig := newRepeatRig(t, blockingTargets(entered, release))
+	errc := make(chan error, 1)
+	go func() { errc <- rig.a.StartRepeat("r1", 3, 30) }()
+	<-entered
+	rig.a.FinishCycleThenStop()
+	close(release)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+	rig.wait(t)
+	if n := len(rig.runner.runs()); n != 1 {
+		t.Fatalf("cycles = %d, want 1", n)
+	}
+	if sl := rig.clock.slept(); len(sl) != 0 {
+		t.Fatalf("rested %v", sl)
+	}
+	fileGone(t, rig.path)
+}
+
+// failingTargets fails the first n calls with err, then lists a, b.
+func failingTargets(n int, err error, calls *int, mu *sync.Mutex) func(string) ([]warmTask, string, error) {
+	return func(id string) ([]warmTask, string, error) {
+		mu.Lock()
+		*calls++
+		c := *calls
+		mu.Unlock()
+		if c <= n {
+			return nil, "", err
+		}
+		return targetsOf("a", "b")(id)
+	}
+}
+
+func saveResting(t *testing.T, rig *repeatRig, cycles int) []byte {
+	t.Helper()
+	now := rig.clock.now().UnixMilli()
+	s := &schedule{RegionID: "r1", Cycles: cycles, RestMin: 30, Cycle: 1, Phase: "resting",
+		RestUntil: now - 1000, RunCounts: map[string]int{"a": 1}}
+	if err := s.save(rig.path); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(rig.path)
+	return data
+}
+
+func TestResumeRetriesOnTransientError(t *testing.T) {
+	var calls int
+	var mu sync.Mutex
+	rig := newRepeatRig(t, failingTargets(3, errors.New("dial tcp: network is unreachable"), &calls, &mu))
+	saveResting(t, rig, 2)
+	rig.clock.onRest = func() {
+		if _, err := os.Stat(rig.path); err != nil {
+			t.Errorf("file gone while retrying: %v", err)
+		}
+	}
+	rig.a.resumeRepeat()
+	rig.wait(t)
+	sl := rig.clock.slept()
+	if len(sl) != 3 || sl[0] != 30*time.Second {
+		t.Fatalf("retry pauses = %v, want 3×30s", sl)
+	}
+	if n := len(rig.runner.runs()); n != 1 {
+		t.Fatalf("cycles = %d", n)
+	}
+	if rig.errCount("") != 0 {
+		t.Fatalf("alerts = %v", rig.errs)
+	}
+}
+
+func TestResumeGivesUpKeepsFile(t *testing.T) {
+	var calls int
+	var mu sync.Mutex
+	rig := newRepeatRig(t, failingTargets(1000, errors.New("dial tcp: network is unreachable"), &calls, &mu))
+	before := saveResting(t, rig, 3)
+	rig.a.resumeRepeat()
+	if calls != resumeTries {
+		t.Fatalf("tries = %d, want %d", calls, resumeTries)
+	}
+	after, err := os.ReadFile(rig.path)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("file changed or gone: %v", err)
+	}
+	if rig.errCount("") != 1 || rig.errCount("이어가기 실패") != 1 {
+		t.Fatalf("alerts = %v", rig.errs)
+	}
+	if w := rig.a.RepeatState(); w.Repeat || w.RepeatError == "" || rig.a.warm.busy {
+		t.Fatalf("state = %+v", w)
+	}
+}
+
+func cycleNumbers(rig *repeatRig, t *testing.T) *[]int {
+	var nums []int
+	rig.runner.onRun = func([]string) {
+		if s := rig.load(t); s != nil {
+			nums = append(nums, s.Cycle)
+		}
+	}
+	return &nums
+}
+
+func failCalls(bad ...int) func(int) error {
+	return func(call int) error {
+		for _, b := range bad {
+			if b == call {
+				return errors.New("프록시 준비 실패: 저장된 프록시가 없습니다")
+			}
+		}
+		return nil
+	}
+}
+
+func TestCycleFailureRestsAndRetries(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a", "b"))
+	rig.runner.fail = failCalls(1)
+	nums := cycleNumbers(rig, t)
+	var rests []*schedule
+	rig.clock.onRest = func() { rests = append(rests, rig.load(t)) }
+	if err := rig.a.StartRepeat("r1", 2, 30); err != nil {
+		t.Fatal(err)
+	}
+	rig.wait(t)
+	if got := *nums; len(got) != 3 || got[0] != 1 || got[1] != 1 || got[2] != 2 {
+		t.Fatalf("cycle numbers run = %v, want [1 1 2]", got)
+	}
+	sl := rig.clock.slept()
+	if len(sl) != 2 || sl[0] < 20*time.Minute || sl[0] > 40*time.Minute {
+		t.Fatalf("rests = %v, want 2 normal rests", sl)
+	}
+	if len(rests) != 2 || rests[0].Failures != 1 || len(rests[0].CycleSamples) != 0 ||
+		rests[1].Failures != 0 || len(rests[1].CycleSamples) != 1 {
+		t.Fatalf("rest files = %+v / %+v", rests[0], rests[1])
+	}
+	if rig.errCount("") != 1 {
+		t.Fatalf("alerts = %v, want exactly 1", rig.errs)
+	}
+	fileGone(t, rig.path)
+}
+
+func TestThreeFailuresInARowStops(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	rig.runner.fail = func(int) error { return errors.New("프록시 준비 실패: x") }
+	if err := rig.a.StartRepeat("r1", 5, 30); err != nil {
+		t.Fatal(err)
+	}
+	rig.wait(t)
+	if n := len(rig.runner.runs()); n != 3 {
+		t.Fatalf("tries = %d, want 3", n)
+	}
+	if n := len(rig.clock.slept()); n != 2 {
+		t.Fatalf("rests = %d, want 2", n)
+	}
+	if rig.errCount("") != 3 || rig.errCount("반복 중지") != 1 {
+		t.Fatalf("alerts = %v", rig.errs)
+	}
+	fileGone(t, rig.path)
+}
+
+func TestFailureCounterResetsOnSuccess(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	rig.runner.fail = failCalls(1, 2, 4, 5)
+	if err := rig.a.StartRepeat("r1", 4, 30); err != nil {
+		t.Fatal(err)
+	}
+	rig.wait(t)
+	if n := len(rig.runner.runs()); n != 8 {
+		t.Fatalf("calls = %d, want 8 (f f ok f f ok ok ok)", n)
+	}
+	if rig.errCount("반복 중지") != 0 || rig.errCount("") != 4 {
+		t.Fatalf("alerts = %v", rig.errs)
+	}
+	fileGone(t, rig.path)
+}
+
+func TestRegionMissingIsFatal(t *testing.T) {
+	// on resume: no retry, one alert, file deleted
+	rig := newRepeatRig(t, func(string) ([]warmTask, string, error) { return nil, "", errRegionNotFound })
+	saveResting(t, rig, 3)
+	rig.a.resumeRepeat()
+	if len(rig.clock.slept()) != 0 || rig.errCount("") != 1 {
+		t.Fatalf("slept %v alerts %v", rig.clock.slept(), rig.errs)
+	}
+	fileGone(t, rig.path)
+
+	// mid-repeat: region removed after cycle 1 → stop now, no retry rest
+	var calls int
+	var mu sync.Mutex
+	rig2 := newRepeatRig(t, func(id string) ([]warmTask, string, error) {
+		mu.Lock()
+		calls++
+		c := calls
+		mu.Unlock()
+		if c >= 2 {
+			return nil, "", errRegionNotFound
+		}
+		return targetsOf("a")(id)
+	})
+	if err := rig2.a.StartRepeat("r1", 3, 30); err != nil {
+		t.Fatal(err)
+	}
+	rig2.wait(t)
+	if len(rig2.runner.runs()) != 1 || len(rig2.clock.slept()) != 1 || rig2.errCount("") != 1 || calls != 2 {
+		t.Fatalf("runs=%d rests=%d alerts=%v calls=%d", len(rig2.runner.runs()), len(rig2.clock.slept()), rig2.errs, calls)
+	}
+	fileGone(t, rig2.path)
 }

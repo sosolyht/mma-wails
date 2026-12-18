@@ -28,9 +28,25 @@ func (r appCycleRunner) RunCycle(ctx context.Context, label string, tasks []warm
 	return res.finished, int(time.Since(start).Seconds()), res.prepErr
 }
 
-const maxCycleSamples = 5
+const (
+	maxCycleSamples  = 5
+	maxCycleFailures = 3 // failed cycles in a row before the repeat stops
+	resumeTries      = 10
+	resumeGap        = 30 * time.Second
+)
 
-var errRunning = errors.New("이미 실행 중입니다")
+var (
+	errRunning        = errors.New("이미 실행 중입니다")
+	errRepeatStopped  = errors.New("시작하는 중에 중지되었습니다")
+	errAntibrowNoKey  = errors.New("Antibrow API 키가 없습니다")
+	errNoRepeatTarget = errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
+)
+
+// fatalRepeatErr: retrying cannot help (region gone, no key). Everything else
+// (network, Antibrow account, proxy prep, no profiles listed) is transient.
+func fatalRepeatErr(err error) bool {
+	return errors.Is(err, errRegionNotFound) || errors.Is(err, errAntibrowNoKey)
+}
 
 // repeatJob is the repeat-cycle state. Fields above mu are injected (nil =
 // real thing) and set before any start; the rest is guarded by mu. sched is
@@ -46,6 +62,7 @@ type repeatJob struct {
 
 	mu       sync.Mutex
 	on       bool
+	starting bool // on, but beginRepeat is still fetching targets: no saves yet
 	stopping bool // stop/finish cleared the file: no more saves
 	sched    *schedule
 	cancel   context.CancelFunc
@@ -87,7 +104,12 @@ func (a *App) repeatDeps() {
 		r.runner = appCycleRunner{a}
 	}
 	if r.targets == nil {
-		r.targets = func(regionID string) ([]warmTask, string, error) { return a.warmTasks(regionID, nil) }
+		r.targets = func(regionID string) ([]warmTask, string, error) {
+			if a.ab != nil && a.ab.key != nil && a.ab.key() == "" {
+				return nil, "", errAntibrowNoKey
+			}
+			return a.warmTasks(regionID, nil)
+		}
 	}
 	if r.limit == nil {
 		r.limit = a.warmLimit
@@ -107,7 +129,7 @@ func (a *App) repeatOn() bool {
 // per distinct message so a full disk does not flood the log.
 func (a *App) saveLocked() {
 	r := &a.rep
-	if r.stopping || r.sched == nil {
+	if r.stopping || r.starting || r.sched == nil {
 		return
 	}
 	err := r.sched.save(r.file())
@@ -183,7 +205,10 @@ func (a *App) repeatLabel() string {
 }
 
 // beginRepeat claims the warm slot, checks the targets once and starts the loop.
-// On error nothing is left running and schedule.json is untouched.
+// The repeat is "on" (starting) before the slow target fetch, so a StopRepeat or
+// FinishCycleThenStop in that window is honored. Nothing is saved until the
+// fetch succeeds; on error or stop nothing is left running and the file is
+// untouched (a stop already deleted it).
 func (a *App) beginRepeat(s *schedule) error {
 	a.repeatDeps()
 	r := &a.rep
@@ -200,22 +225,35 @@ func (a *App) beginRepeat(s *schedule) error {
 	a.warm.busy, a.warm.cancel, a.warm.active = true, cancel, map[string]struct{}{}
 	a.warm.mu.Unlock()
 
+	r.mu.Lock()
+	r.on, r.starting, r.stopping, r.sched, r.cancel = true, true, false, s, cancel
+	r.done = make(chan struct{})
+	r.label, r.total, r.finished, r.starts = "", 0, 0, map[string]int64{}
+	r.lastErr = ""
+	r.mu.Unlock()
+
 	tasks, label, err := r.targets(s.RegionID)
 	if err == nil && len(tasks) == 0 {
-		err = errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
-	}
-	if err != nil {
-		cancel()
-		a.endWarm()
-		return err
+		err = errNoRepeatTarget
 	}
 
 	r.mu.Lock()
-	r.on, r.stopping, r.sched, r.cancel = true, false, s, cancel
-	r.done = make(chan struct{})
-	r.label, r.total, r.finished, r.starts = label, 0, 0, map[string]int64{}
+	if err == nil && (r.stopping || ctx.Err() != nil) {
+		err = errRepeatStopped
+	}
+	if err != nil {
+		done := r.done
+		r.on, r.starting, r.sched, r.cancel, r.starts = false, false, nil, nil, nil
+		r.mu.Unlock()
+		cancel()
+		a.endWarm()
+		close(done)
+		a.emitRepeat()
+		return err
+	}
+	r.starting = false
+	r.label = label
 	r.minMin, r.minMax = sessionMinutes(tasks)
-	r.lastErr = ""
 	a.saveLocked()
 	r.mu.Unlock()
 	a.warm.mu.Lock()
@@ -247,39 +285,65 @@ func sessionMinutes(tasks []warmTask) (int, int) {
 }
 
 // resumeRepeat carries on a repeat from schedule.json without asking (startup).
-// Broken file: log, keep the file, do nothing. Can't resume (region gone, no
-// key...): alert and turn the repeat off. Was mid-cycle (crash): alert and rerun
-// only the profiles not finished.
+//   - broken file: alert, keep the file, do nothing.
+//   - fatal (region gone, no Antibrow key): alert, turn the repeat off (delete).
+//   - transient (network not up yet after an autostart...): retry every 30s, up
+//     to 10 tries; if all fail, alert once and leave the file for the next start.
+//   - was mid-cycle (crash): alert and rerun only the profiles not finished.
 func (a *App) resumeRepeat() {
 	r := &a.rep
-	s, err := loadSchedule(r.file())
-	if err != nil {
-		a.resumeFailed("schedule.json 을 읽을 수 없습니다: "+err.Error(), false)
-		return
+	base := a.ctx
+	if base == nil {
+		base = context.Background()
 	}
-	if s == nil {
-		return
-	}
-	scheduleDefaults(s)
-	if s.RunCounts == nil {
-		s.RunCounts = map[string]int{}
-	}
-	if s.Cycle < 1 {
-		s.Cycle = 1
-	}
-	if s.Phase != "resting" {
-		s.Phase = "running"
-	}
-	crashed := s.Phase == "running"
-	if err := a.beginRepeat(s); err != nil {
-		a.resumeFailed(err.Error(), true)
-		return
-	}
-	cyc := fmt.Sprintf("사이클 %d/%s", s.Cycle, cyclesText(s.Cycles))
-	if crashed {
-		a.log.fail("", fmt.Sprintf("반복: 비정상 종료 후 이어서 시작 · %s · %s", a.repeatLabel(), cyc))
-	} else {
-		a.log.add("", fmt.Sprintf("반복 이어가기: %s · %s 뒤 휴식부터", a.repeatLabel(), cyc))
+	for try := 1; ; try++ {
+		s, err := loadSchedule(r.file())
+		if err != nil {
+			a.resumeFailed("schedule.json 을 읽을 수 없습니다: "+err.Error(), false)
+			return
+		}
+		if s == nil {
+			return // none, or stopped while we waited
+		}
+		scheduleDefaults(s)
+		if s.RunCounts == nil {
+			s.RunCounts = map[string]int{}
+		}
+		if s.Phase != "resting" {
+			s.Phase = "running"
+			if s.Cycle < 1 {
+				s.Cycle = 1
+			}
+		} else if s.Cycle < 0 {
+			s.Cycle = 0
+		}
+		crashed := s.Phase == "running"
+		err = a.beginRepeat(s)
+		switch {
+		case err == nil:
+			cyc := fmt.Sprintf("사이클 %d/%s", s.Cycle, cyclesText(s.Cycles))
+			if crashed {
+				a.log.fail("", fmt.Sprintf("반복: 비정상 종료 후 이어서 시작 · %s · %s", a.repeatLabel(), cyc))
+			} else {
+				a.log.add("", fmt.Sprintf("반복 이어가기: %s · %s 뒤 휴식부터", a.repeatLabel(), cyc))
+			}
+			return
+		case errors.Is(err, errRepeatStopped):
+			return
+		case fatalRepeatErr(err):
+			a.resumeFailed(err.Error(), true)
+			return
+		}
+		if try == 1 {
+			a.log.add("", "반복 이어가기 대기: "+err.Error()+" · 30초마다 다시 시도")
+		}
+		if try >= resumeTries {
+			a.resumeFailed(fmt.Sprintf("네트워크 등 일시 오류(%s), 다음에 켤 때 다시 시도", err.Error()), false)
+			return
+		}
+		if r.sleep(base, resumeGap) != nil {
+			return
+		}
 	}
 }
 
@@ -311,14 +375,51 @@ func (a *App) endRepeat() {
 	}
 }
 
-// repeatStop ends the repeat after a failure: alert, delete the file.
-func (a *App) repeatStop(why string) {
+// cycleFailed handles a cycle that could not run (targets, limit, proxy prep,
+// or nothing finished). Exactly one alert per failure. Fatal errors, the 3rd
+// failure in a row, or "이번 사이클까지" stop the repeat (file deleted).
+// Otherwise it rests the normal length and retries the same cycle number:
+// sched.Cycle is stepped back one so the after-rest ++ lands on it again.
+// Failures is saved, so a restart does not reset the streak. Failed cycles
+// never enter CycleSamples. Returns false when the repeat stopped.
+func (a *App) cycleFailed(err error) bool {
 	r := &a.rep
+	why := err.Error()
 	r.mu.Lock()
-	r.lastErr = why
-	a.clearLocked()
+	s := r.sched
+	s.Failures++
+	n, cyc := s.Failures, s.Cycle
+	stop := ""
+	switch {
+	case fatalRepeatErr(err):
+		stop = fmt.Sprintf("반복 중지: %s", why)
+	case n >= maxCycleFailures:
+		stop = fmt.Sprintf("반복 중지: 사이클 %d 이 %d번 연속 실패 · %s", cyc, n, why)
+	case s.StopAfterCycle:
+		stop = fmt.Sprintf("반복 중지: 사이클 %d 실패 (이번 사이클까지) · %s", cyc, why)
+	}
+	if stop != "" {
+		r.lastErr = why
+		a.clearLocked()
+		r.mu.Unlock()
+		a.log.fail("", stop)
+		return false
+	}
+	rest := restFor(r.rng, s.RestMin)
+	s.Cycle--
+	s.Phase = "resting"
+	s.RestUntil = r.now().Add(rest).UnixMilli()
+	s.Picked, s.Finished = nil, nil
+	r.total, r.finished, r.starts = 0, 0, map[string]int64{}
+	a.saveLocked()
 	r.mu.Unlock()
-	a.log.fail("", "반복 중지: "+why)
+	a.warm.mu.Lock()
+	a.warm.total, a.warm.done = 0, 0
+	a.warm.mu.Unlock()
+	a.log.fail("", fmt.Sprintf("반복 사이클 %d 실패 (%d/%d): %s · 약 %d분 쉬고 다시",
+		cyc, n, maxCycleFailures, why, int(rest.Round(time.Minute)/time.Minute)))
+	a.emitRepeat()
+	return true
 }
 
 func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
@@ -359,19 +460,20 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 			return
 		}
 		if err == nil && len(tasks) == 0 {
-			err = errors.New("대상 프로필이 없습니다")
+			err = errNoRepeatTarget
+		}
+		limit := 0
+		if err == nil {
+			limit, err = r.limit()
+			if ctx.Err() != nil {
+				return
+			}
 		}
 		if err != nil {
-			a.repeatStop(err.Error())
-			return
-		}
-		limit, err := r.limit()
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			a.repeatStop(err.Error())
-			return
+			if !a.cycleFailed(err) {
+				return
+			}
+			continue
 		}
 
 		run, cycleNo := a.prepareCycle(tasks, label, limit)
@@ -379,20 +481,24 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 		a.emitRepeat()
 
 		secs := 0
+		var finished []string
 		if len(run) > 0 {
-			_, secs, err = r.runner.RunCycle(ctx, r.labelNow(), run, a.repeatHooks())
+			finished, secs, err = r.runner.RunCycle(ctx, r.labelNow(), run, a.repeatHooks())
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			a.repeatStop(err.Error())
-			return
+		if err != nil && (len(finished) == 0 || fatalRepeatErr(err)) {
+			if !a.cycleFailed(err) {
+				return
+			}
+			continue
 		}
 
 		r.mu.Lock()
 		s := r.sched
-		if secs > 0 && len(run) > 0 {
+		s.Failures = 0
+		if err == nil && secs > 0 && len(run) > 0 {
 			s.CycleSamples = append(s.CycleSamples, cycleSample{Seconds: secs, Size: len(run)})
 			if n := len(s.CycleSamples); n > maxCycleSamples {
 				s.CycleSamples = append([]cycleSample(nil), s.CycleSamples[n-maxCycleSamples:]...)
@@ -485,6 +591,7 @@ func (a *App) prepareCycle(tasks []warmTask, label string, limit int) ([]warmTas
 func (a *App) repeatHooks() cycleHooks {
 	r := &a.rep
 	return cycleHooks{
+		quietPrep: true,
 		onStart: func(p string) {
 			r.mu.Lock()
 			if r.starts != nil {
