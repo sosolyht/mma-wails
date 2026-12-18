@@ -423,6 +423,7 @@ async function markPlaceListLink(page, gdid) {
       try {
         const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
         if (nlog.gdid) return String(nlog.gdid)
+        if (nlog.place_id) return String(nlog.place_id)
       } catch { /* */ }
       const s = a.href || ''
       const m = s.match(/place\/(\d+)/)
@@ -438,19 +439,18 @@ async function markPlaceListLink(page, gdid) {
     }
     const isAd = (a) => {
       const href = a.href || ''
-      if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+|gclid=/i.test(href)) return true
+      if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+|PLACE_AD|DPLACE_AD|clid=image/i.test(href)) return true
       const area = a.getAttribute('data-nlog-area') || ''
-      const cls = `${a.className || ''} ${area}`
-      if (/ad|power|sponsor|광고/i.test(cls)) return true
+      if (/(^|[._])ad([._]|$)|power|sponsor|광고/i.test(area)) return true
       try {
         const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
         if (nlog.is_ad === true || nlog.is_ad === 'true') return true
-        if (/ad|power|sponsor/i.test(String(nlog.area || nlog.rank || ''))) return true
       } catch { /* */ }
       const card = a.closest('li, article, [data-id], [class*="item"], [class*="Item"]')
-      if (card?.querySelector?.('.place_blind, [class*="ad_"], [class*="Ad"]')) {
-        const blind = (card.textContent || '')
-        if (/광고/.test(blind.slice(0, 80))) return true
+      if (card) {
+        const head = (card.textContent || '').slice(0, 120)
+        if (/광고/.test(head) && card.querySelector('.place_blind')) return true
+        if ([...card.querySelectorAll('a[href]')].some((x) => /ader\.naver|adcr\.naver/i.test(x.href || ''))) return true
       }
       return false
     }
@@ -704,21 +704,45 @@ async function scrollPlaceListDown(page, rng, signal) {
   await sleep(between(rng, 180, 380), signal)
 }
 
+/** 목표 gdid가 풀에서 어떤 상태인지 (관측용). */
+function describeTargetInPool(pool, missed) {
+  const bits = []
+  for (const id of missed || []) {
+    const h = pool.find((x) => x.gdid === id)
+    if (!h) bits.push(`${id}=없음`)
+    else if (h.ad) bits.push(`${id}=광고만`)
+    else {
+      const org = pool.filter((x) => !x.ad)
+      const rank = org.findIndex((x) => x.gdid === id) + 1
+      bits.push(`${id}=일반${rank || '?'}`)
+    }
+  }
+  return bits.join(' · ') || '목표없음'
+}
+
 /** 같은 목록에서 스크롤·다음페이지로 일반 gdid를 찾을 때까지. */
-async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 24 } = {}) {
+async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 24, note, missed = [] } = {}) {
   let pool = []
   let stagnant = 0
+  let lastLog = 0
   for (let round = 0; round < maxRounds && Date.now() < hardStop; round++) {
     checkAbort(signal)
     if (await placeListEmpty(page)) {
-      // 필터 빈목록이면 스크롤해도 의미 없음 — 즉시 중단
+      note?.(`헌트 중단 · 빈목록 · r${round}`, false)
       return { hit: null, pool }
     }
     const before = pool.length
+    const beforeAds = new Set(pool.filter((h) => h.ad).map((h) => h.gdid))
     pool = mergePlaceHits(pool, await collect())
+    // 광고→일반 전환 로그 (목표만)
+    for (const id of missed) {
+      if (beforeAds.has(id)) {
+        const now = pool.find((h) => h.gdid === id)
+        if (now && !now.ad) note?.(`목표 광고→일반 · ${id} · r${round}`, false)
+      }
+    }
     let hit = pickHit(pool)
     if (hit) return { hit, pool }
-    // human.scroll(윈도우 휠)은 prevent_scroll에서 no-op + 수초 낭비 → 컨테이너만 크게
     for (let s = 0; s < between(rng, 1, 2); s++) {
       await scrollPlaceListDown(page, rng, signal)
     }
@@ -727,26 +751,40 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
     if (hit) return { hit, pool }
     if (pool.length <= before) stagnant++
     else stagnant = 0
+    const org = pool.filter((h) => !h.ad).length
+    const ads = pool.filter((h) => h.ad).length
+    // 2라운드마다·정체 시 관측 로그
+    if (round === 0 || round - lastLog >= 2 || stagnant >= 2) {
+      lastLog = round
+      note?.(
+        `헌트 r${round} · 일반 ${org} · 광고 ${ads} · 정체 ${stagnant} · ${describeTargetInPool(pool, missed)}`,
+        false,
+      )
+    }
     const advanced = await advancePlaceList(page, human, rng, signal)
-    if (await escapeAderOrError(page)) {
+    if (await escapeAderOrError(page, note)) {
+      note?.(`헌트 ader이탈 · r${round}`, true)
       stagnant++
       continue
     }
-    if (!advanced && stagnant >= 3 && round >= 4) break
+    if (!advanced && stagnant >= 3 && round >= 4) {
+      note?.(`헌트 정체종료 · r${round} · 일반 ${org} · ${describeTargetInPool(pool, missed)}`, false)
+      break
+    }
   }
   return { hit: null, pool }
 }
 
-// m.place 목록: 제목 링크 우선 gdid. /photo·리뷰·전화 무시. ader 등은 ad=true.
+// m.place 목록: 제목 링크 우선. 같은 gdid가 광고+일반이면 일반 우선(위 광고에 가려 목표 miss 방지).
 function collectMobilePlaceHits(page) {
   return page.evaluate(() => {
-    const out = []
-    const seen = new Set()
+    const by = new Map()
     const noise = (href) => /\/photo(?:\?|$|\/)|\/review|tel:|booking|search\.naver\.com|map\.naver\.com/i.test(String(href || ''))
     const from = (a) => {
       try {
         const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
         if (nlog.gdid) return String(nlog.gdid)
+        if (nlog.place_id) return String(nlog.place_id)
       } catch { /* */ }
       const s = a.href || ''
       const m = s.match(/\/place\/(\d+)/)
@@ -761,17 +799,20 @@ function collectMobilePlaceHits(page) {
       return ''
     }
     const isAd = (href, el) => {
-      if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+/i.test(href || '')) return true
-      const cls = `${el.className || ''} ${el.getAttribute('data-nlog-area') || ''}`
-      if (/ad|power|sponsor|광고/i.test(cls)) return true
+      if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+|PLACE_AD|DPLACE_AD|clid=image/i.test(href || '')) return true
       try {
         const nlog = JSON.parse(el.getAttribute('data-nlog-params') || '{}')
         if (nlog.is_ad === true || nlog.is_ad === 'true') return true
       } catch { /* */ }
+      const area = el.getAttribute('data-nlog-area') || ''
+      // mpl_vsl.result 는 일반. ad/power 만 광고로
+      if (/(^|[._])ad([._]|$)|power|sponsor|광고/i.test(area)) return true
       const card = el.closest('li, article, [data-id]')
       if (card) {
-        const head = (card.textContent || '').slice(0, 100)
+        const head = (card.textContent || '').slice(0, 120)
         if (/광고/.test(head) && card.querySelector('.place_blind')) return true
+        // 카드 안 ader 링크 있으면 광고 슬롯
+        if ([...card.querySelectorAll('a[href]')].some((x) => /ader\.naver|adcr\.naver/i.test(x.href || ''))) return true
       }
       return false
     }
@@ -785,18 +826,38 @@ function collectMobilePlaceHits(page) {
     const as = [...document.querySelectorAll('a[href], a[data-nlog-params]')]
       .map((a) => ({ a, score: titleScore(a), gdid: from(a) }))
       .filter((x) => x.gdid && x.score >= 0)
-      .sort((x, y) => y.score - x.score)
-    for (const { a, gdid } of as) {
-      if (seen.has(gdid)) continue
-      seen.add(gdid)
+      // 일반(비광고)·제목점수 높은 순 — 같은 gdid면 일반이 먼저 채택되게
+      .sort((x, y) => {
+        const ax = isAd(x.a.href || '', x.a) ? 1 : 0
+        const ay = isAd(y.a.href || '', y.a) ? 1 : 0
+        if (ax !== ay) return ax - ay
+        return y.score - x.score
+      })
+    for (const { a, gdid, score } of as) {
       const href = a.href || ''
-      out.push({ gdid, href, ad: isAd(href, a) })
+      const ad = isAd(href, a)
+      const prev = by.get(gdid)
+      if (!prev) {
+        by.set(gdid, { gdid, href, ad, score })
+        continue
+      }
+      // 광고로 먼저 잡혔어도 일반 제목이 나오면 교체
+      if (prev.ad && !ad) {
+        prev.ad = false
+        prev.href = href
+        prev.score = score
+      } else if (!prev.ad && ad) {
+        /* keep organic */
+      } else if (score > prev.score) {
+        prev.href = href
+        prev.score = score
+      }
     }
-    return out
+    return [...by.values()].map(({ gdid, href, ad }) => ({ gdid, href, ad }))
   }).catch(() => [])
 }
 
-/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서. 같은 gdid가 나중에 일반으로 보이면 ad 해제. */
+/** 스크롤·다음 페이지로 쌓인 목록 — 처음 본 순서. 같은 gdid가 나중에 일반으로 보이면 ad 해제·href 갱신. */
 function mergePlaceHits(acc, next) {
   const out = acc ? [...acc] : []
   const by = new Map(out.map((h) => [h.gdid, h]))
@@ -808,6 +869,7 @@ function mergePlaceHits(acc, next) {
       out.push(h)
     } else if (prev.ad && !h.ad) {
       prev.ad = false
+      if (h.href) prev.href = h.href
     }
   }
   return out
@@ -1162,15 +1224,26 @@ export async function warm(params, api) {
         }
         // 목표가 있으면 목표 일반만. 없으면 아무 일반도 안 들어감(다른 업체 진입 금지).
         const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
+        note(`목록 헌트 · ${query} · 목표 ${missed.join(',')}`, false)
         const { hit, pool } = await huntListForHit(
           human, page, () => collectMobilePlaceHits(page), pickHit, rng, signal, hardStop,
+          { note, missed },
         )
         const pageHint = await listPageHint(page)
         if (!hit) {
           const org = pool.filter((h) => !h.ad).length
+          const adCount = pool.filter((h) => h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
-          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          const why = describeTargetInPool(pool, missed)
+          actions.push({
+            do: 'huntMiss', ui: 'mobile', query, listed: org, page: missPage, adCount,
+            targetStatus: why,
+          })
+          note(
+            `플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') +
+              ` · 광고 ${adCount} · ${why} · ${query}`,
+            false,
+          )
           await sleep(between(rng, 1500, 2800), signal)
           continue
         }
@@ -1178,12 +1251,15 @@ export async function warm(params, api) {
         // 이미 목록에서 집었으면 시계와 무관하게 이번 진입은 끝까지
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
+        note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'} · ${(hit.href || '').slice(0, 60)}`, false)
         if (!(await clickPlaceFromList(human, page, hit.gdid, note))) {
           huntFails++
+          note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
+        note(`목록 클릭 성공 · ${hit.gdid} · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
@@ -1274,24 +1350,34 @@ export async function warm(params, api) {
           },
         ).catch(() => [])
         const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
-        const { hit, pool } = await huntListForHit(human, page, collectPc, pickHit, rng, signal, hardStop)
+        note(`목록 헌트 · ${query} · 목표 ${missed.join(',')}`, false)
+        const { hit, pool } = await huntListForHit(human, page, collectPc, pickHit, rng, signal, hardStop, { note, missed })
         const pageHint = await listPageHint(page)
         if (!hit) {
           const org = pool.filter((h) => !h.ad).length
+          const adCount = pool.filter((h) => h.ad).length
           const missPage = pageHint || (org ? Math.ceil(org / PLACE_LIST_PAGE) : 0)
-          actions.push({ do: 'huntMiss', ui: 'pc', query, listed: org, page: missPage, adCount: pool.filter((h) => h.ad).length })
-          note(`플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') + ` · ${query}`, false)
+          const why = describeTargetInPool(pool, missed)
+          actions.push({ do: 'huntMiss', ui: 'pc', query, listed: org, page: missPage, adCount, targetStatus: why })
+          note(
+            `플레이스 발견못함 · 일반 ${org}` + (missPage ? ` · ~${missPage}p` : '') +
+              ` · 광고 ${adCount} · ${why} · ${query}`,
+            false,
+          )
           continue
         }
         const rankInfo = placeRankInfo(pool, hit.gdid, pageHint)
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
+        note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'}`, false)
         if (!(await clickPlaceFromList(human, page, hit.gdid, note))) {
           huntFails++
+          note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
+        note(`목록 클릭 성공 · ${hit.gdid} · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const entryUrl = page.url()
         await human.think(1200, 2800)
