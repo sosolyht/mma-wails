@@ -39,11 +39,18 @@ func (a *App) Profiles() ([]Profile, error) {
 	return listed, nil
 }
 
+// 업데이트를 받거나 바꾸는 중에는 새 브라우저를 켜지 않는다: 곧 재시작이 닫아 버린다.
 func (a *App) StartProfile(uuid string) error {
+	if a.updatingNow() {
+		return errUpdating
+	}
 	return a.ab.Start(a.ctx, uuid, a.store.headless())
 }
 
 func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
+	if a.updatingNow() {
+		return nil, errUpdating
+	}
 	a.batchMu.Lock()
 	if a.cancelBatch != nil {
 		a.batchMu.Unlock()

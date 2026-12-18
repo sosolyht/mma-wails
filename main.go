@@ -14,6 +14,10 @@ import (
 var assets embed.FS
 
 func main() {
+	// 이미 켜져 있으면 그 창을 앞으로 가져오고 끝난다 (업데이트로 다시 켤 때는 잠시 기다린다)
+	if !singleInstance(os.Args) {
+		return
+	}
 	app := NewApp()
 
 	state := options.Normal
@@ -32,7 +36,7 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
-		Windows:          &windows.Options{Theme: windows.Light},
+		Windows:          &windows.Options{Theme: windows.Light, WindowClassName: windowClass},
 		OnStartup:        app.startup,
 		OnBeforeClose:    app.beforeClose,
 		OnShutdown:       app.shutdown,

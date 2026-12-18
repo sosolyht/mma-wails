@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -44,6 +45,8 @@ type autoUpdate struct {
 
 	cancel context.CancelFunc // 종료 때 확인 루프를 멈춘다
 
+	exitRepeat atomic.Bool // 켤 때 반복 도중 설치함: 끝날 때까지 repeat:true 로 알린다
+
 	bootOnce sync.Once
 	boot     UpdateInfo
 
@@ -60,12 +63,14 @@ type autoUpdate struct {
 }
 
 // updateDecision 은 새 버전이 있을 때 할 일.
-//   - "at-rest": 반복이 휴식 중 (schedule.json 은 이미 resting 으로 저장됨) → 바로 설치
-//   - "wait": 사이클·쿠키 쌓기·프로필 봇이 돌고 있다 (반복 시작·이어가기 대기 포함) → 기억만
+//   - "at-rest": 반복이 휴식 중 (schedule.json 은 이미 resting 으로 저장됨)이고 손으로 켠
+//     브라우저·빠른 생성도 없다 → 바로 설치
+//   - "wait": 사이클·쿠키 쌓기·프로필 봇이 돌고 있다 (반복 시작·이어가기 대기, 휴식 중 손으로
+//     켠 브라우저 포함) → 기억만. 재시작이 그 브라우저를 닫아 버리기 때문이다
 //   - "now": 아무것도 안 돈다 → 10초 안내 뒤 설치
 func updateDecision(busy, repeating, resting bool) string {
 	switch {
-	case repeating && resting:
+	case repeating && resting && !busy:
 		return "at-rest"
 	case busy || repeating:
 		return "wait"
@@ -115,9 +120,29 @@ func (a *App) updateGate() (busy, repeating, resting bool) {
 		return a.au.gate()
 	}
 	if w, ok := a.repeatStatus(); ok {
-		return w.Phase != "resting", true, w.Phase == "resting"
+		return w.Phase != "resting" || a.handBusy(), true, w.Phase == "resting"
 	}
 	return a.baseWork().Phase != "idle", false, false
+}
+
+// handBusy: 반복 밖에서 켠 것 (손으로 켠 프로필 브라우저, 전체 시작, 빠른 생성).
+// 프로필 목록은 activity 가 마지막으로 본 켜진 목록이다.
+func (a *App) handBusy() bool {
+	if a.quickBusy.Load() {
+		return true
+	}
+	a.batchMu.Lock()
+	batch := a.cancelBatch != nil
+	a.batchMu.Unlock()
+	if batch {
+		return true
+	}
+	if a.log == nil {
+		return false
+	}
+	a.log.mu.Lock()
+	defer a.log.mu.Unlock()
+	return len(a.log.running) > 0
 }
 
 func (a *App) updateAllowed() bool {
@@ -189,9 +214,18 @@ func (a *App) bootCheck(ctx context.Context) UpdateInfo {
 func (a *App) bootThenResume(ctx context.Context) {
 	if info := a.bootCheck(ctx); info.Available {
 		if r := a.pendingUpdate.Load(); r != nil && a.runApply(*r, nil) == nil {
+			// The new process resumes. Until this one exits it reports updating
+			// (exiting) and, for a repeating PC, still repeat:true (the server
+			// alerts when a repeating PC goes silent mid-update).
+			a.rep.mu.Lock()
+			repeating := a.rep.bootPending
+			a.rep.bootPending = false
+			a.rep.mu.Unlock()
+			a.au.exitRepeat.Store(repeating)
 			return
 		}
 	}
+	// resumeRepeat clears bootPending as it takes over (no idle gap between).
 	loop := a.au.loop
 	if loop == nil {
 		loop = a.updateLoop
@@ -279,7 +313,10 @@ func (a *App) considerUpdate(ctx context.Context, r release) {
 	if d == "now" && !a.countdown(ctx, r) {
 		return
 	}
-	_ = a.runApply(r, a.updateAllowed)
+	if err := a.runApply(r, a.updateAllowed); err != nil && d == "now" {
+		// the toast says "설치 중…" now: take it down, this process stays
+		a.emitEvent("update:soon", updateSoon{Version: r.Version})
+	}
 }
 
 // countdown 은 "10초 뒤 업데이트 후 다시 켜집니다 [지금] [나중에]" 를 띄우고 기다린다.
@@ -363,11 +400,12 @@ func (a *App) runApply(r release, allowed func() bool) error {
 	}
 	a.emitRepeat()
 	a.log.add("", "업데이트 설치 시작: "+r.Version)
-	apply := au.apply
-	if apply == nil {
-		apply = a.applyUpdate
+	var err error
+	if au.apply != nil {
+		err = au.apply(r)
+	} else {
+		err = a.applyUpdate(r, allowed)
 	}
-	err := apply(r)
 	if first := a.finishApply(r, err); err != nil && first {
 		// once per version (an alert each); later tries every updateRetryAfter stay quiet
 		a.log.fail("", "업데이트 실패: "+r.Version+" · "+a.redact(err.Error()))
@@ -434,12 +472,16 @@ func (a *App) requestUpdate() (string, error) {
 	return "업데이트 설치 중 " + r.Version, nil
 }
 
-// relaunchArgs 는 새 병무청에 넘길 인자: 지금 켜진 인자 그대로 (--minimized 유지).
+// relaunchArgs 는 새 병무청에 넘길 인자: 지금 켜진 인자 그대로 (--minimized 유지) +
+// --relaunch (예전 프로세스가 끝날 때까지 단일 실행 잠금을 기다리라는 뜻, instance.go).
 func relaunchArgs(args []string) []string {
-	if len(args) <= 1 {
-		return nil
+	out := []string{}
+	for _, a := range args[min(1, len(args)):] {
+		if a != relaunchFlag {
+			out = append(out, a)
+		}
 	}
-	return append([]string(nil), args[1:]...)
+	return append(out, relaunchFlag)
 }
 
 func (a *App) exePath() (string, error) {

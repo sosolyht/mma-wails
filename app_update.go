@@ -42,9 +42,11 @@ func (a *App) ApplyUpdate() error {
 	return a.runApply(*r, a.updateAllowed)
 }
 
-// applyUpdate 는 받기 → sha256 확인 → 실행 중인 exe 를 .old.exe 로 → 새 exe 를 제자리에 →
-// 마지막 하트비트(updating, 쌓인 ack) → 같은 인자로 새 병무청 → 이 창 닫기.
-func (a *App) applyUpdate(r release) error {
+// applyUpdate 는 받기 → sha256 확인 → (allowed 다시 확인) → 실행 중인 exe 를 .old.exe 로 →
+// 새 exe 를 제자리에 → 마지막 하트비트(updating, 쌓인 ack) → 같은 인자로 새 병무청 → 이 창 닫기.
+// 받는 동안(최대 몇 분) 무언가 켜졌으면 받은 파일을 지우고 errUpdateNotNow: 재시작이 그것을
+// 닫아 버리지 않게 한다. 반복은 붙잡혀 있던 휴식을 이어간다.
+func (a *App) applyUpdate(r release, allowed func() bool) error {
 	exe, err := a.exePath()
 	if err != nil {
 		return err
@@ -59,6 +61,10 @@ func (a *App) applyUpdate(r release) error {
 	})
 	if err != nil {
 		return err
+	}
+	if allowed != nil && !allowed() {
+		os.Remove(fresh)
+		return errUpdateNotNow
 	}
 	if err := swapExe(exe, fresh); err != nil {
 		os.Remove(fresh)

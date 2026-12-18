@@ -248,3 +248,12 @@ func (s *autostart) set(on bool) error {
 	}
 	return s.remove()
 }
+
+// ensureAutostart 는 켤 때 작업을 맞춘다. 개발 빌드(wails dev, 버전 없는 빌드)는 건드리지
+// 않는다: 개발자 PC 의 MmaApp 작업이 개발용 exe 를 가리키게 되면 안 된다.
+func (a *App) ensureAutostart() {
+	if !semver.MatchString(version) || a.auto == nil {
+		return
+	}
+	a.auto.ensure(a.store.autostartOn())
+}

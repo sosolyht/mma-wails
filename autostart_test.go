@@ -301,3 +301,22 @@ func TestStoreAutostartDefaultOn(t *testing.T) {
 		t.Fatal("not persisted")
 	}
 }
+
+// wails dev / unversioned builds must not repoint the real MmaApp task at a
+// developer's dev binary.
+func TestAutostartSkippedForDevBuild(t *testing.T) {
+	for _, v := range []string{"dev", "1.0.0"} {
+		t.Run(v, func(t *testing.T) {
+			setVersion(t, v)
+			f := &fakeSchtasks{}
+			a := &App{auto: newTestAutostart(t, `C:\app\병무청.exe`, f), store: openStore(filepath.Join(t.TempDir(), "state.json"))}
+			a.ensureAutostart()
+			if v == "dev" && len(f.calls) != 0 {
+				t.Fatalf("dev build touched schtasks: %v", f.verbs())
+			}
+			if v != "dev" && len(f.calls) == 0 {
+				t.Fatal("release build did not ensure the task")
+			}
+		})
+	}
+}

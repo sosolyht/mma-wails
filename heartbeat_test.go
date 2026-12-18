@@ -133,3 +133,23 @@ func TestHeartbeatDisabled(t *testing.T) {
 		t.Fatal("hbEnabled wrong")
 	}
 }
+
+// No MMA_API_KEY and no saved token: the heartbeat stays off and says so once
+// (never the key itself).
+func TestHeartbeatDisabledLogsOnce(t *testing.T) {
+	setVersion(t, "1.0.0")
+	dir := t.TempDir()
+	a := &App{log: openActivity(filepath.Join(dir, "activity.log"))}
+	a.link = newServerLink(dir, nil, "http://127.0.0.1:1", func() string { return "" }, "1.0.0")
+	a.hbKey = func() string { return "" }
+	a.heartbeatLoop(context.Background())
+	if n := countLog(a, "서버 연결 안 함: MMA_API_KEY 없음"); n != 1 {
+		t.Fatalf("logged %d times: %+v", n, a.log.entries())
+	}
+	setVersion(t, "dev")
+	b := &App{log: openActivity(filepath.Join(dir, "b.log")), link: a.link, hbKey: a.hbKey}
+	b.heartbeatLoop(context.Background())
+	if n := len(b.log.entries()); n != 0 {
+		t.Fatalf("dev build logged %+v", b.log.entries())
+	}
+}

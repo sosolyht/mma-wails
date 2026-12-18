@@ -122,8 +122,8 @@ func TestUpdateDecisionTable(t *testing.T) {
 		{false, true, false, "wait"}, // repeat starting / resuming
 		{true, true, false, "wait"},  // repeat running a cycle
 		{false, true, true, "at-rest"},
-		{true, true, true, "at-rest"}, // resting wins: the cycle is over
-		{false, false, true, "now"},   // resting without a repeat cannot happen; nothing runs
+		{true, true, true, "wait"},  // resting, but a browser opened by hand would be closed
+		{false, false, true, "now"}, // resting without a repeat cannot happen; nothing runs
 		{true, false, true, "wait"},
 	}
 	for _, c := range cases {
@@ -261,7 +261,7 @@ func TestDeferClearedAtRest(t *testing.T) {
 	a := logApp(t)
 	g := newAURig(t, a)
 	a.DeferUpdate()
-	g.set(true, true, true)
+	g.set(false, true, true)
 	a.updateTick(context.Background())
 	if n := len(g.appliedList()); n != 1 {
 		t.Fatalf("at rest applied=%d (나중에 lasts only until the next rest)", n)
@@ -298,7 +298,7 @@ func TestRelaunchKeepsArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.applyUpdate(r); err != nil {
+	if err := a.applyUpdate(r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "new exe" {
@@ -307,7 +307,7 @@ func TestRelaunchKeepsArgs(t *testing.T) {
 	if b, _ := os.ReadFile(exeSibling(exe, ".old.exe")); string(b) != "old exe" {
 		t.Fatalf("old = %q", b)
 	}
-	if gotPath != exe || strings.Join(gotArgs, " ") != "--minimized" {
+	if gotPath != exe || strings.Join(gotArgs, " ") != "--minimized "+relaunchFlag {
 		t.Fatalf("relaunch %q %v", gotPath, gotArgs)
 	}
 	if strings.Join(steps, ",") != "flush,start,quit" {
@@ -394,7 +394,7 @@ func TestFailedVersionBacksOff(t *testing.T) {
 	a := logApp(t)
 	g := newAURig(t, a)
 	g.applyFn = func(release) error { return errors.New("받은 파일의 체크섬이 맞지 않습니다") }
-	g.set(true, true, true) // resting: applies without a countdown
+	g.set(false, true, true) // resting: applies without a countdown
 	a.updateTick(context.Background())
 	a.updateTick(context.Background())
 	if n := len(g.appliedList()); n != 1 {
@@ -604,5 +604,151 @@ func TestSplashApplyAfterBootFailureDoesNotRetry(t *testing.T) {
 	}
 	if g.checkCount() != 1 {
 		t.Fatalf("checked %d times", g.checkCount())
+	}
+}
+
+// A browser opened by hand during a rest is not killed by an update restart:
+// the update waits until it is closed.
+func TestManualProfileDuringRestBlocksUpdate(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	a := rig.a
+	g := newAURig(t, a)
+	a.au.gate = nil // the real state decides
+	now := rig.clock.now().UnixMilli()
+	s := &schedule{RegionID: "r1", Cycles: 3, RestMin: 30, Cycle: 1, Phase: "resting", RestUntil: now + 60*60_000, RunCounts: map[string]int{}}
+	if err := s.save(rig.path); err != nil {
+		t.Fatal(err)
+	}
+	rig.clock.block = make(chan struct{}, 1)
+	a.resumeRepeat()
+	<-rig.clock.block // resting
+	a.log.observe(nil)
+	a.log.observe([]Profile{{UUID: "hand", Running: true}})
+	a.updateTick(context.Background())
+	if n := len(g.appliedList()); n != 0 {
+		t.Fatal("applied while a hand-started browser runs")
+	}
+	a.quickBusy.Store(true)
+	a.log.observe(nil)
+	a.updateTick(context.Background())
+	if n := len(g.appliedList()); n != 0 {
+		t.Fatal("applied while the quick start runs")
+	}
+	a.quickBusy.Store(false)
+	a.updateTick(context.Background())
+	if n := len(g.appliedList()); n != 1 {
+		t.Fatalf("closed: applied %d", n)
+	}
+	a.StopRepeat()
+	rig.wait(t)
+}
+
+// updateRig wires the real download + swap against a local release server.
+// Start, flush and quit only record: nothing runs, nothing exits.
+func updateRig(t *testing.T, a *App) (exe string, steps func() []string) {
+	t.Helper()
+	setVersion(t, "1.0.0")
+	exeBytes := []byte("new exe")
+	srv := releaseServer(t, `{"version":"1.0.1","file":"mma-1.0.1.exe","sha256":"`+sum(exeBytes)+`"}`, exeBytes)
+	a.upd = updater{base: srv.URL + "/releases/", client: srv.Client()}
+	exe = filepath.Join(t.TempDir(), "병무청.exe")
+	os.WriteFile(exe, []byte("old exe"), 0o600)
+	var mu sync.Mutex
+	var got []string
+	rec := func(s string) { mu.Lock(); got = append(got, s); mu.Unlock() }
+	a.au.exe = func() (string, error) { return exe, nil }
+	a.au.args = func() []string { return []string{exe} }
+	a.au.start = func(string, []string) error { rec("start"); return nil }
+	a.au.flush = func() { rec("flush") }
+	a.au.quit = func() { rec("quit") }
+	return exe, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), got...) }
+}
+
+func noSwap(t *testing.T, exe string, steps []string) {
+	t.Helper()
+	if b, _ := os.ReadFile(exe); string(b) != "old exe" {
+		t.Fatalf("exe swapped: %q", b)
+	}
+	if _, err := os.Stat(exeSibling(exe, ".new.exe")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".new.exe left behind (err=%v)", err)
+	}
+	if len(steps) != 0 {
+		t.Fatalf("steps %v", steps)
+	}
+}
+
+// Something starts while the new exe downloads: the gate is checked again
+// before the swap, the download is thrown away and nothing restarts.
+func TestGateRecheckedAfterDownload(t *testing.T) {
+	a := logApp(t)
+	exe, steps := updateRig(t, a)
+	a.au.emit = func(name string, data any) {
+		if name == "update:progress" {
+			a.log.observe(nil)
+			a.log.observe([]Profile{{UUID: "hand", Running: true}})
+		}
+	}
+	r, err := a.upd.latest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.runApply(r, a.updateAllowed); !errors.Is(err, errUpdateNotNow) {
+		t.Fatalf("runApply = %v", err)
+	}
+	noSwap(t, exe, steps())
+	if a.updatingNow() || a.currentWork().Phase == "updating" {
+		t.Fatal("still updating")
+	}
+	if countLog(a, "업데이트 실패") != 0 {
+		t.Fatal("a held-back update is not a failure")
+	}
+}
+
+// The rest that was held for the install goes on when the install backs out.
+func TestRepeatContinuesAfterUpdateBacksOut(t *testing.T) {
+	rig := newRepeatRig(t, targetsOf("a"))
+	a := rig.a
+	exe, steps := updateRig(t, a)
+	a.au.emit = func(name string, data any) {
+		if name == "update:progress" {
+			a.quickBusy.Store(true) // the quick start began during the download
+		}
+	}
+	now := rig.clock.now().UnixMilli()
+	s := &schedule{RegionID: "r1", Cycles: 2, RestMin: 30, Cycle: 1, Phase: "resting", RestUntil: now + 60_000, RunCounts: map[string]int{}}
+	if err := s.save(rig.path); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	rig.clock.onRest = func() { once.Do(func() { a.updateTick(context.Background()) }) }
+	a.resumeRepeat()
+	rig.wait(t)
+	if n := len(rig.runner.runs()); n != 1 {
+		t.Fatalf("held-back cycle ran %d times", n)
+	}
+	noSwap(t, exe, steps())
+}
+
+// After the countdown the install can still fail or back out: the toast
+// ("설치 중…") must be taken down.
+func TestCountdownToastCancelledWhenInstallFails(t *testing.T) {
+	for _, name := range []string{"download fails", "something started"} {
+		t.Run(name, func(t *testing.T) {
+			a := logApp(t)
+			g := newAURig(t, a)
+			if name == "download fails" {
+				g.applyFn = func(release) error { return errors.New("HTTP 404") }
+			} else {
+				g.sleepFn = func(ctx context.Context, d time.Duration) error {
+					g.set(true, false, false)
+					return nil
+				}
+			}
+			a.updateTick(context.Background())
+			ev := g.eventList()
+			if len(ev) < 2 || ev[0] != `update:soon:{"version":"1.2.0","seconds":10}` || ev[len(ev)-1] != `update:soon:{"version":"1.2.0","seconds":0}` {
+				t.Fatalf("events %v", ev)
+			}
+		})
 	}
 }

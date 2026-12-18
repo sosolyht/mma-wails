@@ -53,6 +53,9 @@ func (a *App) currentWork() workStatus {
 	}
 	if a.updatingNow() {
 		w.Phase = "updating"
+		if a.au.exitRepeat.Load() {
+			w.Repeat = true
+		}
 	}
 	return w
 }
@@ -159,7 +162,15 @@ func (a *App) heartbeatLoop(ctx context.Context) {
 	if a.link == nil {
 		a.link = newServerLink(appDir(), nil, resolveServerBase(), loadServerKey, version)
 	}
-	if !hbEnabled(version, loadServerKey(), a.link.hasToken()) {
+	key := loadServerKey
+	if a.hbKey != nil {
+		key = a.hbKey
+	}
+	if !hbEnabled(version, key(), a.link.hasToken()) {
+		if semver.MatchString(version) {
+			// 설치된 PC 에 .env 가 없으면 서버에서 보이지 않는다: 왜인지 한 번 남긴다 (키 값은 남기지 않음)
+			a.log.add("", "서버 연결 안 함: MMA_API_KEY 없음")
+		}
 		return
 	}
 	a.beat(ctx)

@@ -46,6 +46,7 @@ type App struct {
 	hbFailing bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
 	cmd       commandState // 서버가 내려준 원격 명령과 보낼 ack
 	auto      *autostart   // 로그온 자동 실행 작업 (autostart.go)
+	hbKey     func() string // 테스트용 MMA_API_KEY (nil = .env)
 }
 
 func NewApp() *App {
@@ -83,13 +84,15 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	go cleanUpdate()
-	go a.auto.ensure(a.store.autostartOn()) // schtasks 를 부르므로 시작을 막지 않게 따로
+	go a.ensureAutostart() // schtasks 를 부르므로 시작을 막지 않게 따로
 	a.log.sink = func(e LogEntry) {
 		runtime.EventsEmit(ctx, "activity", e)
 		if e.Error {
 			go a.tellTelegram(e)
 		}
 	}
+	// 첫 하트비트보다 먼저: 반복 도중 다시 켜졌으면 이어가기 전에도 resuming 으로 알린다
+	a.markBootPending()
 	go a.heartbeatLoop(ctx)
 	uctx, cancel := context.WithCancel(ctx)
 	a.au.cancel = cancel

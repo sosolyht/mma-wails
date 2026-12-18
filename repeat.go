@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"os"
 	"sync"
 	"time"
 
@@ -64,22 +65,27 @@ type repeatJob struct {
 	mu       sync.Mutex
 	on       bool
 	starting bool // on, but beginRepeat is still fetching targets: no saves yet
-	resuming bool // resumeRepeat is trying (fetching or waiting between tries)
+	// bootPending: startup saw schedule.json and resumeRepeat has not run yet
+	// (bootCheck runs first, up to 5 s). Reported as "resuming" so the first
+	// heartbeat never says idle mid-repeat (the server would alert "반복 끝").
+	// resumeRepeat clears it on entry, bootThenResume when an update takes over.
+	bootPending  bool
+	resuming     bool // resumeRepeat is trying (fetching or waiting between tries)
 	resumeCancel context.CancelFunc
 	resumeCycle  int // the saved cycle/cycles, shown while resuming
 	resumeCycles int
-	stopping bool // stop/finish cleared the file: no more saves
-	sched    *schedule
-	cancel   context.CancelFunc
-	done     chan struct{} // closed when the loop ends
-	label    string
-	total    int              // profiles picked this cycle
-	finished int              // of those, done
-	starts   map[string]int64 // running profile -> start (Unix ms)
-	minMin   int              // session minutes for estimates
-	minMax   int
-	lastErr  string // last failure to resume/run, for RepeatState
-	saveErr  string
+	stopping     bool // stop/finish cleared the file: no more saves
+	sched        *schedule
+	cancel       context.CancelFunc
+	done         chan struct{} // closed when the loop ends
+	label        string
+	total        int              // profiles picked this cycle
+	finished     int              // of those, done
+	starts       map[string]int64 // running profile -> start (Unix ms)
+	minMin       int              // session minutes for estimates
+	minMax       int
+	lastErr      string // last failure to resume/run, for RepeatState
+	saveErr      string
 }
 
 func (r *repeatJob) now() time.Time {
@@ -129,7 +135,24 @@ func (a *App) repeatDeps() {
 func (a *App) resumingNow() bool {
 	a.rep.mu.Lock()
 	defer a.rep.mu.Unlock()
-	return a.rep.resuming && !a.rep.on
+	return (a.rep.resuming || a.rep.bootPending) && !a.rep.on
+}
+
+// markBootPending runs in startup before the heartbeat starts. It only checks
+// that schedule.json exists (resumeRepeat reads it).
+func (a *App) markBootPending() {
+	if _, err := os.Stat(a.rep.file()); err != nil {
+		return
+	}
+	a.rep.mu.Lock()
+	a.rep.bootPending = true
+	a.rep.mu.Unlock()
+}
+
+func (a *App) clearBootPending() {
+	a.rep.mu.Lock()
+	a.rep.bootPending = false
+	a.rep.mu.Unlock()
 }
 
 func (a *App) repeatOn() bool {
@@ -319,6 +342,7 @@ func (a *App) resumeRepeat() {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	r.mu.Lock()
+	r.bootPending = false // from here resuming (or nothing) speaks for the file
 	if r.on || r.resuming {
 		r.mu.Unlock()
 		return
@@ -755,10 +779,10 @@ func (a *App) repeatStatus() (workStatus, bool) {
 	r := &a.rep
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.starting || (r.resuming && !r.on) {
+	if r.starting || ((r.resuming || r.bootPending) && !r.on) {
 		// still fetching targets / waiting to retry: no label or counts yet
 		w := workStatus{Phase: "starting", Repeat: true}
-		if r.resuming {
+		if r.resuming || r.bootPending {
 			w.Phase = "resuming"
 		}
 		if r.sched != nil {
