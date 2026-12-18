@@ -382,52 +382,89 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
 }
 
 // 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
-async function tapPlaceLink(page, selectors) {
-  return page.evaluate((sels) => {
-    for (const sel of sels) {
-      const a = document.querySelector(sel)
-      if (!a) continue
-      const href = a.getAttribute('href') || ''
-      const block = (e) => {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-      }
-      a.addEventListener('click', block, true)
-      a.setAttribute('href', '#')
-      a.click()
-      if (href) a.setAttribute('href', href)
-      a.removeEventListener('click', block, true)
-      return sel
-    }
-    return ''
-  }, selectors).catch(() => '')
-}
-
-// 모바일 플레이스: 전화 → ~10초 → 길찾기 (무조건). 앱 팝업은 안 띄움.
-async function mobilePlaceActions(page, rng, signal) {
+/** 상세에서 전화·길찾기 실클릭. 앱 스키마만 차단(가짜 preventDefault 금지). */
+async function mobilePlaceActions(human, page, rng, signal) {
   checkAbort(signal)
   await blockAppLaunches(page)
-  const called = await tapPlaceLink(page, [
+  const before = page.url()
+  const callSels = [
     'a[href^="tel:"]',
     'a[data-nlog-area*="call"]',
     'a[data-for-biz-catcher*="callSource"]',
-  ])
+  ]
+  let called = false
+  for (const sel of callSels) {
+    if (await human.click(sel, { waitForSelector: 2500 })) {
+      called = true
+      break
+    }
+  }
   await sleep(between(rng, 8000, 13000), signal)
-  const way = await tapPlaceLink(page, [
+  // tel: 등으로 이탈했으면 복귀
+  if (!samePlacePath(before, page.url()) && !/\/place\/\d+/i.test(page.url())) {
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+  }
+  const waySels = [
     'a[data-nlog-area="map_btp.way"]',
+    'a[data-nlog-area*="route"]',
+    'a[data-nlog-area*="way"]',
     'a[href*="launchApp/route"]',
     'a[href*="nmap.place.naver.com"]',
-  ])
-  return { called: !!called, way: !!way }
+  ]
+  let way = false
+  for (const sel of waySels) {
+    if (await human.click(sel, { waitForSelector: 2500 })) {
+      way = true
+      break
+    }
+  }
+  await sleep(between(rng, 1200, 2200), signal)
+  // 길찾기 웹페이지로 나갔으면 짧게 보고 복귀
+  if (way && !/\/place\/\d+/i.test(page.url())) {
+    await sleep(between(rng, 1500, 3000), signal)
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
+  }
+  return { called, way }
 }
 
+/** 둘러보기: 페이지 안 링크 실클릭. 실패 시에만 goto 폴백. */
 async function openHref(human, href, visited, actions, rng, stayMin, stayMax, note) {
   const page = human.page
   if (!href || visited.has(href) || isAdHref(href) || isJunkHref(href)) return false
   visited.add(href)
-  if (!(await gotoSafe(page, href, 30000, note))) return false
-  if (isBadPage(page.url()) || (await human.bailIfJunk())) return false
-  actions.push({ do: 'open', kind: kindOf(href), url: href })
+  const before = page.url()
+  const clicked = await page.evaluate((want) => {
+    const as = [...document.querySelectorAll('a[href]')]
+    const a =
+      as.find((x) => x.href === want) ||
+      as.find((x) => {
+        try {
+          return decodeURIComponent(x.href) === decodeURIComponent(want)
+        } catch {
+          return false
+        }
+      })
+    if (!a) return false
+    a.setAttribute('data-mma-open', '1')
+    return true
+  }, href).catch(() => false)
+  let ok = false
+  if (clicked) {
+    ok = await human.click('[data-mma-open="1"]', { waitForSelector: 5000 })
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-mma-open]')) el.removeAttribute('data-mma-open')
+    }).catch(() => {})
+  }
+  if (!ok) {
+    note?.(`둘러보기 클릭 실패 → goto · ${siteOf(href)}`, false)
+    if (!(await gotoSafe(page, href, 30000, note))) return false
+  }
+  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+  if (isBadPage(page.url()) || (await human.bailIfJunk())) {
+    if (page.url() !== before) await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+    return false
+  }
+  actions.push({ do: 'open', kind: kindOf(href), url: href, via: ok ? 'click' : 'goto' })
   await human.read(stayMin, stayMax)
   return true
 }
@@ -592,9 +629,10 @@ function placeListEmpty(page) {
   }).catch(() => false)
 }
 
-/** 'ok' | 'empty' | 'pending' */
+/** 'ok' | 'empty' | 'pending' — 빈문구 플래시(하이드레이션)는 1.5초 유지될 때만 empty. */
 async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
   const start = Date.now()
+  let emptySince = 0
   while (Date.now() - start < timeoutMs) {
     checkAbort(signal)
     const state = await page.evaluate(() => {
@@ -603,10 +641,17 @@ async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
       ).length
       if (places >= 2) return 'ok'
       const t = (document.body?.innerText || '').replace(/\s+/g, ' ')
+      if (/로딩|불러오는|Loading/i.test(t)) return 'pending'
       if (/조건에 맞는 업체가 없습니다/.test(t)) return 'empty'
       return 'pending'
     }).catch(() => 'pending')
-    if (state === 'ok' || state === 'empty') return state
+    if (state === 'ok') return 'ok'
+    if (state === 'empty') {
+      if (!emptySince) emptySince = Date.now()
+      if (Date.now() - emptySince >= 1500) return 'empty'
+    } else {
+      emptySince = 0
+    }
     await sleep(350, signal)
   }
   return (await placeListEmpty(page)) ? 'empty' : 'ok'
@@ -660,15 +705,71 @@ async function escapeAderOrError(page, note) {
   return true
 }
 
-/** 모바일: 검색(쿠키) 후 항상 클린 list URL. 더보기/필터 칩 경로 안 탐. */
+/** 모바일: 검색 →「펼쳐서 더보기」/list 링크 실클릭. 실패·필터만 클린 URL 폴백. */
 async function openMobilePlaceList(human, page, query, note, signal) {
   const searched = await human.search('naver', query, { mobile: true, note })
   if (!searched) {
-    // 검색 실패해도 목록 직행 한 번
-    note?.(`검색 실패 → 목록 직행 · ${query}`, false)
+    note?.(`검색 실패 → 목록 goto · ${query}`, false)
+    return openCleanPlaceList(page, query, note, signal)
   }
   checkAbort(signal)
   await escapeAderOrError(page, note)
+
+  const marked = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('a[href], button, span, div[role="button"]')]
+    const badHref = (h) => /ader\.naver|adcr\.naver|clid=image|\/photo|booking/i.test(h || '')
+    const listA = nodes.find((n) => {
+      const h = n.href || n.getAttribute?.('href') || ''
+      return /m\.place\.naver\.com\/[^?\s]*list/i.test(h) && !badHref(h)
+    })
+    if (listA) {
+      listA.setAttribute('data-mma-list', '1')
+      return 'list'
+    }
+    const expand = nodes.find((n) => {
+      const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
+      if (t !== '펼쳐서 더보기') return false
+      const card = n.closest?.('li, article, .bx, [class*="item"]')
+      if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
+      const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
+      if (badHref(href)) return false
+      return true
+    })
+    if (expand) {
+      const hit = expand.closest?.('a[href]') || expand
+      hit.setAttribute('data-mma-list', '1')
+      return 'expand'
+    }
+    return ''
+  }).catch(() => '')
+
+  if (marked) {
+    const ok = await human.click('[data-mma-list="1"]', { waitForSelector: 6000 })
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-mma-list]')) el.removeAttribute('data-mma-list')
+    }).catch(() => {})
+    if (ok) {
+      await sleep(900, signal)
+      await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+      await escapeAderOrError(page, note)
+      if (/m\.place\.naver\.com\/.*list/i.test(page.url())) {
+        if (/[?&]filter/i.test(page.url())) {
+          note?.(`목록 클릭 후 필터 → 클린 · ${query}`, false)
+          return openCleanPlaceList(page, query, note, signal)
+        }
+        const ready = await waitPlaceListReady(page, signal)
+        if (ready === 'ok') {
+          note?.(`목록 클릭 진입 · ${marked} · ${query}`, false)
+          return true
+        }
+        if (ready === 'empty') {
+          note?.(`목록 클릭 후 빈 → 클린 · ${query}`, false)
+          return openCleanPlaceList(page, query, note, signal)
+        }
+      }
+    }
+  }
+  note?.(`목록 클릭 실패 → goto · ${query}`, false)
   return openCleanPlaceList(page, query, note, signal)
 }
 
@@ -1263,7 +1364,7 @@ export async function warm(params, api) {
         await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
-        const taps = await mobilePlaceActions(page, rng, signal)
+        const taps = await mobilePlaceActions(human, page, rng, signal)
         actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
         note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
         const tabsPresent = await page.$$eval('a[href*="/place/"]', (as, id) => {
