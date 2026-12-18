@@ -38,6 +38,10 @@ type App struct {
 	upd           updater
 	pendingUpdate atomic.Pointer[release]
 	quitting      atomic.Bool // 업데이트 후 다시 켤 때는 종료 확인을 묻지 않는다
+
+	link      *serverLink // 서버 연결. 개발 빌드·키 없음이면 nil
+	blocked   atomic.Bool // 서버가 이 PC를 차단했다. 새 실행만 막는다
+	hbFailing bool        // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
 }
 
 func NewApp() *App {
@@ -80,6 +84,7 @@ func (a *App) startup(ctx context.Context) {
 			go a.tellTelegram(e)
 		}
 	}
+	go a.heartbeatLoop(ctx)
 }
 
 // 전송 실패는 일반 로그로 한 번만 남긴다. 에러로 남기면 다시 텔레그램으로 보내게 된다.

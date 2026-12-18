@@ -1,0 +1,133 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+)
+
+const (
+	heartbeatEvery   = 30 * time.Second
+	heartbeatTimeout = 15 * time.Second
+)
+
+// workStatus 는 하트비트로 서버에 알리는 "지금 하는 일".
+// 시각은 Unix 밀리초, 모르면 0.
+type workStatus struct {
+	Phase        string `json:"phase"` // idle | running | resting
+	Label        string `json:"label"`
+	Repeat       bool   `json:"repeat"`
+	Cycle        int    `json:"cycle"`
+	Cycles       int    `json:"cycles"`
+	CycleTotal   int    `json:"cycleTotal"`
+	CycleDone    int    `json:"cycleDone"`
+	CycleRunning int    `json:"cycleRunning"`
+	CycleEndsAt  int64  `json:"cycleEndsAt"`
+	NextCycleAt  int64  `json:"nextCycleAt"`
+	AllEndsAt    int64  `json:"allEndsAt"`
+	UpdatePend   bool   `json:"updatePending"`
+}
+
+type remoteCommand struct {
+	ID   string          `json:"id"`
+	Kind string          `json:"kind"`
+	Args json.RawMessage `json:"args"`
+}
+
+type heartbeatResp struct {
+	Status     string          `json:"status"`
+	RegionsRev int64           `json:"regionsRev"`
+	Commands   []remoteCommand `json:"commands"`
+}
+
+// currentWork 는 쿠키 쌓기나 프로필 봇이 돌면 running, 아니면 idle.
+// 프로필 봇은 activity 가 마지막으로 본 켜진 프로필 목록과 전체 실행(quickBusy)으로 본다.
+func (a *App) currentWork() workStatus {
+	a.warm.mu.Lock()
+	busy, label, total, done := a.warm.busy, a.warm.label, a.warm.total, a.warm.done
+	a.warm.mu.Unlock()
+	if !busy && a.log != nil {
+		a.log.mu.Lock()
+		busy = len(a.log.running) > 0
+		a.log.mu.Unlock()
+	}
+	if !busy && a.quickBusy.Load() {
+		busy = true
+	}
+	w := workStatus{Phase: "idle", UpdatePend: a.pendingUpdate.Load() != nil}
+	if busy {
+		w.Phase = "running"
+		w.Label, w.CycleTotal, w.CycleDone = label, total, done
+	}
+	return w
+}
+
+// heartbeatOnce 는 상태를 보내고 응답을 처리한다. 차단되면 a.blocked 를 켠다.
+func (a *App) heartbeatOnce(ctx context.Context) error {
+	if a.link == nil {
+		return errNoAPIKey
+	}
+	ctx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
+	defer cancel()
+	var resp heartbeatResp
+	err := a.link.do(ctx, http.MethodPost, "/heartbeat",
+		map[string]any{"version": version, "work": a.currentWork()}, &resp)
+	if errors.Is(err, errBlocked) {
+		a.blocked.Store(true)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	a.blocked.Store(resp.Status == "blocked")
+	return nil
+}
+
+// beat 는 한 번 보내고 실패 로그를 정리한다: 연달아 실패해도 한 번만, 복구되면 한 번.
+func (a *App) beat(ctx context.Context) {
+	err := a.heartbeatOnce(ctx)
+	switch {
+	case err != nil && !a.hbFailing:
+		a.hbFailing = true
+		a.log.add("", "서버 연결 실패: "+err.Error())
+	case err == nil && a.hbFailing:
+		a.hbFailing = false
+		a.log.add("", "다시 연결됨")
+	}
+}
+
+// hbEnabled: 개발 빌드이거나, API 키도 저장된 토큰도 없으면 돌리지 않는다.
+func hbEnabled(ver, apiKey string, hasToken bool) bool {
+	return semver.MatchString(ver) && (apiKey != "" || hasToken)
+}
+
+func (l *serverLink) hasToken() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.load()
+	return l.token != ""
+}
+
+func loadServerKey() string { return envValue(envDirs(), "MMA_API_KEY") }
+
+func (a *App) heartbeatLoop(ctx context.Context) {
+	if a.link == nil {
+		a.link = newServerLink(appDir(), nil, resolveServerBase(), loadServerKey, version)
+	}
+	if !hbEnabled(version, loadServerKey(), a.link.hasToken()) {
+		return
+	}
+	a.beat(ctx)
+	t := time.NewTicker(heartbeatEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.beat(ctx)
+		}
+	}
+}

@@ -178,6 +178,9 @@ type warmJob struct {
 	cancel context.CancelFunc
 	busy   bool
 	active map[string]struct{}
+	label  string // 지금 도는 쌓기 이름 (지역명 또는 전체실행)
+	total  int    // 이번 쌓기의 프로필 수
+	done   int    // 끝난 프로필 수
 }
 
 func warmLogsDir() string {
@@ -214,6 +217,9 @@ func sanitizeFile(s string) string {
 
 // StartWarmup runs cookie-bot. regionID empty or "*" = all regions (전체실행).
 func (a *App) StartWarmup(regionID string, names []string) error {
+	if a.blocked.Load() {
+		return errBlocked
+	}
 	a.warm.mu.Lock()
 	if a.warm.busy {
 		a.warm.mu.Unlock()
@@ -244,6 +250,9 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 		return fmt.Errorf("동시실행 한도가 %d개입니다", limit)
 	}
 
+	a.warm.mu.Lock()
+	a.warm.label, a.warm.total, a.warm.done = label, len(tasks), 0
+	a.warm.mu.Unlock()
 	a.log.add("", fmt.Sprintf("쿠키 쌓기 시작: %s · %d개", label, len(tasks)))
 	go a.runWarmup(ctx, label, tasks)
 	return nil
@@ -316,6 +325,13 @@ func (a *App) endWarm() {
 	a.warm.busy = false
 	a.warm.cancel = nil
 	a.warm.active = nil
+	a.warm.label, a.warm.total, a.warm.done = "", 0, 0
+	a.warm.mu.Unlock()
+}
+
+func (a *App) warmDone() {
+	a.warm.mu.Lock()
+	a.warm.done++
 	a.warm.mu.Unlock()
 }
 
@@ -410,6 +426,7 @@ loop:
 			defer func() { <-sem }()
 			a.trackWarm(t.profile, true)
 			defer a.trackWarm(t.profile, false)
+			defer a.warmDone()
 			emit(WarmProgress{
 				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "running",
 			})
