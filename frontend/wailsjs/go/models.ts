@@ -701,6 +701,43 @@ export namespace main {
 	    }
 	}
 	
+	
+	export class workStatus {
+	    phase: string;
+	    label: string;
+	    repeat: boolean;
+	    cycle: number;
+	    cycles: number;
+	    cycleTotal: number;
+	    cycleDone: number;
+	    cycleRunning: number;
+	    cycleEndsAt: number;
+	    nextCycleAt: number;
+	    allEndsAt: number;
+	    updatePending: boolean;
+	    repeatError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new workStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.phase = source["phase"];
+	        this.label = source["label"];
+	        this.repeat = source["repeat"];
+	        this.cycle = source["cycle"];
+	        this.cycles = source["cycles"];
+	        this.cycleTotal = source["cycleTotal"];
+	        this.cycleDone = source["cycleDone"];
+	        this.cycleRunning = source["cycleRunning"];
+	        this.cycleEndsAt = source["cycleEndsAt"];
+	        this.nextCycleAt = source["nextCycleAt"];
+	        this.allEndsAt = source["allEndsAt"];
+	        this.updatePending = source["updatePending"];
+	        this.repeatError = source["repeatError"];
+	    }
+	}
 
 }
 

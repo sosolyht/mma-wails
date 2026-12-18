@@ -28,6 +28,7 @@ type workStatus struct {
 	NextCycleAt  int64  `json:"nextCycleAt"`
 	AllEndsAt    int64  `json:"allEndsAt"`
 	UpdatePend   bool   `json:"updatePending"`
+	RepeatError  string `json:"repeatError,omitempty"` // RepeatState only: last resume/run failure
 }
 
 type remoteCommand struct {
@@ -42,9 +43,13 @@ type heartbeatResp struct {
 	Commands   []remoteCommand `json:"commands"`
 }
 
-// currentWork 는 쿠키 쌓기나 프로필 봇이 돌면 running, 아니면 idle.
+// currentWork 는 반복 중이면 반복 상태(running/resting), 아니면 쿠키 쌓기나 프로필 봇이 돌면 running, 아니면 idle.
 // 프로필 봇은 activity 가 마지막으로 본 켜진 프로필 목록과 전체 실행(quickBusy)으로 본다.
 func (a *App) currentWork() workStatus {
+	if w, ok := a.repeatStatus(); ok {
+		w.UpdatePend = a.pendingUpdate.Load() != nil
+		return w
+	}
 	a.warm.mu.Lock()
 	busy, label, total, done := a.warm.busy, a.warm.label, a.warm.total, a.warm.done
 	a.warm.mu.Unlock()

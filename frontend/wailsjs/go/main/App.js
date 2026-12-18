@@ -78,6 +78,10 @@ export function FetchLightningProxies(arg1) {
   return window['go']['main']['App']['FetchLightningProxies'](arg1);
 }
 
+export function FinishCycleThenStop() {
+  return window['go']['main']['App']['FinishCycleThenStop']();
+}
+
 export function Headless() {
   return window['go']['main']['App']['Headless']();
 }
@@ -142,6 +146,10 @@ export function ReleaseProxy(arg1) {
   return window['go']['main']['App']['ReleaseProxy'](arg1);
 }
 
+export function RepeatState() {
+  return window['go']['main']['App']['RepeatState']();
+}
+
 export function ResumeProfile(arg1) {
   return window['go']['main']['App']['ResumeProfile'](arg1);
 }
@@ -182,6 +190,10 @@ export function StartProfile(arg1) {
   return window['go']['main']['App']['StartProfile'](arg1);
 }
 
+export function StartRepeat(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartRepeat'](arg1, arg2, arg3);
+}
+
 export function StartWarmup(arg1, arg2) {
   return window['go']['main']['App']['StartWarmup'](arg1, arg2);
 }
@@ -192,6 +204,10 @@ export function StopProfile(arg1) {
 
 export function StopQuickCreate() {
   return window['go']['main']['App']['StopQuickCreate']();
+}
+
+export function StopRepeat() {
+  return window['go']['main']['App']['StopRepeat']();
 }
 
 export function StopWarmup() {

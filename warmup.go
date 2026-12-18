@@ -348,8 +348,17 @@ func (a *App) trackWarm(name string, on bool) {
 	}
 }
 
-// StopWarmup cancels the queue and stops browsers still warming.
+// StopWarmup cancels the queue and stops browsers still warming. While a
+// repeat is on it stops the repeat too (same as StopRepeat).
 func (a *App) StopWarmup() {
+	if a.repeatOn() {
+		a.StopRepeat()
+		return
+	}
+	a.stopWarm()
+}
+
+func (a *App) stopWarm() {
 	a.warm.mu.Lock()
 	cancel := a.warm.cancel
 	names := make([]string, 0, len(a.warm.active))
@@ -372,9 +381,37 @@ func (a *App) StopWarmup() {
 	}
 }
 
+func (a *App) emitWarm(p WarmProgress) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "warm:progress", p)
+	}
+}
+
+// runWarmup is the one-shot cookie-bot: one cycle over every task.
 func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 	defer a.endWarm()
-	// StartWarmup already capped at plan limit — run the batch together.
+	res := a.runCycle(ctx, tasks, cycleHooks{})
+	a.cycleEndNote(ctx, label, len(tasks), res)
+}
+
+// cycleHooks lets the repeat loop see each profile start and finish.
+// Both may be called from several goroutines at once.
+type cycleHooks struct {
+	onStart func(profile string)
+	onDone  func(profile string)
+}
+
+// cycleResult: finished = profiles whose session ran to its end (success or
+// failure, not cut by ctx). prepErr = proxy prep failed (already logged).
+type cycleResult struct {
+	finished []string
+	failed   int
+	prepErr  error
+}
+
+// runCycle runs one batch: proxy prep, then every task at once with a 1~8s
+// stagger. Caller caps tasks at the plan limit.
+func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycleResult {
 	concurrency := len(tasks)
 	if concurrency < 1 {
 		concurrency = 1
@@ -382,26 +419,20 @@ func (a *App) runWarmup(ctx context.Context, label string, tasks []warmTask) {
 	type slot struct{}
 	sem := make(chan slot, concurrency)
 	var wg sync.WaitGroup
-	var failMu sync.Mutex
-	failed := 0
+	var resMu sync.Mutex
+	var res cycleResult
 	total := len(tasks)
-
-	emit := func(p WarmProgress) {
-		if a.ctx != nil {
-			runtime.EventsEmit(a.ctx, "warm:progress", p)
-		}
-	}
+	emit := a.emitWarm
 
 	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
 	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
 		a.log.fail("", "프록시 준비 실패: "+err.Error())
 		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
-		return
+		res.prepErr = err
+		return res
 	}
 	if ctx.Err() != nil {
-		a.log.add("", "쿠키 쌓기 중지: "+label)
-		emit(WarmProgress{Total: total, Phase: "stopped", Message: label})
-		return
+		return res
 	}
 	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
 
@@ -427,14 +458,28 @@ loop:
 			a.trackWarm(t.profile, true)
 			defer a.trackWarm(t.profile, false)
 			defer a.warmDone()
+			if h.onStart != nil {
+				h.onStart(t.profile)
+			}
 			emit(WarmProgress{
 				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "running",
 			})
 			report, err := a.ab.Warm(ctx, t.profile, t.region, a.store.headless())
+			ended := func() {
+				if ctx.Err() != nil {
+					return
+				}
+				resMu.Lock()
+				res.finished = append(res.finished, t.profile)
+				resMu.Unlock()
+				if h.onDone != nil {
+					h.onDone(t.profile)
+				}
+			}
 			if err != nil {
-				failMu.Lock()
-				failed++
-				failMu.Unlock()
+				resMu.Lock()
+				res.failed++
+				resMu.Unlock()
 				phase := "failed"
 				if ctx.Err() != nil {
 					phase = "stopped"
@@ -444,6 +489,7 @@ loop:
 					Index: index, Total: total, Profile: t.profile, Region: t.region.Name,
 					Phase: phase, Message: err.Error(),
 				})
+				ended()
 				return
 			}
 			_ = writeWarmLog(report)
@@ -457,21 +503,31 @@ loop:
 				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "done",
 				Seconds: report.Seconds, Visits: len(report.Actions),
 			})
+			ended()
 		}()
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		a.log.add("", "쿠키 쌓기 중지: "+label)
-		emit(WarmProgress{Total: total, Phase: "stopped", Message: label})
+	return res
+}
+
+// cycleEndNote logs and emits how a cycle ended (stopped / done with failures).
+// Nothing when proxy prep failed: runCycle already said so.
+func (a *App) cycleEndNote(ctx context.Context, label string, total int, res cycleResult) {
+	if res.prepErr != nil {
 		return
 	}
-	msg := fmt.Sprintf("쿠키 쌓기 끝: %s · %d개 중 실패 %d", label, total, failed)
-	if failed > 0 {
+	if ctx.Err() != nil {
+		a.log.add("", "쿠키 쌓기 중지: "+label)
+		a.emitWarm(WarmProgress{Total: total, Phase: "stopped", Message: label})
+		return
+	}
+	msg := fmt.Sprintf("쿠키 쌓기 끝: %s · %d개 중 실패 %d", label, total, res.failed)
+	if res.failed > 0 {
 		a.log.fail("", msg)
 	} else {
 		a.log.add("", msg)
 	}
-	emit(WarmProgress{Total: total, Phase: "done", Message: fmt.Sprintf("실패 %d", failed)})
+	a.emitWarm(WarmProgress{Total: total, Phase: "done", Message: fmt.Sprintf("실패 %d", res.failed)})
 }
 
 // prepWarmProxies assigns unique proxies from the top of proxies.txt, then

@@ -21,6 +21,7 @@ type App struct {
 	regions *regionStore
 	lp      *lightning
 	warm    warmJob
+	rep     repeatJob
 
 	listMu  sync.Mutex
 	listErr string // 마지막 목록 오류. 같은 오류를 반복해서 남기지 않으려고 둔다
@@ -85,6 +86,7 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 	go a.heartbeatLoop(ctx)
+	go a.resumeRepeat()
 }
 
 // 전송 실패는 일반 로그로 한 번만 남긴다. 에러로 남기면 다시 텔레그램으로 보내게 된다.

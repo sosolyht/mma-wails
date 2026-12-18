@@ -40,6 +40,8 @@ export function ExportProfile(arg1:string):Promise<string>;
 
 export function FetchLightningProxies(arg1:main.LightningRequest):Promise<main.ProxySave>;
 
+export function FinishCycleThenStop():Promise<void>;
+
 export function Headless():Promise<boolean>;
 
 export function ImportProfile():Promise<string>;
@@ -72,6 +74,8 @@ export function Regions():Promise<Array<main.Region>>;
 
 export function ReleaseProxy(arg1:string):Promise<void>;
 
+export function RepeatState():Promise<main.workStatus>;
+
 export function ResumeProfile(arg1:string):Promise<void>;
 
 export function SaveRegion(arg1:main.Region):Promise<main.Region>;
@@ -92,11 +96,15 @@ export function StartAll(arg1:Array<string>):Promise<Array<main.StartFailure>>;
 
 export function StartProfile(arg1:string):Promise<void>;
 
+export function StartRepeat(arg1:string,arg2:number,arg3:number):Promise<void>;
+
 export function StartWarmup(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function StopProfile(arg1:string):Promise<void>;
 
 export function StopQuickCreate():Promise<void>;
+
+export function StopRepeat():Promise<void>;
 
 export function StopWarmup():Promise<void>;
 
