@@ -1,0 +1,189 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+// schedule is the repeat-cycle state kept in %AppData%\mma\schedule.json so a
+// restarted app can carry on without asking. Pure data + pure helpers: no
+// clock, no goroutines (times come in as Unix ms, randomness as *rand.Rand).
+type schedule struct {
+	RegionID       string         `json:"regionId"`
+	Cycles         int            `json:"cycles"` // 0 = endless
+	RestMin        int            `json:"restMin"`
+	PctMin         int            `json:"pctMin"`
+	PctMax         int            `json:"pctMax"`
+	Cycle          int            `json:"cycle"`
+	Phase          string         `json:"phase"` // "running" | "resting"
+	RestUntil      int64          `json:"restUntil"`
+	Picked         []string       `json:"picked"`
+	Finished       []string       `json:"finished"`
+	RunCounts      map[string]int `json:"runCounts"`
+	CycleSeconds   []int          `json:"cycleSeconds"`
+	StopAfterCycle bool           `json:"stopAfterCycle"`
+	StartedAt      int64          `json:"startedAt"`
+}
+
+const (
+	minRestMin     = 5
+	restJitterMin  = 10
+	startGapMs     = 4500
+	minCorrectRate = 0.25
+	maxCorrectRate = 4.0
+)
+
+func scheduleDefaults(s *schedule) {
+	if s.PctMin <= 0 {
+		s.PctMin = 50
+	}
+	if s.PctMax <= 0 {
+		s.PctMax = 100
+	}
+	if s.PctMax < s.PctMin {
+		s.PctMax = s.PctMin
+	}
+	if s.RestMin < minRestMin {
+		s.RestMin = minRestMin
+	}
+}
+
+// pickProfiles chooses ceil(len(all)*r) profiles (r uniform in [pctMin,pctMax]
+// percent, at least 1, at most limit when limit>0), fewest runs first, ties
+// random. Same rng seed and input give the same result.
+func pickProfiles(rng *rand.Rand, all []string, counts map[string]int, pctMin, pctMax, limit int) []string {
+	if len(all) == 0 {
+		return []string{}
+	}
+	if pctMax < pctMin {
+		pctMax = pctMin
+	}
+	r := float64(pctMin) + rng.Float64()*float64(pctMax-pctMin)
+	n := int(math.Ceil(float64(len(all)) * r / 100))
+	if n < 1 {
+		n = 1
+	}
+	if n > len(all) {
+		n = len(all)
+	}
+	if limit > 0 && n > limit {
+		n = limit
+	}
+	order := append([]string(nil), all...)
+	rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+	sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] < counts[order[j]] })
+	return order[:n]
+}
+
+// restFor is restMin ± 10 minutes, uniform, never under 5 minutes.
+func restFor(rng *rand.Rand, restMin int) time.Duration {
+	lo, hi := restMin-restJitterMin, restMin+restJitterMin
+	if lo < minRestMin {
+		lo = minRestMin
+	}
+	if hi < lo {
+		hi = lo
+	}
+	span := time.Duration(hi-lo) * time.Minute
+	return time.Duration(lo)*time.Minute + time.Duration(rng.Float64()*float64(span))
+}
+
+// estimateCycle predicts when the current cycle ends (Unix ms). Model: profiles
+// not yet started begin 4.5s apart and each lasts up to minutesMax; running ones
+// end at start+minutesMax. With history (past = recent actual cycle seconds)
+// the remaining time is scaled by mean(past) / model(full cycle of this size),
+// where the size is remainingToStart+running (clamped to 0.25x..4x).
+func estimateCycle(remainingToStart, running int, startedAt []int64, minutesMin, minutesMax int, now int64, past []int) int64 {
+	_ = minutesMin // the session upper bound is what ends a cycle
+	sessionMs := int64(minutesMax) * 60 * 1000
+	end := now
+	if remainingToStart > 0 {
+		end = now + int64(remainingToStart)*startGapMs + sessionMs
+	}
+	for _, st := range startedAt {
+		if e := st + sessionMs; e > end {
+			end = e
+		}
+	}
+	if end < now {
+		end = now
+	}
+	if len(past) == 0 {
+		return end
+	}
+	sum := 0
+	for _, p := range past {
+		sum += p
+	}
+	meanMs := float64(sum) / float64(len(past)) * 1000
+	size := remainingToStart + running
+	modelMs := float64(size)*startGapMs + float64(sessionMs)
+	if modelMs <= 0 {
+		return end
+	}
+	ratio := meanMs / modelMs
+	ratio = math.Max(minCorrectRate, math.Min(maxCorrectRate, ratio))
+	return now + int64(float64(end-now)*ratio)
+}
+
+// estimateAll predicts when the whole run ends: the current cycle's end plus
+// the remaining cycles × (avg cycle + average rest). 0 when endless.
+func estimateAll(s schedule, cycleEnds int64, avgCycleSec int, now int64) int64 {
+	if s.Cycles <= 0 {
+		return 0
+	}
+	left := s.Cycles - s.Cycle
+	if left <= 0 {
+		return cycleEnds
+	}
+	perMs := (int64(avgCycleSec) + int64(s.RestMin)*60) * 1000
+	return cycleEnds + int64(left)*perMs
+}
+
+func schedulePath() string { return filepath.Join(appDir(), "schedule.json") }
+
+// loadSchedule returns (nil, nil) when there is no file, and an error (file
+// untouched) when it is not valid JSON.
+func loadSchedule(path string) (*schedule, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s schedule
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// save writes atomically (temp file + rename), mode 0600.
+func (s *schedule) save(path string) error {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func clearSchedule(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
