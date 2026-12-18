@@ -121,6 +121,18 @@ h2 {
     font-weight: 600;
 }
 
+.rail-bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+}
+
+.rail-bottom + .plan {
+    margin-top: 10px;
+}
+
 .plan {
     display: flex;
     flex-direction: column;
