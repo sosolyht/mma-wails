@@ -498,6 +498,7 @@ export namespace main {
 	    windows: number;
 	    android: number;
 	    proxy: boolean;
+	    region: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new QuickPlan(source);
@@ -508,6 +509,7 @@ export namespace main {
 	        this.windows = source["windows"];
 	        this.android = source["android"];
 	        this.proxy = source["proxy"];
+	        this.region = source["region"];
 	    }
 	}
 	export class QuickResult {
