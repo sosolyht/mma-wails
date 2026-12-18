@@ -79,28 +79,35 @@ func TestRestForRange(t *testing.T) {
 
 func TestEstimateCycleCorrectedByHistory(t *testing.T) {
 	const now = int64(1_000_000_000)
-	// Fresh cycle of 68 profiles, nothing started, 4..9 min sessions.
+	// First cycle: plain model.
 	raw := estimateCycle(68, 0, nil, 4, 9, now, nil)
-	wantRaw := now + int64(68*4500) + 9*60*1000
-	if raw != wantRaw {
-		t.Fatalf("first cycle = %d, want %d", raw, wantRaw)
+	if want := now + int64(68*4500) + 9*60*1000; raw != want {
+		t.Fatalf("first cycle = %d, want %d", raw, want)
 	}
 	// Running profiles: the latest start + max session wins.
 	run := estimateCycle(0, 2, []int64{now - 60_000, now - 10_000}, 4, 9, now, nil)
 	if run != now-10_000+9*60*1000 {
 		t.Fatalf("running = %d", run)
 	}
-	// Actual cycles took ~1850s (much longer than the model): the next
-	// prediction for a same-size cycle must land within ±20% of that.
-	past := []int{1800, 1900}
-	got := estimateCycle(68, 0, nil, 4, 9, now, past)
-	secs := float64(got-now) / 1000
-	if secs < 1850*0.8 || secs > 1850*1.2 {
-		t.Fatalf("corrected = %.0fs, want within 20%% of 1850", secs)
+	// Real cycles take 0.8x the model, whatever their size.
+	actual := func(n int) int { return int(0.8 * cycleModelMs(n, 9) / 1000) }
+	samples := []cycleSample{{actual(100), 100}, {actual(55), 55}, {actual(80), 80}}
+	for _, n := range []int{70, 40} {
+		got := float64(estimateCycle(n, 0, nil, 4, 9, now, samples)-now) / 1000
+		want := float64(actual(n))
+		if got < want*0.8 || got > want*1.2 {
+			t.Fatalf("size %d: %.0fs, want %.0fs ±20%%", n, got, want)
+		}
 	}
-	// And a mostly-done cycle shrinks proportionally, never negative or past the full estimate.
-	part := estimateCycle(10, 5, []int64{now - 100_000}, 4, 9, now, past)
-	if part < now || part > got {
+	// A size-blind mean (mean seconds of 100-profile cycles) would be off for 40.
+	blind := float64(actual(100))
+	if want := float64(actual(40)); blind < want*1.2 {
+		t.Fatalf("test not discriminating: blind %.0f vs %.0f", blind, want)
+	}
+	// Partial cycle never goes past the full corrected estimate.
+	full := estimateCycle(68, 0, nil, 4, 9, now, samples)
+	part := estimateCycle(10, 5, []int64{now - 100_000}, 4, 9, now, samples)
+	if part < now || part > full {
 		t.Fatalf("partial = %d outside [now, full]", part)
 	}
 }
@@ -136,7 +143,7 @@ func TestScheduleRoundTrip(t *testing.T) {
 	}
 	in := &schedule{RegionID: "r1", Cycles: 5, RestMin: 60, PctMin: 50, PctMax: 100,
 		Cycle: 2, Phase: "resting", RestUntil: 123, Picked: []string{"a", "b"},
-		Finished: []string{"a"}, RunCounts: map[string]int{"a": 2}, CycleSeconds: []int{1800},
+		Finished: []string{"a"}, RunCounts: map[string]int{"a": 2}, CycleSamples: []cycleSample{{1800, 70}},
 		StopAfterCycle: true, StartedAt: 99}
 	if err := in.save(path); err != nil {
 		t.Fatal(err)

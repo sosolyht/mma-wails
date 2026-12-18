@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+// cycleSample is one finished cycle: how long it really took and how many
+// profiles it ran.
+type cycleSample struct {
+	Seconds int `json:"seconds"`
+	Size    int `json:"size"`
+}
+
 // schedule is the repeat-cycle state kept in %AppData%\mma\schedule.json so a
 // restarted app can carry on without asking. Pure data + pure helpers: no
 // clock, no goroutines (times come in as Unix ms, randomness as *rand.Rand).
@@ -26,7 +33,7 @@ type schedule struct {
 	Picked         []string       `json:"picked"`
 	Finished       []string       `json:"finished"`
 	RunCounts      map[string]int `json:"runCounts"`
-	CycleSeconds   []int          `json:"cycleSeconds"`
+	CycleSamples   []cycleSample  `json:"cycleSamples"`
 	StopAfterCycle bool           `json:"stopAfterCycle"`
 	StartedAt      int64          `json:"startedAt"`
 }
@@ -94,12 +101,18 @@ func restFor(rng *rand.Rand, restMin int) time.Duration {
 	return time.Duration(lo)*time.Minute + time.Duration(rng.Float64()*float64(span))
 }
 
+// cycleModelMs is the uncorrected model for a whole cycle of n profiles:
+// 4.5s stagger per profile plus one session upper bound.
+func cycleModelMs(n, minutesMax int) float64 {
+	return float64(n)*startGapMs + float64(minutesMax)*60*1000
+}
+
 // estimateCycle predicts when the current cycle ends (Unix ms). Model: profiles
 // not yet started begin 4.5s apart and each lasts up to minutesMax; running ones
-// end at start+minutesMax. With history (past = recent actual cycle seconds)
-// the remaining time is scaled by mean(past) / model(full cycle of this size),
-// where the size is remainingToStart+running (clamped to 0.25x..4x).
-func estimateCycle(remainingToStart, running int, startedAt []int64, minutesMin, minutesMax int, now int64, past []int) int64 {
+// end at start+minutesMax. With history the remaining model time is scaled by
+// the mean over samples of actual/model(sample size), clamped to 0.25x..4x, so
+// cycles of different sizes still inform the estimate.
+func estimateCycle(remainingToStart, running int, startedAt []int64, minutesMin, minutesMax int, now int64, past []cycleSample) int64 {
 	_ = minutesMin // the session upper bound is what ends a cycle
 	sessionMs := int64(minutesMax) * 60 * 1000
 	end := now
@@ -114,21 +127,17 @@ func estimateCycle(remainingToStart, running int, startedAt []int64, minutesMin,
 	if end < now {
 		end = now
 	}
-	if len(past) == 0 {
-		return end
-	}
-	sum := 0
+	sum, cnt := 0.0, 0
 	for _, p := range past {
-		sum += p
+		if m := cycleModelMs(p.Size, minutesMax); p.Size > 0 && p.Seconds > 0 && m > 0 {
+			sum += float64(p.Seconds) * 1000 / m
+			cnt++
+		}
 	}
-	meanMs := float64(sum) / float64(len(past)) * 1000
-	size := remainingToStart + running
-	modelMs := float64(size)*startGapMs + float64(sessionMs)
-	if modelMs <= 0 {
+	if cnt == 0 {
 		return end
 	}
-	ratio := meanMs / modelMs
-	ratio = math.Max(minCorrectRate, math.Min(maxCorrectRate, ratio))
+	ratio := math.Max(minCorrectRate, math.Min(maxCorrectRate, sum/float64(cnt)))
 	return now + int64(float64(end-now)*ratio)
 }
 
