@@ -415,9 +415,10 @@ function isPlaceHref(href) {
 // 모바일 플레이스 목록 한 화면에 대략 이만큼(페이지·무한스크롤 추정용).
 const PLACE_LIST_PAGE = 15
 
-// 목록 DOM에서 gdid 일반(비광고) 링크만 data-mma-hit. 광고는 클릭 안 함.
+// 목록 DOM에서 gdid 일반(비광고) 제목 링크만 data-mma-hit. 광고·사진 클릭 안 함.
 async function markPlaceListLink(page, gdid) {
   return page.evaluate((id) => {
+    const noise = (href) => /\/photo(?:\?|$|\/)|\/review|tel:|booking|search\.naver\.com|map\.naver\.com/i.test(String(href || ''))
     const from = (a) => {
       try {
         const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
@@ -443,19 +444,37 @@ async function markPlaceListLink(page, gdid) {
       if (/ad|power|sponsor|광고/i.test(cls)) return true
       try {
         const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
+        if (nlog.is_ad === true || nlog.is_ad === 'true') return true
         if (/ad|power|sponsor/i.test(String(nlog.area || nlog.rank || ''))) return true
       } catch { /* */ }
+      const card = a.closest('li, article, [data-id], [class*="item"], [class*="Item"]')
+      if (card?.querySelector?.('.place_blind, [class*="ad_"], [class*="Ad"]')) {
+        const blind = (card.textContent || '')
+        if (/광고/.test(blind.slice(0, 80))) return true
+      }
+      return false
+    }
+    const isTitle = (a) => {
+      if (a.matches?.('a.place_thumb, a.o4OXw, a.shIIU, .place_thumb a')) return false
+      if (noise(a.href)) return false
+      if (a.matches?.('a.XCvzh, a.nyHXH, a.place_bluelink')) return true
+      if (a.querySelector?.('.nuCTT, .place_bluelink, [class*="TYaxT"]')) return true
       return false
     }
     for (const el of document.querySelectorAll('[data-mma-hit]')) el.removeAttribute('data-mma-hit')
-    const pick = [...document.querySelectorAll('a[href], a[data-nlog-params]')]
-      .find((a) => from(a) === id && !isAd(a))
+    const anchors = [...document.querySelectorAll('a[href], a[data-nlog-params]')]
+      .filter((a) => from(a) === id && !isAd(a) && !noise(a.href))
+    const pick = anchors.find(isTitle) || anchors.find((a) => !a.classList?.contains('place_thumb')) || null
     if (!pick) return false
-    // 사람처럼 상호명(.nuCTT) 우선 클릭
-    const card = pick.closest('li, article, [data-id], [class*="item"], [class*="Item"]') || pick.parentElement || pick
-    const title = card.querySelector?.('.nuCTT, .place_bluelink, [class*="TYaxT"]') || pick
-    title.setAttribute('data-mma-hit', '1')
-    title.scrollIntoView({ block: 'center', inline: 'nearest' })
+    const card = pick.closest('li.UISbl, li, article, [data-id], [class*="item"], [class*="Item"]') || pick.parentElement || pick
+    const title =
+      card.querySelector?.('a.XCvzh, a.nyHXH, a.place_bluelink, .nuCTT, [class*="TYaxT"]') ||
+      pick
+    // span.nuCTT면 부모 a.XCvzh에 마킹(클릭 안정)
+    const hitEl = title.closest?.('a[href]') || title
+    if (noise(hitEl.href) || hitEl.classList?.contains('place_thumb')) return false
+    hitEl.setAttribute('data-mma-hit', '1')
+    hitEl.scrollIntoView({ block: 'center', inline: 'nearest' })
     return true
   }, String(gdid)).catch(() => false)
 }
@@ -464,7 +483,15 @@ function urlHasGdid(url, gdid) {
   return new RegExp(`(?:place|entry/place)/${gdid}(?:\\D|$)`).test(String(url || ''))
 }
 
-/** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid만 인정. */
+/** 상세 홈만 인정. /photo·/review 랜딩은 실패. */
+function urlIsPlaceHome(url, gdid) {
+  const u = String(url || '')
+  if (!urlHasGdid(u, gdid)) return false
+  if (/\/place\/\d+\/(?:photo|review)(?:\?|$|\/)/i.test(u)) return false
+  return true
+}
+
+/** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid 홈만 인정(/photo 거부). */
 async function clickPlaceFromList(human, page, gdid, note) {
   if (!(await markPlaceListLink(page, gdid))) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 링크 없음`, true)
@@ -475,9 +502,9 @@ async function clickPlaceFromList(human, page, gdid, note) {
     note?.(`목록 클릭 실패 · gdid ${gdid}`, true)
     return false
   }
-  await page.waitForURL((u) => urlHasGdid(u, gdid), { timeout: 20000 }).catch(() => {})
+  await page.waitForURL((u) => urlIsPlaceHome(u, gdid), { timeout: 20000 }).catch(() => {})
   await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-  if (!urlHasGdid(page.url(), gdid)) {
+  if (!urlIsPlaceHome(page.url(), gdid)) {
     note?.(`잘못된 플레이스 · 기대 ${gdid} · ${page.url()}`, true)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
     return false
@@ -529,32 +556,72 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   return gotoSafe(page, listUrl, 30000, note)
 }
 
+/** 목록 컨테이너·윈도우를 내려 lazyload(.oncelazyload-placeholder) 유발. */
+async function scrollPlaceListDown(page, rng, signal) {
+  await page.evaluate((px) => {
+    const step = Math.max(280, px | 0)
+    const roots = [
+      document.scrollingElement,
+      document.documentElement,
+      document.body,
+      document.querySelector('.place_business_list_wrapper'),
+      document.querySelector('[class*="list_wrapper"]'),
+      document.querySelector('ul'),
+    ].filter(Boolean)
+    for (const el of roots) {
+      try {
+        if (typeof el.scrollBy === 'function') el.scrollBy(0, step)
+        else el.scrollTop = (el.scrollTop || 0) + step
+      } catch { /* */ }
+    }
+    window.scrollBy(0, step)
+  }, between(rng, 420, 980)).catch(() => {})
+  await sleep(between(rng, 350, 700), signal)
+  // placeholder가 실제 카드로 바뀌길 짧게 대기
+  await page.waitForFunction(() => {
+    const ph = document.querySelectorAll('.oncelazyload-placeholder, .lazyload-wrapper:empty')
+    return ph.length < 3
+  }, { timeout: 1200 }).catch(() => {})
+}
+
 /** 같은 목록에서 스크롤·다음페이지로 일반 gdid를 찾을 때까지. */
-async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 16 } = {}) {
+async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 24 } = {}) {
   let pool = []
+  let stagnant = 0
   for (let round = 0; round < maxRounds && Date.now() < hardStop; round++) {
     checkAbort(signal)
+    const before = pool.length
     pool = mergePlaceHits(pool, await collect())
     let hit = pickHit(pool)
     if (hit) return { hit, pool }
-    await human.scroll(between(rng, 2, 5))
-    await human.think(500, 1200)
+    await human.scroll(between(rng, 3, 6))
+    for (let s = 0; s < between(rng, 2, 4); s++) {
+      await scrollPlaceListDown(page, rng, signal)
+    }
+    await human.think(400, 1000)
     pool = mergePlaceHits(pool, await collect())
     hit = pickHit(pool)
     if (hit) return { hit, pool }
+    if (pool.length <= before) stagnant++
+    else stagnant = 0
     const advanced = await advancePlaceList(page, human, rng, signal)
-    if (!advanced && round >= 3) break
+    if (!advanced && stagnant >= 4 && round >= 5) break
   }
   return { hit: null, pool }
 }
 
-// m.place 목록: gdid 추출. ader/adcr 등은 ad=true (순위는 광고 제외).
+// m.place 목록: 제목 링크 우선 gdid. /photo·리뷰·전화 무시. ader 등은 ad=true.
 function collectMobilePlaceHits(page) {
-  return page.$$eval('a[href]', (as) => {
+  return page.evaluate(() => {
     const out = []
     const seen = new Set()
-    const from = (href) => {
-      const s = String(href || '')
+    const noise = (href) => /\/photo(?:\?|$|\/)|\/review|tel:|booking|search\.naver\.com|map\.naver\.com/i.test(String(href || ''))
+    const from = (a) => {
+      try {
+        const nlog = JSON.parse(a.getAttribute('data-nlog-params') || '{}')
+        if (nlog.gdid) return String(nlog.gdid)
+      } catch { /* */ }
+      const s = a.href || ''
       const m = s.match(/\/place\/(\d+)/)
       if (m) return m[1]
       try {
@@ -569,13 +636,33 @@ function collectMobilePlaceHits(page) {
     const isAd = (href, el) => {
       if (/ader\.naver|adcr\.naver|ad\.naver\.com|n_media=|n_ad=|nad-a\d+/i.test(href || '')) return true
       const cls = `${el.className || ''} ${el.getAttribute('data-nlog-area') || ''}`
-      return /ad|power|sponsor|광고/i.test(cls)
+      if (/ad|power|sponsor|광고/i.test(cls)) return true
+      try {
+        const nlog = JSON.parse(el.getAttribute('data-nlog-params') || '{}')
+        if (nlog.is_ad === true || nlog.is_ad === 'true') return true
+      } catch { /* */ }
+      const card = el.closest('li, article, [data-id]')
+      if (card) {
+        const head = (card.textContent || '').slice(0, 100)
+        if (/광고/.test(head) && card.querySelector('.place_blind')) return true
+      }
+      return false
     }
-    for (const a of as) {
-      const href = a.href || ''
-      const gdid = from(href)
-      if (!gdid || seen.has(gdid)) continue
+    const titleScore = (a) => {
+      if (a.matches?.('a.place_thumb') || noise(a.href)) return -1
+      if (a.matches?.('a.XCvzh, a.nyHXH, a.place_bluelink')) return 3
+      if (a.querySelector?.('.nuCTT, .place_bluelink')) return 2
+      if (!noise(a.href) && /\/place\/\d+(?:\?|$)/.test(a.href || '')) return 1
+      return 0
+    }
+    const as = [...document.querySelectorAll('a[href], a[data-nlog-params]')]
+      .map((a) => ({ a, score: titleScore(a), gdid: from(a) }))
+      .filter((x) => x.gdid && x.score >= 0)
+      .sort((x, y) => y.score - x.score)
+    for (const { a, gdid } of as) {
+      if (seen.has(gdid)) continue
       seen.add(gdid)
+      const href = a.href || ''
       out.push({ gdid, href, ad: isAd(href, a) })
     }
     return out
@@ -658,12 +745,11 @@ function listPageHint(page) {
   }).catch(() => 0)
 }
 
-/** 다음 페이지·더보기 있으면 한 번 시도(실패해도 무시). */
+/** 다음 페이지·더보기 없으면 아래로 크게 스크롤(모바일 lazyload). */
 async function advancePlaceList(page, human, rng, signal) {
+  const before = await page.evaluate(() => document.querySelectorAll('li.UISbl, a[href*="/place/"]').length).catch(() => 0)
   const clicked = await page.evaluate(() => {
-    const cands = [
-      ...document.querySelectorAll('a, button'),
-    ]
+    const cands = [...document.querySelectorAll('a, button')]
     for (const el of cands) {
       const t = `${el.getAttribute('aria-label') || ''} ${el.textContent || ''}`.replace(/\s+/g, ' ')
       if (/다음|더보기|더 보기|next/i.test(t) && !/이전|prev/i.test(t)) {
@@ -683,7 +769,14 @@ async function advancePlaceList(page, human, rng, signal) {
     await human.think(400, 900)
     return true
   }
-  return false
+  // 버튼 없으면 바닥까지 내려 lazyload 유발
+  for (let i = 0; i < between(rng, 3, 5); i++) {
+    await scrollPlaceListDown(page, rng, signal)
+    await page.mouse.wheel(0, between(rng, 500, 900)).catch(() => {})
+  }
+  await sleep(between(rng, 600, 1100), signal)
+  const after = await page.evaluate(() => document.querySelectorAll('li.UISbl, a[href*="/place/"]').length).catch(() => 0)
+  return after > before
 }
 
 async function searchEngine(human, engine, query, actions, mobile, note) {
