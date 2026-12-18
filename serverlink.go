@@ -231,33 +231,49 @@ func (l *serverLink) register(ctx context.Context) error {
 	return l.save()
 }
 
-// do 는 PC 토큰으로 요청한다. 401 INVALID_TOKEN 이면 토큰을 버리고 한 번만 재등록해 다시 보낸다.
+// do 는 PC 토큰으로 요청한다. 2xx 가 아니면 오류. 본문은 out 에 읽는다.
 func (l *serverLink) do(ctx context.Context, method, path string, body, out any) error {
+	status, data, err := l.doStatus(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("%s %s: HTTP %d %s", method, path, status, errCode(data))
+	}
+	if out != nil && len(data) > 0 {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+// doStatus 는 do 와 같지만 2xx 가 아니어도 (상태, 본문)을 돌려준다 (409 처럼 본문이 필요한 경우).
+// 401 INVALID_TOKEN 이면 토큰을 버리고 한 번만 재등록해 다시 보낸다. 차단되면 errBlocked.
+func (l *serverLink) doStatus(ctx context.Context, method, path string, body any) (int, []byte, error) {
 	var payload []byte
 	if body != nil {
 		var err error
 		if payload, err = json.Marshal(body); err != nil {
-			return err
+			return 0, nil, err
 		}
 	}
 	for attempt := 0; ; attempt++ {
 		if err := l.ensureToken(ctx); err != nil {
-			return err
+			return 0, nil, err
 		}
 		l.mu.Lock()
 		tok := l.token
 		l.mu.Unlock()
 		status, data, err := l.send(ctx, method, path, tok, payload)
 		if err != nil {
-			return err
+			return 0, nil, err
 		}
 		code := errCode(data)
 		switch {
 		case code == "PC_BLOCKED" && (status == http.StatusUnauthorized || status == http.StatusForbidden):
-			return errBlocked
+			return 0, nil, errBlocked
 		case status == http.StatusUnauthorized && code == "INVALID_TOKEN":
 			if attempt >= 1 {
-				return fmt.Errorf("%s %s: 토큰이 계속 거부됩니다", method, path)
+				return 0, nil, fmt.Errorf("%s %s: 토큰이 계속 거부됩니다", method, path)
 			}
 			l.mu.Lock()
 			if l.token == tok {
@@ -266,13 +282,8 @@ func (l *serverLink) do(ctx context.Context, method, path string, body, out any)
 			}
 			l.mu.Unlock()
 			continue
-		case status < 200 || status >= 300:
-			return fmt.Errorf("%s %s: HTTP %d %s", method, path, status, code)
 		}
-		if out != nil && len(data) > 0 {
-			return json.Unmarshal(data, out)
-		}
-		return nil
+		return status, data, nil
 	}
 }
 

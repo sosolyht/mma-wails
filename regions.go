@@ -31,6 +31,7 @@ type Region struct {
 	TargetGdids []string     `json:"targetGdids"`
 	Warm        WarmSettings `json:"warm"`
 	UpdatedAt   string       `json:"updatedAt"`
+	Version     int64        `json:"version"` // 서버 버전. 0 = 아직 서버에 올리지 않음
 }
 
 type regionStore struct {
@@ -38,6 +39,7 @@ type regionStore struct {
 	mu   sync.Mutex
 	data struct {
 		Version int      `json:"version"`
+		Rev     int64    `json:"rev"` // 마지막으로 받은 서버 regionsRev
 		Regions []Region `json:"regions"`
 	}
 }
@@ -180,22 +182,19 @@ func clampWarm(w WarmSettings) WarmSettings {
 	return w
 }
 
-func (s *regionStore) save(r Region) (Region, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.broken() {
-		return Region{}, errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
-	}
+// normalizeLocked 는 입력을 검사하고 다듬는다 (이름 중복 포함). 새 지역이면 ID 를 만들고 index 는 -1.
+// 저장은 하지 않는다. s.mu 를 잡고 부른다.
+func (s *regionStore) normalizeLocked(r Region) (Region, int, error) {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" || utf8.RuneCountInString(r.Name) > 30 {
-		return Region{}, errors.New("지역 이름은 1~30자로 입력해 주세요")
+		return Region{}, 0, errors.New("지역 이름은 1~30자로 입력해 주세요")
 	}
 	r.Keywords = cleanKeywords(r.Keywords)
 	if len(r.Keywords) == 0 {
-		return Region{}, errors.New("키워드를 하나 이상 넣어 주세요")
+		return Region{}, 0, errors.New("키워드를 하나 이상 넣어 주세요")
 	}
 	if len(r.Keywords) > 200 {
-		return Region{}, errors.New("키워드는 200개까지입니다")
+		return Region{}, 0, errors.New("키워드는 200개까지입니다")
 	}
 	r.TargetGdids = cleanGdids(r.TargetGdids)
 	r.Warm = clampWarm(r.Warm)
@@ -204,23 +203,40 @@ func (s *regionStore) save(r Region) (Region, error) {
 	if r.ID == "" {
 		for _, x := range s.data.Regions {
 			if strings.EqualFold(x.Name, r.Name) {
-				return Region{}, errors.New("같은 이름의 지역이 이미 있습니다")
+				return Region{}, 0, errors.New("같은 이름의 지역이 이미 있습니다")
 			}
 		}
 		r.ID = uuid.NewString()
+		return r, -1, nil
+	}
+	i := -1
+	for j, x := range s.data.Regions {
+		if x.ID == r.ID {
+			i = j
+		} else if strings.EqualFold(x.Name, r.Name) {
+			return Region{}, 0, errors.New("같은 이름의 지역이 이미 있습니다")
+		}
+	}
+	if i < 0 {
+		return Region{}, 0, errors.New("지역을 찾을 수 없습니다")
+	}
+	return r, i, nil
+}
+
+func (s *regionStore) save(r Region) (Region, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.broken() {
+		return Region{}, errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
+	}
+	r, i, err := s.normalizeLocked(r)
+	if err != nil {
+		return Region{}, err
+	}
+	if i < 0 {
 		s.data.Regions = append(s.data.Regions, r)
 	} else {
-		i := -1
-		for j, x := range s.data.Regions {
-			if x.ID == r.ID {
-				i = j
-			} else if strings.EqualFold(x.Name, r.Name) {
-				return Region{}, errors.New("같은 이름의 지역이 이미 있습니다")
-			}
-		}
-		if i < 0 {
-			return Region{}, errors.New("지역을 찾을 수 없습니다")
-		}
+		r.Version = s.data.Regions[i].Version
 		s.data.Regions[i] = r
 	}
 	if err := s.saveLocked(); err != nil {

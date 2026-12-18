@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {DeleteRegion, Regions as ListRegions, SaveRegion} from '../wailsjs/go/main/App';
+import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import ConfirmModal from './ConfirmModal';
 import './Regions.css';
@@ -64,6 +65,11 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
         reload();
     }, []);
 
+    // 다른 PC가 지역을 바꾸면 목록만 새로 읽는다 (고치던 내용은 건드리지 않는다)
+    useEffect(() => EventsOn('regions:changed', () => {
+        ListRegions().then((list) => setRegions((list ?? []).map(asDraft))).catch(() => {});
+    }), []);
+
     const countIn = (name: string) => profiles.filter((p) => p.group === name).length;
 
     const save = async () => {
@@ -78,6 +84,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             await reload();
         } catch (e) {
             setError(String(e));
+            if (String(e).includes('다른 PC')) reload();
         }
     };
 
@@ -95,6 +102,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             await reload();
         } catch (e) {
             setError(String(e));
+            if (String(e).includes('다른 PC')) reload();
         }
         setDeleting(false);
     };

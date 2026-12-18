@@ -553,6 +553,7 @@ export namespace main {
 	    targetGdids: string[];
 	    warm: WarmSettings;
 	    updatedAt: string;
+	    version: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Region(source);
@@ -566,6 +567,7 @@ export namespace main {
 	        this.targetGdids = source["targetGdids"];
 	        this.warm = this.convertValues(source["warm"], WarmSettings);
 	        this.updatedAt = source["updatedAt"];
+	        this.version = source["version"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

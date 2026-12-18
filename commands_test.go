@@ -338,6 +338,10 @@ type hbCapture struct {
 }
 
 func (h *hbCapture) handler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/heartbeat" { // 지역 동기화 등은 기록하지 않는다
+		writeErr(w, 404, "NOT_FOUND")
+		return
+	}
 	var raw json.RawMessage
 	json.NewDecoder(r.Body).Decode(&raw)
 	h.mu.Lock()

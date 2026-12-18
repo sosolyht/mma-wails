@@ -45,6 +45,7 @@ wails build
 - `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
 - `MMA_API_KEY`: mma-server 공용 키. 서버가 `MMA_OPEN_REGISTER=true` 이면 **필요 없다**(없으면 키 없이 등록). 서버가 키를 요구하면 `.env`(exe 옆 또는 작업 폴더)에 넣는다. `MMA_SERVER`(선택)로 서버 주소를 바꾼다.
 - 안티브라우저 키·프록시(LightningProxies) 키·랜덤 키워드는 **서버에 저장**된다 (설정 화면에서 바꾸면 모든 PC에 적용). PC는 하트비트의 `configRev` 가 바뀌면 `/bootstrap` 으로 받아 `%AppData%\mma\config.json`(사본)과 `keywords.json`(Node 브리지용)에 저장하고, 서버 값이 `.env`·`credentials.json` 보다 먼저 쓰인다. 서버가 비어 있으면 이 PC의 키와 기본 키워드(`bridge/keywords.js`)를 한 번 올린다 (`cloudconfig.go`).
+- 지역(키워드·gdid·워밍 설정)도 **서버가 기준**이다 (`regionsync.go`). `%AppData%\mma\regions.json` 은 마지막으로 받은 사본(지역별 `version`, 전체 `rev`). 저장·삭제는 서버에 먼저 하고(버전 검사, 다른 PC가 먼저 바꿨으면 409 → 최신으로 불러오고 알림), 서버에 닿지 않으면 저장하지 않는다. 하트비트의 `regionsRev` 가 달라지면 다시 받고(`regions:changed` 이벤트로 화면 갱신), 처음 한 번은 서버에 없는 이 PC의 지역(`version` 0)을 올린다. 개발 빌드(`dev`)는 서버 없이 로컬만 쓴다.
 - 서버 알림용 `%AppData%\mma\telegram.json` 의 `chatId` 가 없는 PC는 직접 `getUpdates` 를 불러 서버 봇과 409 로 부딪힌다 → 서버 봇과 다른 봇을 쓰거나 `chatId` 를 저장해 둔다.
 
 ## 배포

@@ -43,6 +43,8 @@ type App struct {
 
 	link      *serverLink  // 서버 연결. 개발 빌드·키 없음이면 nil
 	blocked   atomic.Bool  // 서버가 이 PC를 차단했다. 새 실행만 막는다
+	regionMu      sync.Mutex  // 지역 서버 저장·동기화를 한 번에 하나씩
+	regionsSynced atomic.Bool // 이번 실행에서 서버와 한 번 맞췄다
 	hbFailing bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
 	cmd       commandState // 서버가 내려준 원격 명령과 보낼 ack
 	auto      *autostart   // 로그온 자동 실행 작업 (autostart.go)
@@ -152,11 +154,17 @@ func (a *App) Regions() ([]Region, error) {
 
 // SaveRegion creates or updates a region.
 func (a *App) SaveRegion(r Region) (Region, error) {
+	if a.link != nil {
+		return a.saveRegionRemote(r)
+	}
 	return a.regions.save(r)
 }
 
 // DeleteRegion removes a region (profiles stay).
 func (a *App) DeleteRegion(id string) error {
+	if a.link != nil {
+		return a.deleteRegionRemote(id)
+	}
 	return a.regions.delete(id)
 }
 

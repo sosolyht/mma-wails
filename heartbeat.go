@@ -133,6 +133,10 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 	if resp.ConfigRev != "" && resp.ConfigRev != loadCloud().Rev {
 		_ = a.syncCloud(ctx)
 	}
+	// 지역: 처음 한 번, 그리고 다른 PC가 바꿔서 서버의 regionsRev 가 달라지면 다시 받는다
+	if a.regions != nil && (!a.regionsSynced.Load() || resp.RegionsRev != a.regions.revision()) {
+		_ = a.syncRegions(ctx)
+	}
 	return nil
 }
 
