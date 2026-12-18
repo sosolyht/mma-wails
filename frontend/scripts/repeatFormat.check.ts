@@ -1,6 +1,6 @@
 // 실행: node --experimental-strip-types scripts/repeatFormat.check.ts  (테스트 프레임워크 없음)
 import assert from 'node:assert/strict';
-import {approxMin, hhmm, minutesLeft, repeatLines, type RepeatStatus} from '../src/repeatFormat.ts';
+import {approxMin, hhmm, minutesLeft, repeatLines, shouldApplyRead, type RepeatStatus} from '../src/repeatFormat.ts';
 
 const at = (h: number, m: number) => new Date(2026, 11, 18, h, m).getTime();
 const base: RepeatStatus = {
@@ -37,4 +37,6 @@ assert.deepEqual(repeatLines({...base, phase: 'resting', nextCycleAt: at(15, 35)
 assert.equal(repeatLines({...base, updatePending: true}, now).at(-1), '업데이트 대기 중 → 휴식 들어가면 설치');
 assert.deepEqual(repeatLines({...base, phase: 'starting'}, now), ['시작하는 중…']);
 assert.deepEqual(repeatLines({...base, phase: 'resuming', cycle: 0}, now), ['이어가기 대기 중…']);
+assert.ok(shouldApplyRead(3, 3));
+assert.ok(!shouldApplyRead(3, 4));
 console.log('repeatFormat OK');

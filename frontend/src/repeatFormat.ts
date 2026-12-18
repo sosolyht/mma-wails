@@ -72,3 +72,8 @@ export function repeatLines(w: RepeatStatus, now: number): string[] {
     if (w.updatePending) lines.push('업데이트 대기 중 → 휴식 들어가면 설치');
     return lines;
 }
+
+// RepeatState() 읽기는 늦게 돌아올 수 있다: 읽기를 시작한 뒤 이벤트가 왔으면(seq 가 바뀌었으면) 낡은 값이라 버린다.
+export function shouldApplyRead(seqAtStart: number, seqNow: number): boolean {
+    return seqAtStart === seqNow;
+}

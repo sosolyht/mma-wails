@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {FinishCycleThenStop, RepeatState, StartRepeat, StartWarmup, StopRepeat, StopWarmup} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import ConfirmModal from './ConfirmModal';
-import {repeatActive, repeatLines, type RepeatStatus} from './repeatFormat';
+import {repeatActive, repeatLines, shouldApplyRead, type RepeatStatus} from './repeatFormat';
 import './WarmSheet.css';
 
 type ProfileLite = {uuid?: string, name?: string, group?: string};
@@ -96,15 +96,23 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
             setRep(w);
             setNow(Date.now());
         };
-        const read = () => RepeatState().then((w) => {
-            if (alive && w) apply(w as unknown as RepeatStatus);
-        }).catch(() => {});
+        let seq = 0; // 이벤트가 올 때마다 +1: 이벤트가 항상 이긴다
+        const read = (errorOnly: boolean) => {
+            const at = seq;
+            return RepeatState().then((w) => {
+                if (!alive || !w) return;
+                const r = w as unknown as RepeatStatus;
+                if (shouldApplyRead(at, seq)) apply(r);
+                else if (errorOnly) setRep((prev) => (prev ? {...prev, repeatError: r.repeatError} : prev));
+            }).catch(() => {});
+        };
         const off = EventsOn('repeat:state', (w: RepeatStatus) => {
+            seq++;
             apply(w);
-            // 이벤트에는 실패 사유가 없다: 멈췄으면 한 번 더 읽어 사유를 가져온다
-            if (w.phase === 'idle') read();
+            // 이벤트에는 실패 사유가 없다: 멈췄으면 한 번 더 읽어 사유만 가져온다
+            if (w.phase === 'idle') read(true);
         });
-        read();
+        read(false);
         return () => {
             alive = false;
             off();
@@ -289,7 +297,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
 
     const stop = () => {
         setStopping(true);
-        if (repActive) StopRepeat();
+        if (starting || repActive) StopRepeat();
         else StopWarmup();
     };
 
@@ -350,7 +358,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                                         title="지금 사이클이 끝나면 쉬지 않고 멈춥니다">이번 사이클까지</button>
                             )}
                             {busy && <button type="button" className="act danger" disabled={stopping}
-                                             onClick={repActive ? () => setAskStop(true) : stop}>중지</button>}
+                                             onClick={starting || repActive ? () => setAskStop(true) : stop}>중지</button>}
                             <button type="button" className="act" onClick={dismiss}
                                     title={busy ? '작업은 계속되고, 아래 표시로 다시 열 수 있습니다' : undefined}>
                                 {busy ? '숨기기' : '닫기'}
@@ -391,12 +399,14 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                         <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>
                         <p className="hint warm-meta">
                             {jobMeta.status && outcome === 'run' ? <>{jobMeta.status} · </> : null}
-                            {doneN}/{jobMeta.total}
+                            {repActive && rep
+                                ? `이번 사이클 ${rep.cycleDone}/${rep.cycleTotal}`
+                                : `${doneN}/${jobMeta.total}`}
                             {failN > 0 && ` · 실패 ${failN}`}
                             {' · '}끝나면 클린 + 지문 재생성
                         </p>
                         <ul className="warm-jobs">
-                            {jobs.map((j) => (
+                            {jobs.filter((j) => !repActive || j.phase !== 'queued').map((j) => (
                                 <li key={j.profile}>
                                     {j.region && <span className="warm-rg">{j.region}</span>}
                                     <span className="warm-name">{j.profile}</span>
@@ -416,11 +426,11 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                             {statusText}
                         </span>
                         <b>{label}</b>
-                        <span className="hint">{doneN}/{jobMeta.total}{failN > 0 ? ` · 실패 ${failN}` : ''}</span>
+                        <span className="hint">{repActive && rep ? `${rep.cycleDone}/${rep.cycleTotal}` : `${doneN}/${jobMeta.total}`}{failN > 0 ? ` · 실패 ${failN}` : ''}</span>
                     </button>
                     {busy ? (
                         <button type="button" className="warm-dock-stop" disabled={stopping}
-                                onClick={repActive ? () => setAskStop(true) : stop}>중지</button>
+                                onClick={starting || repActive ? () => setAskStop(true) : stop}>중지</button>
                     ) : (
                         <button type="button" className="warm-dock-stop" onClick={onClose}>닫기</button>
                     )}
