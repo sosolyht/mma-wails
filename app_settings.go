@@ -48,10 +48,11 @@ func (a *App) GetAutostart() bool {
 	return a.store.autostartOn()
 }
 
-// SetAutostart 는 설정을 저장하고 작업 스케줄러의 MmaApp 작업을 만들거나 지운다.
+// SetAutostart 는 설정을 먼저 저장하고, 작업 스케줄러의 MmaApp 작업을 만들거나 지운다.
+// 지우다 실패해도 설정은 꺼진 채로 남는다 (오류만 돌려준다).
 func (a *App) SetAutostart(on bool) error {
-	if err := a.auto.set(on); err != nil {
+	if err := a.store.setAutostart(on); err != nil {
 		return a.log.failed("", "자동 실행 설정", err)
 	}
-	return a.log.failed("", "자동 실행 설정", a.store.setAutostart(on))
+	return a.log.failed("", "자동 실행 설정", a.auto.set(on))
 }

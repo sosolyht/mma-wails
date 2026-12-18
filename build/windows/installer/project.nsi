@@ -103,9 +103,8 @@ Section
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
 
-    # Logon auto-start (hidden, highest privileges). Same task name as the app: MmaApp
-    nsExec::Exec 'schtasks /Create /TN MmaApp /TR "\"$INSTDIR\${PRODUCT_EXECUTABLE}\" --minimized" /SC ONLOGON /RL HIGHEST /F'
-    Pop $0
+    # The app creates its own logon task (MmaApp) on first start, with no
+    # 72 h time limit. The installer must not create it (default limits).
 
     !insertmacro wails.writeUninstaller
 SectionEnd
@@ -113,6 +112,7 @@ SectionEnd
 Section "uninstall"
     !insertmacro wails.setShellContext
 
+    # Remove the logon task the app created
     nsExec::Exec 'schtasks /Delete /TN MmaApp /F'
     Pop $0
 
