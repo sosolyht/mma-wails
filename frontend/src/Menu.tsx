@@ -1,7 +1,6 @@
 import {main} from '../wailsjs/go/models';
 import Icon from './Icon';
 import logo from './assets/logo.png';
-import {capitalize, dateText} from './format';
 
 export type Page = 'profiles' | 'regions' | 'proxies' | 'traffic' | 'log' | 'settings';
 
@@ -18,7 +17,7 @@ const MENU_BOTTOM = [
     {page: 'log', icon: 'log', label: '로그'},
 ] as const;
 
-export default function Menu({page, onPage, account, connection}: {
+export default function Menu({page, onPage, connection}: {
     page: Page, onPage: (page: Page) => void, account?: main.Account, connection: {dot: string, text: string},
 }) {
     return (
@@ -38,11 +37,6 @@ export default function Menu({page, onPage, account, connection}: {
                     </button>
                 ))}
             </div>
-            {account && (
-                <span className="plan" title={account.expiresAt ? `만료일 ${dateText(account.expiresAt)}` : undefined}>
-                    <b>{account.plan ? capitalize(account.plan) : '요금제'}</b>동시 {account.concurrency}개
-                </span>
-            )}
         </nav>
     );
 }
