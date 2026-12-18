@@ -21,7 +21,10 @@ func (a *App) ApiKeyMasked() string {
 }
 
 func (a *App) SetApiKey(key string) error {
-	return a.log.failed("", "API 키 저장", saveAPIKey(key))
+	if err := saveAPIKey(key); err != nil { // 서버에 못 닿을 때를 위한 이 PC 사본
+		return a.log.failed("", "API 키 저장", err)
+	}
+	return a.log.failed("", "API 키 저장", a.pushSecret("antibrow", key))
 }
 
 func (a *App) CheckSetup() []Dependency {

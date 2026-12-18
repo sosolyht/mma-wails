@@ -142,16 +142,22 @@ func TestExecutedKeepsLast100(t *testing.T) {
 	}
 }
 
-func TestNoAPIKeyNoRegister(t *testing.T) {
+// 공용 키가 없어도 등록한다: Authorization 헤더 없이 보낸다.
+func TestRegisterWithoutAPIKeySendsNoAuth(t *testing.T) {
+	var auth string
 	var hits int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&hits, 1) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		auth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"token":"t1","status":"approved"}`))
+	}))
 	defer srv.Close()
 	l, _ := testLink(t, srv, "")
-	if err := l.ensureToken(context.Background()); !errors.Is(err, errNoAPIKey) {
+	if err := l.ensureToken(context.Background()); err != nil {
 		t.Fatalf("err=%v", err)
 	}
-	if hits != 0 {
-		t.Fatal("네트워크가 나갔다")
+	if hits != 1 || auth != "" {
+		t.Fatalf("hits=%d auth=%q", hits, auth)
 	}
 }
 

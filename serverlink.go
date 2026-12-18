@@ -199,9 +199,6 @@ func (l *serverLink) register(ctx context.Context) error {
 	if l.apiKey != nil {
 		key = strings.TrimSpace(l.apiKey())
 	}
-	if key == "" {
-		return errNoAPIKey
-	}
 	host, _ := os.Hostname()
 	id := machineGUID()
 	if id == "" {
@@ -289,7 +286,9 @@ func (l *serverLink) send(ctx context.Context, method, path, bearer string, body
 	if err != nil {
 		return 0, nil, fmt.Errorf("%s %s: 요청을 만들 수 없습니다", method, path)
 	}
-	req.Header.Set("Authorization", "Bearer "+bearer)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

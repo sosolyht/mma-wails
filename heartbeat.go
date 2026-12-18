@@ -42,6 +42,7 @@ type heartbeatResp struct {
 	Status     string          `json:"status"`
 	RegionsRev int64           `json:"regionsRev"`
 	Commands   []remoteCommand `json:"commands"`
+	ConfigRev  string          `json:"configRev"`
 }
 
 // currentWork 는 baseWork 에 업데이트 상태를 얹는다: 기다리는 새 버전, 설치 중이면 phase updating
@@ -128,6 +129,10 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 	if len(resp.Commands) > 0 {
 		a.receiveCommands(resp.Commands)
 	}
+	// 서버의 키·키워드가 바뀌었으면 새로 받는다 (실패하면 다음 하트비트에 다시)
+	if resp.ConfigRev != "" && resp.ConfigRev != loadCloud().Rev {
+		_ = a.syncCloud(ctx)
+	}
 	return nil
 }
 
@@ -144,9 +149,9 @@ func (a *App) beat(ctx context.Context) {
 	}
 }
 
-// hbEnabled: 개발 빌드이거나, API 키도 저장된 토큰도 없으면 돌리지 않는다.
-func hbEnabled(ver, apiKey string, hasToken bool) bool {
-	return semver.MatchString(ver) && (apiKey != "" || hasToken)
+// hbEnabled: 개발 빌드가 아니면 돌린다 (공용 키 없이도 서버가 등록을 받는다).
+func hbEnabled(ver string) bool {
+	return semver.MatchString(ver)
 }
 
 func (l *serverLink) hasToken() bool {
@@ -162,15 +167,7 @@ func (a *App) heartbeatLoop(ctx context.Context) {
 	if a.link == nil {
 		a.link = newServerLink(appDir(), nil, resolveServerBase(), loadServerKey, version)
 	}
-	key := loadServerKey
-	if a.hbKey != nil {
-		key = a.hbKey
-	}
-	if !hbEnabled(version, key(), a.link.hasToken()) {
-		if semver.MatchString(version) {
-			// 설치된 PC 에 .env 가 없으면 서버에서 보이지 않는다: 왜인지 한 번 남긴다 (키 값은 남기지 않음)
-			a.log.add("", "서버 연결 안 함: MMA_API_KEY 없음")
-		}
+	if !hbEnabled(version) {
 		return
 	}
 	a.beat(ctx)

@@ -241,7 +241,7 @@ func (c *antibrowClient) connect() (*bridgeConn, error) {
 	}
 	cmd := hidden(exec.Command(node, script))
 	cmd.Dir = filepath.Join(c.dir, "bridge")
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"), "ANTIBROW_TELEMETRY=0")
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"), "ANTIBROW_TELEMETRY=0", "MMA_KEYWORDS_FILE="+keywordsPath())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

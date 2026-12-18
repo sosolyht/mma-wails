@@ -46,7 +46,6 @@ type App struct {
 	hbFailing bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
 	cmd       commandState // 서버가 내려준 원격 명령과 보낼 ack
 	auto      *autostart   // 로그온 자동 실행 작업 (autostart.go)
-	hbKey     func() string // 테스트용 MMA_API_KEY (nil = .env)
 }
 
 func NewApp() *App {
@@ -93,6 +92,9 @@ func (a *App) startup(ctx context.Context) {
 	}
 	// 첫 하트비트보다 먼저: 반복 도중 다시 켜졌으면 이어가기 전에도 resuming 으로 알린다
 	a.markBootPending()
+	if a.link == nil && hbEnabled(version) {
+		a.link = newServerLink(appDir(), nil, resolveServerBase(), loadServerKey, version)
+	}
 	go a.heartbeatLoop(ctx)
 	uctx, cancel := context.WithCancel(ctx)
 	a.au.cancel = cancel
@@ -168,7 +170,12 @@ func (a *App) SetWarmConcurrency(n int) error {
 	return a.store.setWarmConcurrency(n)
 }
 
-// WarmRandomKeywords returns the hardcoded wander search pool (temporary).
+// WarmRandomKeywords 는 지금 쓰는 랜덤 키워드 (서버 사본, 없으면 앱 기본값).
 func (a *App) WarmRandomKeywords() ([]string, error) {
-	return a.ab.WarmKeywords(a.ctx)
+	return effectiveKeywords(), nil
+}
+
+// SaveRandomKeywords 는 랜덤 키워드를 서버에 저장한다. 다른 PC도 곧 받아 간다.
+func (a *App) SaveRandomKeywords(list []string) error {
+	return a.log.failed("", "랜덤 키워드 저장", a.saveKeywords(list))
 }

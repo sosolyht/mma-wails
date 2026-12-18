@@ -2,7 +2,10 @@ import {useEffect, useRef, useState} from 'react';
 import {FinishCycleThenStop, RepeatState, StartRepeat, StartWarmup, StopRepeat, StopWarmup} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import ConfirmModal from './ConfirmModal';
-import {repeatActive, repeatLines, shouldApplyRead, type RepeatStatus} from './repeatFormat';
+import {
+    approxMin, cycleSegments, hhmm, minutesLeft, overallPercent, repeatActive, repeatLines, shouldApplyRead,
+    type RepeatStatus,
+} from './repeatFormat';
 import './WarmSheet.css';
 
 type ProfileLite = {uuid?: string, name?: string, group?: string};
@@ -53,6 +56,65 @@ const rosterFor = (target: WarmTarget, profiles: ProfileLite[], regions: RegionL
         phase: 'queued',
     }));
 };
+
+// 반복 상태를 문장 대신 표시로 보여 준다: 상태 점, 사이클 칸, 진행 막대, 시각 카드
+function RepeatPanel({rep, now}: {rep: RepeatStatus, now: number}) {
+    const resting = rep.phase === 'resting';
+    const segs = cycleSegments(rep);
+    const cyclePct = rep.cycleTotal > 0 ? Math.round((rep.cycleDone / rep.cycleTotal) * 100) : 0;
+    const total = overallPercent(rep);
+    return (
+        <div className="rp">
+            <div className="rp-top">
+                <span className={'rp-state ' + (resting ? 'rest' : 'run')}><i/>{resting ? '휴식 중' : '실행 중'}</span>
+                <span className="rp-cycle">사이클 <b>{rep.cycle}</b>{rep.cycles > 0 ? ` / ${rep.cycles}` : ' · 무한'}</span>
+                {rep.label && <span className="rp-label">{rep.label}</span>}
+            </div>
+            {segs.length > 0 && (
+                <div className="rp-segs" aria-label={`사이클 ${rep.cycle}/${rep.cycles}`}>
+                    {segs.map((s, i) => <i key={i} className={s}/>)}
+                </div>
+            )}
+            <div className="rp-tiles">
+                {resting ? (
+                    <div className="rp-tile wide">
+                        <span className="rp-k">다음 사이클까지</span>
+                        <b className="rp-v">{rep.nextCycleAt ? `${minutesLeft(rep.nextCycleAt, now)}분` : '-'}</b>
+                        <span className="rp-s">{rep.nextCycleAt ? `${hhmm(rep.nextCycleAt)} 시작 예상` : '시각 계산 중'}</span>
+                    </div>
+                ) : (
+                    <div className="rp-tile wide">
+                        <span className="rp-k">이번 사이클</span>
+                        <b className="rp-v">{rep.cycleDone}<small> / {rep.cycleTotal}</small></b>
+                        <div className="rp-mini"><i style={{width: cyclePct + '%'}}/></div>
+                        <span className="rp-s">
+                            실행 중 {rep.cycleRunning}
+                            {rep.cycleEndsAt ? ` · ${approxMin(Math.ceil((rep.cycleEndsAt - now) / 60000))} 남음 (${hhmm(rep.cycleEndsAt)} 종료)` : ''}
+                        </span>
+                    </div>
+                )}
+                {!resting && rep.nextCycleAt > 0 && (
+                    <div className="rp-tile">
+                        <span className="rp-k">다음 시작</span>
+                        <b className="rp-v">{hhmm(rep.nextCycleAt)}</b>
+                        <span className="rp-s">{rep.cycleEndsAt ? `휴식 ${approxMin((rep.nextCycleAt - rep.cycleEndsAt) / 60000)}` : '휴식 후'}</span>
+                    </div>
+                )}
+                {rep.cycles > 0 && rep.allEndsAt > 0 && (
+                    <div className="rp-tile">
+                        <span className="rp-k">전체 종료</span>
+                        <b className="rp-v">{hhmm(rep.allEndsAt)}</b>
+                        <div className="rp-mini"><i style={{width: total + '%'}}/></div>
+                        <span className="rp-s">{total}% · {approxMin(Math.ceil((rep.allEndsAt - now) / 60000))} 뒤</span>
+                    </div>
+                )}
+            </div>
+            {rep.updatePending && (
+                <p className="rp-note">업데이트 대기 중{rep.updateVersion ? ' ' + rep.updateVersion : ''} → 휴식 들어가면 설치</p>
+            )}
+        </div>
+    );
+}
 
 export default function WarmSheet({target, profiles, regions, concurrencyLimit, onClose, onError, onBusy, onRepeatActive}: {
     target: WarmTarget | null,
@@ -391,9 +453,13 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                             </div>
                         )}
                         {repActive && rep && (
-                            <div className="warm-repeat-info">
-                                {repeatLines(rep, now).map((l, i) => <p key={i}>{l}</p>)}
-                            </div>
+                            (rep.phase === 'running' || rep.phase === 'resting')
+                                ? <RepeatPanel rep={rep} now={now}/>
+                                : (
+                                    <div className="warm-repeat-info">
+                                        {repeatLines(rep, now).map((l, i) => <p key={i}>{l}</p>)}
+                                    </div>
+                                )
                         )}
                         {!repActive && rep?.repeatError && <p className="error">{rep.repeatError}</p>}
                         <div className="warm-bar" aria-hidden="true"><i style={{width: pct + '%'}}/></div>

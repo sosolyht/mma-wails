@@ -1579,3 +1579,30 @@ textarea:focus,
 .fetch .error {
     flex-basis: 100%;
 }
+
+.key-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.key-row.end {
+    justify-content: flex-end;
+}
+
+.key-row input {
+    flex: 1;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.warm-keywords.editable {
+    color: var(--text);
+    background: var(--card);
+    border-color: var(--field);
+}

@@ -38,7 +38,7 @@ import {
 } from './paid.js'
 import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
 import { warm as runWarm } from './warm.js'
-import { RANDOM_KEYWORDS } from './keywords.js'
+import { randomKeywords } from './keywords.js'
 import { arrangeHeadedWindows } from './window-tile.js'
 
 /** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, headed?: boolean, pausers?: any[], watch?: any}>} */
@@ -601,7 +601,7 @@ async function warm(params) {
 }
 
 function warmKeywords() {
-  return { keywords: RANDOM_KEYWORDS }
+  return { keywords: randomKeywords() }
 }
 
 const methods = {

@@ -129,27 +129,19 @@ func TestHeartbeatFailureIsSilentAfterFirst(t *testing.T) {
 }
 
 func TestHeartbeatDisabled(t *testing.T) {
-	if hbEnabled("dev", "k", false) || hbEnabled("1.0.0", "", false) || !hbEnabled("1.0.0", "", true) || !hbEnabled("1.0.0", "k", false) {
+	if hbEnabled("dev") || !hbEnabled("1.0.0") {
 		t.Fatal("hbEnabled wrong")
 	}
 }
 
-// No MMA_API_KEY and no saved token: the heartbeat stays off and says so once
-// (never the key itself).
-func TestHeartbeatDisabledLogsOnce(t *testing.T) {
-	setVersion(t, "1.0.0")
+// 개발 빌드는 서버에 연결하지 않고 아무것도 남기지 않는다.
+func TestHeartbeatDevBuildStaysOff(t *testing.T) {
+	setVersion(t, "dev")
 	dir := t.TempDir()
 	a := &App{log: openActivity(filepath.Join(dir, "activity.log"))}
-	a.link = newServerLink(dir, nil, "http://127.0.0.1:1", func() string { return "" }, "1.0.0")
-	a.hbKey = func() string { return "" }
+	a.link = newServerLink(dir, nil, "http://127.0.0.1:1", func() string { return "" }, "dev")
 	a.heartbeatLoop(context.Background())
-	if n := countLog(a, "서버 연결 안 함: MMA_API_KEY 없음"); n != 1 {
-		t.Fatalf("logged %d times: %+v", n, a.log.entries())
-	}
-	setVersion(t, "dev")
-	b := &App{log: openActivity(filepath.Join(dir, "b.log")), link: a.link, hbKey: a.hbKey}
-	b.heartbeatLoop(context.Background())
-	if n := len(b.log.entries()); n != 0 {
-		t.Fatalf("dev build logged %+v", b.log.entries())
+	if n := len(a.log.entries()); n != 0 {
+		t.Fatalf("dev build logged %+v", a.log.entries())
 	}
 }

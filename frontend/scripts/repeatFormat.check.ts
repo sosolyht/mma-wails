@@ -1,6 +1,6 @@
 // 실행: node --experimental-strip-types scripts/repeatFormat.check.ts  (테스트 프레임워크 없음)
 import assert from 'node:assert/strict';
-import {approxMin, hhmm, minutesLeft, repeatLines, shouldApplyRead, type RepeatStatus} from '../src/repeatFormat.ts';
+import {approxMin, cycleSegments, hhmm, overallPercent, minutesLeft, repeatLines, shouldApplyRead, type RepeatStatus} from '../src/repeatFormat.ts';
 
 const at = (h: number, m: number) => new Date(2026, 11, 18, h, m).getTime();
 const base: RepeatStatus = {
@@ -42,3 +42,13 @@ assert.deepEqual(repeatLines({...base, phase: 'resuming', cycle: 0}, now), ['이
 assert.ok(shouldApplyRead(3, 3));
 assert.ok(!shouldApplyRead(3, 4));
 console.log('repeatFormat OK');
+
+// 사이클 칸·전체 진행률
+assert.deepEqual(cycleSegments({phase: 'running', cycle: 3, cycles: 5}), ['done', 'done', 'current', 'todo', 'todo']);
+assert.deepEqual(cycleSegments({phase: 'resting', cycle: 3, cycles: 5}), ['done', 'done', 'done', 'todo', 'todo']);
+assert.deepEqual(cycleSegments({phase: 'running', cycle: 1, cycles: 0}), []);
+assert.deepEqual(cycleSegments({phase: 'running', cycle: 1, cycles: 25}), []);
+assert.equal(overallPercent({phase: 'running', cycle: 3, cycles: 10, cycleDone: 34, cycleTotal: 68}), 25);
+assert.equal(overallPercent({phase: 'resting', cycle: 3, cycles: 10, cycleDone: 68, cycleTotal: 68}), 30);
+assert.equal(overallPercent({phase: 'running', cycle: 3, cycles: 0, cycleDone: 1, cycleTotal: 2}), 0);
+console.log('repeatFormat ok');

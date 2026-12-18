@@ -1,5 +1,5 @@
-// Temporary hardcoded pool: wander searches pick from these to build cookies.
-export const RANDOM_KEYWORDS = [
+// 기본 랜덤 키워드. 서버에서 받은 목록(MMA_KEYWORDS_FILE, JSON 배열)이 있으면 그것을 쓴다.
+export const DEFAULT_KEYWORDS = [
   '문잠김',
   '도어락잠김',
   '도어락개문',
@@ -51,3 +51,24 @@ export const RANDOM_KEYWORDS = [
   '잠금장치 고장',
   '집이 잠겼어요',
 ]
+
+import { readFileSync, statSync } from 'node:fs'
+
+let cache = { path: '', mtime: -1, list: null }
+
+// 호출할 때마다 파일이 바뀌었는지(mtime) 보고 다시 읽는다. 읽지 못하거나 비어 있으면 기본 목록.
+export function randomKeywords() {
+  const path = process.env.MMA_KEYWORDS_FILE
+  if (!path) return DEFAULT_KEYWORDS
+  try {
+    const mtime = statSync(path).mtimeMs
+    if (cache.path !== path || cache.mtime !== mtime) {
+      const parsed = JSON.parse(readFileSync(path, 'utf8'))
+      const list = Array.isArray(parsed) ? parsed.filter((w) => typeof w === 'string' && w.trim()) : []
+      cache = { path, mtime, list }
+    }
+    return cache.list.length ? cache.list : DEFAULT_KEYWORDS
+  } catch {
+    return DEFAULT_KEYWORDS
+  }
+}

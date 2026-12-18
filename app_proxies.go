@@ -109,8 +109,19 @@ func (a *App) LightningReady() bool {
 	return loadLightningKey() != ""
 }
 
+// LightningKeyMasked 는 가린 프록시 키 (없으면 빈 문자열).
+func (a *App) LightningKeyMasked() string {
+	if k := loadLightningKey(); k != "" {
+		return maskKey(k)
+	}
+	return ""
+}
+
 func (a *App) SetLightningKey(key string) error {
-	return a.log.failed("", "LightningProxies 키 저장", saveLightningKey(key))
+	if err := saveLightningKey(key); err != nil {
+		return a.log.failed("", "LightningProxies 키 저장", err)
+	}
+	return a.log.failed("", "LightningProxies 키 저장", a.pushSecret("lightning", key))
 }
 
 // LightningRequest는 받아오기 창의 개수. Minutes는 무시하고 60분 sticky로 고정한다.

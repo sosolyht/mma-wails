@@ -54,6 +54,8 @@ export function Install(arg1:string):Promise<void>;
 
 export function Kernels():Promise<main.KernelList>;
 
+export function LightningKeyMasked():Promise<string>;
+
 export function LightningReady():Promise<boolean>;
 
 export function LogError(arg1:string):Promise<void>;
@@ -81,6 +83,8 @@ export function ReleaseProxy(arg1:string):Promise<void>;
 export function RepeatState():Promise<main.workStatus>;
 
 export function ResumeProfile(arg1:string):Promise<void>;
+
+export function SaveRandomKeywords(arg1:Array<string>):Promise<void>;
 
 export function SaveRegion(arg1:main.Region):Promise<main.Region>;
 

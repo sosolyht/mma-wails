@@ -9,6 +9,14 @@ import (
 
 // .env의 ANTIBROW_API_KEY를 먼저 보고, 없으면 AppData의 credentials.json을 읽는다.
 func loadAPIKey() string {
+	if v := loadCloud().Antibrow; v != "" {
+		return v
+	}
+	return loadLocalAPIKey()
+}
+
+// loadLocalAPIKey 는 서버 사본을 빼고 이 PC에만 있는 키.
+func loadLocalAPIKey() string {
 	if v := envValue(envDirs(), "ANTIBROW_API_KEY"); v != "" {
 		return v
 	}

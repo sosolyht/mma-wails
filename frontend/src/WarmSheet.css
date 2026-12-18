@@ -248,3 +248,144 @@
 .warm-repeat-info p {
     margin: 0;
 }
+
+/* 반복 상태 표시 */
+.rp {
+    margin: 0 0 10px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--hover, #f2f5f9);
+}
+
+.rp-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.rp-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.rp-state > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #16a34a;
+    animation: rp-pulse 1.6s ease-in-out infinite;
+}
+
+.rp-state.rest > i {
+    background: #d97706;
+    animation: none;
+}
+
+@keyframes rp-pulse {
+    50% { opacity: 0.35; }
+}
+
+.rp-cycle {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.rp-cycle b {
+    color: var(--text);
+    font-size: 15px;
+}
+
+.rp-label {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.rp-segs {
+    display: flex;
+    gap: 3px;
+    margin-bottom: 10px;
+}
+
+.rp-segs > i {
+    flex: 1;
+    height: 8px;
+    border-radius: 3px;
+    background: var(--line);
+}
+
+.rp-segs > i.done {
+    background: #16a34a;
+}
+
+.rp-segs > i.current {
+    background: var(--accent, #0a84ff);
+    animation: rp-pulse 1.6s ease-in-out infinite;
+}
+
+.rp-tiles {
+    display: flex;
+    gap: 8px;
+}
+
+.rp-tile {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--card, #fff);
+}
+
+.rp-tile.wide {
+    flex: 1.6;
+}
+
+.rp-k {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.rp-v {
+    font-size: 20px;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rp-v small {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.rp-s {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.rp-mini {
+    height: 4px;
+    margin: 3px 0;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.rp-mini > i {
+    display: block;
+    height: 100%;
+    background: var(--accent, #0a84ff);
+    border-radius: 999px;
+}
+
+.rp-note {
+    margin: 8px 0 0;
+    font-size: 11px;
+    color: #d97706;
+}

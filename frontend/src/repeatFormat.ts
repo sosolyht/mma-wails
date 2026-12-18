@@ -78,3 +78,19 @@ export function repeatLines(w: RepeatStatus, now: number): string[] {
 export function shouldApplyRead(seqAtStart: number, seqNow: number): boolean {
     return seqAtStart === seqNow;
 }
+
+// 사이클 칸 표시: 끝낸 칸 done, 지금 도는 칸 current, 남은 칸 todo. 무한이거나 24개를 넘으면 칸을 그리지 않는다.
+export function cycleSegments(w: Pick<RepeatStatus, 'phase' | 'cycle' | 'cycles'>): Array<'done' | 'current' | 'todo'> {
+    if (w.cycles <= 0 || w.cycles > 24) return [];
+    const finished = w.phase === 'resting' ? w.cycle : Math.max(0, w.cycle - 1);
+    return Array.from({length: w.cycles}, (_, i) =>
+        i < finished ? 'done' : (i === finished && w.phase !== 'resting' ? 'current' : 'todo'));
+}
+
+// 전체 진행률 (0~100). 무한이면 0.
+export function overallPercent(w: Pick<RepeatStatus, 'phase' | 'cycle' | 'cycles' | 'cycleDone' | 'cycleTotal'>): number {
+    if (w.cycles <= 0) return 0;
+    const finished = w.phase === 'resting' ? w.cycle : Math.max(0, w.cycle - 1);
+    const part = w.phase === 'resting' || w.cycleTotal <= 0 ? 0 : Math.min(1, w.cycleDone / w.cycleTotal);
+    return Math.min(100, Math.round(((finished + part) / w.cycles) * 100));
+}

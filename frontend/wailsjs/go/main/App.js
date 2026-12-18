@@ -106,6 +106,10 @@ export function Kernels() {
   return window['go']['main']['App']['Kernels']();
 }
 
+export function LightningKeyMasked() {
+  return window['go']['main']['App']['LightningKeyMasked']();
+}
+
 export function LightningReady() {
   return window['go']['main']['App']['LightningReady']();
 }
@@ -160,6 +164,10 @@ export function RepeatState() {
 
 export function ResumeProfile(arg1) {
   return window['go']['main']['App']['ResumeProfile'](arg1);
+}
+
+export function SaveRandomKeywords(arg1) {
+  return window['go']['main']['App']['SaveRandomKeywords'](arg1);
 }
 
 export function SaveRegion(arg1) {

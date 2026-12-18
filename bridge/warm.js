@@ -22,7 +22,7 @@ import {
   shuffle,
   sleep,
 } from './humanize.js'
-import { RANDOM_KEYWORDS } from './keywords.js'
+import { randomKeywords } from './keywords.js'
 import {
   cacheGetOrLoad,
   cacheStats,
@@ -591,7 +591,7 @@ function pickOpenHref(links, visited, rng) {
 // 둘러보기: 구글 ~40% · 네이버 ~60%. 유튜브·디시·펨코 클릭 OK(비네이버 트래픽은 직행).
 async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
   const page = human.page
-  const query = pick(rng, RANDOM_KEYWORDS)
+  const query = pick(rng, randomKeywords())
   const firstEngine = rng() < 0.4 ? 'google' : 'naver'
   let landed = await searchEngine(human, firstEngine, query, actions, mobile, note)
   if (!landed) {
@@ -657,9 +657,9 @@ export async function warm(params, api) {
   const { profile, key, headless, region } = params
   const signal = api.signal
   if (!profile) throw new Error('프로필 이름이 없습니다')
-  if (!RANDOM_KEYWORDS.length) throw new Error('랜덤 키워드가 없습니다')
+  if (!randomKeywords().length) throw new Error('랜덤 키워드가 없습니다')
   const localKeywords = regionKeywords(region)
-  const huntKeywords = localKeywords.length ? localKeywords : RANDOM_KEYWORDS
+  const huntKeywords = localKeywords.length ? localKeywords : randomKeywords()
 
   const warm = region.warm || {}
   const minutesMin = warm.minutesMin || 4

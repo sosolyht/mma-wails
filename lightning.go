@@ -44,6 +44,14 @@ func lightningKeyPath() string {
 }
 
 func loadLightningKey() string {
+	if v := loadCloud().Lightning; v != "" {
+		return v
+	}
+	return loadLocalLightningKey()
+}
+
+// loadLocalLightningKey 는 서버 사본을 빼고 이 PC에만 있는 키.
+func loadLocalLightningKey() string {
 	if v := envValue(envDirs(), "LIGHTNING_API_KEY"); v != "" {
 		return v
 	}
