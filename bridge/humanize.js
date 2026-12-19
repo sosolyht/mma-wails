@@ -162,6 +162,27 @@ const NEAR = {
   m: 'njk',
 }
 
+/** 한글 음절을 쪼개 모음·받침·초성 중 하나만 틀리게 한다 (옆 글쇠 느낌). 한글이 아니면 null. */
+const NEAR_JUNG = { 0: [4, 20, 1], 1: [5, 0], 2: [6, 3], 3: [7, 2], 4: [0, 8, 20], 5: [1, 9], 6: [2, 10], 7: [3, 11], 8: [13, 4], 9: [14, 5], 12: [17, 8], 13: [8, 17], 17: [13, 18], 18: [17, 20], 20: [0, 4, 18] }
+const NEAR_JONG = [0, 1, 4, 8, 16, 17, 21]
+function mistypeHangul(rng, ch) {
+  const code = ch.charCodeAt(0) - 0xac00
+  if (code < 0 || code > 11171) return null
+  let cho = Math.floor(code / 588)
+  let jung = Math.floor((code % 588) / 28)
+  let jong = code % 28
+  const kind = rng()
+  if (kind < 0.4 && NEAR_JUNG[jung]) {
+    jung = pick(rng, NEAR_JUNG[jung])
+  } else if (kind < 0.75) {
+    jong = jong === 0 ? pick(rng, NEAR_JONG.slice(1)) : 0 // 받침을 빼먹거나 잘못 붙임
+  } else {
+    cho = Math.max(0, Math.min(18, cho + (rng() < 0.5 ? -1 : 1)))
+  }
+  const out = String.fromCharCode(0xac00 + cho * 588 + jung * 28 + jong)
+  return out === ch ? null : out
+}
+
 function mistypeChar(rng, ch) {
   const low = ch.toLowerCase()
   const pool = NEAR[low]
@@ -305,26 +326,43 @@ export async function createHuman(page, rng, signal) {
     await loc.fill('').catch(() => {})
     await think(150, 500)
 
+    const keyDelay = () => between(rng, persona.typeDelayMin, persona.typeDelayMax)
+    const backspace = async (n) => {
+      for (let k = 0; k < n; k++) {
+        await page.keyboard.press('Backspace')
+        await sleep(between(rng, 70, 200), signal)
+      }
+    }
     for (let i = 0; i < text.length; i++) {
       checkAbort(signal)
       const ch = text[i]
-      // occasional typo on latin letters
-      if (/[a-zA-Z]/.test(ch) && rng() < persona.typoRate) {
-        const wrong = mistypeChar(rng, ch)
-        await loc.pressSequentially(wrong, {
-          delay: between(rng, persona.typeDelayMin, persona.typeDelayMax),
-        })
-        await sleep(between(rng, 120, 380), signal)
-        await page.keyboard.press('Backspace')
+      const roll = rng()
+      const wrong = /[a-zA-Z]/.test(ch) ? mistypeChar(rng, ch) : mistypeHangul(rng, ch)
+      if (wrong && roll < persona.typoRate) {
+        // 틀리게 치고 → 바로 알아채 지우기, 또는 한두 글자 더 치고 나서 알아채 같이 지우기
+        await loc.pressSequentially(wrong, { delay: keyDelay() })
+        const extra = rng() < 0.3 ? Math.min(text.length - i - 1, 1 + Math.floor(rng() * 2)) : 0
+        if (extra) await loc.pressSequentially(text.slice(i + 1, i + 1 + extra), { delay: keyDelay() })
+        await sleep(between(rng, 220, 650), signal)
+        await backspace(1 + extra)
         await sleep(between(rng, 80, 260), signal)
+        await loc.pressSequentially(text.slice(i, i + 1 + extra), { delay: keyDelay() })
+        i += extra
+      } else if (ch !== ' ' && roll > 1 - persona.typoRate * 0.35) {
+        // 띄어쓰기를 잘못 눌렀다 지움
+        await loc.pressSequentially(' ', { delay: keyDelay() })
+        await sleep(between(rng, 150, 450), signal)
+        await backspace(1)
+        await loc.pressSequentially(ch, { delay: keyDelay() })
+      } else {
+        await loc.pressSequentially(ch, { delay: keyDelay() })
       }
-      await loc.pressSequentially(ch, {
-        delay: between(rng, persona.typeDelayMin, persona.typeDelayMax),
-      })
       if (/\s/.test(ch) || rng() < 0.07) {
         await sleep(between(rng, persona.wordPauseMin, persona.wordPauseMax), signal)
       }
     }
+    // 다 치고 잠깐 멈춰 다시 읽어 봄
+    if (rng() < 0.4) await sleep(between(rng, 300, 900), signal)
     await think(200, 900)
   }
 
