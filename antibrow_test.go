@@ -258,3 +258,72 @@ func TestClosingAsksTheBridgeToCloseItsBrowsersFirst(t *testing.T) {
 		t.Fatal("Close did not return")
 	}
 }
+
+func TestWarmStopsTheProfileWhenTheCallDoesNotFinish(t *testing.T) {
+	conn, fake := newFakeBridge(t, nil)
+	c := newAntibrowClient(t.TempDir(), func() string { return "k" })
+	c.conn = conn
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Warm(ctx, "p1", Region{Name: "r"}, true)
+		done <- err
+	}()
+
+	warm := fake.next(t)
+	if warm["method"] != "warm" {
+		t.Fatalf("sent %v, want warm", warm["method"])
+	}
+	stop := fake.next(t)
+	if stop["method"] != "stop" {
+		t.Fatalf("sent %v, want stop", stop["method"])
+	}
+	params, _ := stop["params"].(map[string]any)
+	if params["profile"] != "p1" {
+		t.Fatalf("stop profile = %v", params["profile"])
+	}
+	fake.write(t, map[string]any{"id": stop["id"], "ok": true, "result": map[string]any{}})
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Warm did not return")
+	}
+}
+
+func TestWarmStopsTheProfileWhenTheBridgeReportsFailure(t *testing.T) {
+	conn, fake := newFakeBridge(t, nil)
+	c := newAntibrowClient(t.TempDir(), func() string { return "k" })
+	c.conn = conn
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Warm(context.Background(), "p1", Region{Name: "r"}, false)
+		done <- err
+	}()
+
+	warm := fake.next(t)
+	if warm["method"] != "warm" {
+		t.Fatalf("sent %v, want warm", warm["method"])
+	}
+	fake.write(t, map[string]any{"id": warm["id"], "ok": false, "error": "stuck"})
+	stop := fake.next(t)
+	if stop["method"] != "stop" {
+		t.Fatalf("sent %v, want stop", stop["method"])
+	}
+	fake.write(t, map[string]any{"id": stop["id"], "ok": true, "result": map[string]any{}})
+
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "stuck" {
+			t.Fatalf("err = %v, want stuck", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Warm did not return")
+	}
+}

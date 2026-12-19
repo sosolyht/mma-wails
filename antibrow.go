@@ -388,11 +388,25 @@ func (c *antibrowClient) Warm(ctx context.Context, name string, region Region, h
 			},
 		})
 		if err != nil {
+			c.closeWarm(name)
 			return err
 		}
-		return json.Unmarshal(raw, &report)
+		if err := json.Unmarshal(raw, &report); err != nil {
+			c.closeWarm(name)
+			return err
+		}
+		return nil
 	})
 	return report, err
+}
+
+// closeWarm stops the profile after a warm call that did not return a report.
+// The warm context is already done, so stop uses its own deadline. Closing the
+// browser unblocks a stuck page call so the session can finish its cleanup.
+func (c *antibrowClient) closeWarm(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	_ = c.Stop(ctx, name)
 }
 
 // WarmKeywords returns the hardcoded random wander keyword pool.

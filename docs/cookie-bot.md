@@ -1,6 +1,6 @@
 # 지역그룹과 쿠키봇 설계
 
-상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · 성공 후 클린+지문 재생성+Lightning IP 초기화 · 느린 타자 · 일반 키워드 풀  
+상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · warm 기한 초과·실패 시 프로필 stop · 성공 후 클린+지문 재생성+Lightning IP 초기화 · 느린 타자 · 일반 키워드 풀  
 UI/UX: `docs/cookie-bot-ux.md`
 
 참고 행동 기록:

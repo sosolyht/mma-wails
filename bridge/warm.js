@@ -306,16 +306,31 @@ async function disarmAllAppHrefs(page) {
   return page.evaluate((appSrc, urlSrc) => {
     const APP = new RegExp(appSrc, 'i')
     const APPU = new RegExp(urlSrc, 'i')
+    const bad = (h) => APP.test(h || '') || APPU.test(h || '')
+    const rewrite = () => {
+      let n = 0
+      for (const a of document.querySelectorAll('a[href]')) {
+        const h = a.getAttribute('href') || ''
+        if (!bad(h)) continue
+        if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
+        if (h !== '#') a.setAttribute('href', '#')
+        a.removeAttribute('target')
+        n++
+      }
+      return n
+    }
     if (!window.__mmaAppShield) {
       window.__mmaAppShield = true
       document.addEventListener(
         'click',
         (e) => {
-          const a = e.target?.closest?.('a[href]')
+          const a = e.target?.closest?.('a')
           if (!a) return
-          const h = a.getAttribute('href') || a.dataset?.mmaOrigHref || ''
-          if (APP.test(h) || APPU.test(h) || h === '#' && a.dataset?.mmaOrigHref) {
+          const h = a.getAttribute('href') || ''
+          const orig = a.dataset?.mmaOrigHref || ''
+          if (bad(h) || bad(orig)) {
             e.preventDefault()
+            e.stopImmediatePropagation()
           }
         },
         true,
@@ -323,20 +338,17 @@ async function disarmAllAppHrefs(page) {
       const rawOpen = window.open.bind(window)
       window.open = (url, ...rest) => {
         const u = String(url || '')
-        if (APP.test(u) || APPU.test(u)) return null
+        if (bad(u)) return null
         return rawOpen(url, ...rest)
       }
+      new MutationObserver(() => rewrite()).observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['href'],
+      })
     }
-    let n = 0
-    for (const a of document.querySelectorAll('a[href]')) {
-      const h = a.getAttribute('href') || ''
-      if (!APP.test(h) && !APPU.test(h)) continue
-      if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
-      a.setAttribute('href', '#')
-      a.removeAttribute('target')
-      n++
-    }
-    return n
+    return rewrite()
   }, APP_HREF_RE.source, APP_URL_RE.source).catch(() => 0)
 }
 
@@ -511,7 +523,26 @@ async function mobilePlaceActions(human, page, rng, signal, note) {
     await sleep(between(rng, 1500, 3000), signal)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
   }
+  await recoverStuckPage(page, note, signal)
   return { called, way }
+}
+
+async function pageResponds(page, signal, ms = 4000) {
+  return Promise.race([
+    page.evaluate(() => true).then(() => true, () => false),
+    sleep(ms, signal).then(() => false, () => false),
+  ])
+}
+
+/** 앱 선택 취소 뒤 CDP가 멈추면 뒤로 가서 세션 제한까지 기다리지 않게 한다. */
+async function recoverStuckPage(page, note, signal) {
+  if (await pageResponds(page, signal)) return true
+  note?.(`페이지 응답 없음 · ${(page.url() || '').slice(0, 70)}`, true)
+  await Promise.race([
+    page.goBack({ waitUntil: 'domcontentloaded', timeout: 8000 }).catch(() => {}),
+    sleep(9000, signal).then(() => {}, () => {}),
+  ])
+  return pageResponds(page, signal)
 }
 
 /** 둘러보기: 페이지 안 링크 실클릭. 실패 시에만 goto 폴백. */
@@ -1432,6 +1463,7 @@ export async function warm(params, api) {
   await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
   const routes = await installWarmRoutes(page, { allowImages, traffic })
+  await blockAppLaunches(page)
   installNetErrorLog(page, note, { allowImages })
   if (!allowImages) note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
   note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
@@ -1551,15 +1583,21 @@ export async function warm(params, api) {
         const taps = await mobilePlaceActions(human, page, rng, signal, note)
         actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
         note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
-        const tabsPresent = await page.$$eval('a[href*="/place/"]', (as, id) => {
-          const names = new Set()
-          for (const a of as) {
-            const m = a.href.match(new RegExp(`/place/${id}/([a-z]+)`))
-            if (m) names.add(m[1] === 'review' ? 'review' : m[1])
-          }
-          names.add('home')
-          return [...names]
-        }, hit.gdid)
+        const alive = await recoverStuckPage(page, note, signal)
+        const tabsPresent = alive
+          ? await Promise.race([
+            page.$$eval('a[href*="/place/"]', (as, id) => {
+              const names = new Set()
+              for (const a of as) {
+                const m = a.href.match(new RegExp(`/place/${id}/([a-z]+)`))
+                if (m) names.add(m[1] === 'review' ? 'review' : m[1])
+              }
+              names.add('home')
+              return [...names]
+            }, hit.gdid),
+            sleep(6000, signal).then(() => ['home'], () => ['home']),
+          ])
+          : ['home']
         const order = shuffle(rng, tabsPresent.filter((t) => t !== 'home'))
         const visit = ['home', ...order.slice(0, between(rng, 1, 4))]
         const tabsVisited = []
