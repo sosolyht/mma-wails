@@ -741,6 +741,20 @@ async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
 }
 
 async function clickMarkedList(human, page, note, signal) {
+  const box = await page.evaluate(() => {
+    const el = document.querySelector('[data-mma-list="1"]')
+    if (!el) return null
+    el.scrollIntoView({ block: 'center', inline: 'nearest' })
+    const r = el.getBoundingClientRect()
+    return {
+      tag: el.tagName,
+      cls: String(el.className || '').slice(0, 40),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+    }
+  }).catch(() => null)
+  note?.(`목록 클릭 대상 · ${box ? `${box.tag}.${box.cls} ${box.w}x${box.h} ${box.text}` : '없음'}`, false)
   const ok = await human.click('[data-mma-list="1"]', { waitForSelector: 6000 })
   await page.evaluate(() => {
     for (const el of document.querySelectorAll('[data-mma-list]')) el.removeAttribute('data-mma-list')
@@ -759,33 +773,55 @@ async function markPlaceListEntry(page, mode) {
       /m\.place\.naver\.com\/[^?\s]*list/i.test(h || '') &&
       !badHref(h) &&
       !/[?&]filter/i.test(h || '')
+    const visible = (el) => {
+      if (!el) return false
+      const r = el.getBoundingClientRect()
+      const cs = getComputedStyle(el)
+      return r.width >= 8 && r.height >= 8 && cs.display !== 'none' && cs.visibility !== 'hidden'
+    }
+    const brief = (el) => {
+      const r = el.getBoundingClientRect()
+      return `${el.tagName}.${String(el.className || '').slice(0, 20)} ${Math.round(r.width)}x${Math.round(r.height)}`
+    }
     if (want === 'expand') {
-      const expand = [...document.querySelectorAll('a.MW2VZ, a[href], button, span, div[role="button"]')].find((n) => {
+      const cands = [...document.querySelectorAll('a, button, span, div[role="button"]')]
+        .filter((n) => (n.textContent || '').replace(/\s+/g, ' ').trim() === '펼쳐서 더보기')
+        .map((n) => brief(n))
+      const prefer = [...document.querySelectorAll('a.MW2VZ')].find((a) => visible(a))
+      const expand = prefer || [...document.querySelectorAll('a, button, div[role="button"]')].find((n) => {
         const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
         if (t !== '펼쳐서 더보기') return false
+        if (!visible(n)) return false
         const card = n.closest?.('li, article, .bx, [class*="item"]')
         if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
         const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
         if (badHref(href) || /[?&]filter/i.test(href)) return false
         return true
       })
-      if (!expand) return ''
+      if (!expand) return { kind: '', cands }
       const hit = expand.closest?.('a[href]') || expand
+      if (!visible(hit)) return { kind: '', cands, skip: brief(hit) }
       hit.setAttribute('data-mma-list', '1')
-      return 'expand'
+      hit.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return { kind: 'expand', pick: brief(hit), cands }
     }
+    const listCands = [...document.querySelectorAll('a[href]')]
+      .filter((a) => /m\.place\.naver\.com\/[^?\s]*list/i.test(a.href || ''))
+      .slice(0, 6)
+      .map((a) => `${brief(a)} ${(a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 16)} ${(a.href || '').includes('filter') ? 'FILTER' : 'ok'}`)
     const more =
-      document.querySelector('div.HhZL8 > a._rbL3') ||
+      [...document.querySelectorAll('div.HhZL8 > a._rbL3, a._rbL3')].find((a) => visible(a) && listOk(a.href || '')) ||
       [...document.querySelectorAll('a[href]')].find((a) => {
-        if (!listOk(a.href || a.getAttribute('href') || '')) return false
+        if (!visible(a) || !listOk(a.href || a.getAttribute('href') || '')) return false
         const t = (a.textContent || '').replace(/\s+/g, ' ').trim()
         return t === '더보기' || a.classList?.contains('_rbL3')
       }) ||
-      [...document.querySelectorAll('a[href]')].find((a) => listOk(a.href || ''))
-    if (!more) return ''
+      [...document.querySelectorAll('a[href]')].find((a) => visible(a) && listOk(a.href || ''))
+    if (!more) return { kind: '', cands: listCands }
     more.setAttribute('data-mma-list', '1')
-    return 'list'
-  }, mode).catch(() => '')
+    more.scrollIntoView({ block: 'center', inline: 'nearest' })
+    return { kind: 'list', pick: brief(more), href: (more.href || '').slice(0, 90), cands: listCands }
+  }, mode).catch((e) => ({ kind: '', err: String(e?.message || e) }))
 }
 
 /** ader·광고사진「더보기」·에러페이지면 즉시 뒤로. */
@@ -815,6 +851,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   }
   checkAbort(signal)
   await escapeAderOrError(page, note)
+  note?.(`검색 후 URL · ${(page.url() || '').slice(0, 90)}`, false)
 
   if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
     const ready = await waitPlaceListReady(page, signal)
@@ -825,12 +862,16 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   }
 
   const expanded = await markPlaceListEntry(page, 'expand')
-  if (expanded) {
+  note?.(`펼침 후보 · ${(expanded?.cands || []).join(' | ') || '없음'}${expanded?.pick ? ` · 선택 ${expanded.pick}` : ''}`, false)
+  if (expanded?.kind) {
     note?.(`펼쳐서 더보기 클릭 · ${query}`, false)
     if (!(await clickMarkedList(human, page, note, signal))) {
-      note?.(`펼쳐서 더보기 클릭 실패 · ${query}`, false)
+      note?.(`펼쳐서 더보기 클릭 실패 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
       return false
     }
+    note?.(`펼침 후 URL · ${(page.url() || '').slice(0, 90)}`, false)
+  } else {
+    note?.(`펼쳐서 더보기 없음 · ${query}`, false)
   }
 
   if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
@@ -842,16 +883,17 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   }
 
   const listed = await markPlaceListEntry(page, 'list')
-  if (!listed) {
-    note?.(`목록 링크 없음 · ${query}`, false)
+  note?.(`목록링크 후보 · ${(listed?.cands || []).join(' | ') || '없음'}${listed?.pick ? ` · 선택 ${listed.pick}` : ''}`, false)
+  if (!listed?.kind) {
+    note?.(`목록 링크 없음 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
     return false
   }
   if (!(await clickMarkedList(human, page, note, signal))) {
-    note?.(`목록 클릭 실패 · ${query}`, false)
+    note?.(`목록 클릭 실패 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
     return false
   }
   if (/[?&]filter/i.test(page.url() || '')) {
-    note?.(`목록 필터 URL · 뒤로 · ${query}`, false)
+    note?.(`목록 필터 URL · 뒤로 · ${(page.url() || '').slice(0, 90)}`, false)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
     return false
   }
@@ -864,7 +906,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
     note?.(`목록 클릭 진입 · list · ${query}`, false)
     return true
   }
-  note?.(`목록 클릭 후 빈 · ${query}`, false)
+  note?.(`목록 클릭 후 빈 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
   return false
 }
 
