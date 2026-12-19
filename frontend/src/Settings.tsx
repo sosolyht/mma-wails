@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {
-    ApiKeyMasked, GetAutostart, LightningKeyMasked, ProxyBandwidth, SaveRandomKeywords, SetApiKey, SetAutostart,
+    ApiKeyMasked, GetAutostart, Version, LightningKeyMasked, ProxyBandwidth, SaveRandomKeywords, SetApiKey, SetAutostart,
     SetLightningKey, WarmRandomKeywords,
 } from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
@@ -60,6 +60,11 @@ export default function Settings({account, connection, headless, onMode}: {
         GetAutostart().then(setAutostart).catch(() => {});
     }, []);
 
+    const [appVersion, setAppVersion] = useState('');
+    useEffect(() => {
+        Version().then(setAppVersion).catch(() => {});
+    }, []);
+
     const saveKeywords = async () => {
         setKwBusy(true);
         setKwNote('');
@@ -85,6 +90,11 @@ export default function Settings({account, connection, headless, onMode}: {
     return (
         <section className="sheet settings-sheet">
             <header><h1>설정</h1></header>
+
+            <div className="setting">
+                <div><h2>버전</h2><p className="hint">병무청 앱 버전</p></div>
+                <span className="state">{appVersion || '확인 중'}</span>
+            </div>
 
             <div className="setting">
                 <div><h2>시작 방식</h2><p className="hint">다음에 시작하는 프로필부터 적용됩니다</p></div>

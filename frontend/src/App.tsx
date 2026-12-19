@@ -253,12 +253,22 @@ function App() {
         if (fail) setError(`${fail}개 삭제 실패`);
         else setNotice(`${targets.length}개 삭제했습니다`);
     };
-    const warmableCount = regionFilter
+    // 체크한 프로필이 있으면 그것만 시작 (지역이 있는 것만)
+    const pickedWarmNames = shown.filter((p) => picked[p.uuid] && p.group).map((p) => p.name);
+    const warmableCount = pickedIds.length > 0 ? pickedWarmNames.length : regionFilter
         ? (profiles ?? []).filter((p) => p.group === regionFilter).length
         : (profiles ?? []).filter((p) => regionList.some((r) => r.name === p.group)).length;
     const openWarm = () => {
         if (warmBusy) {
             setError('이미 봇이 실행 중입니다. 왼쪽 아래 표시를 눌러 창을 여세요.');
+            return;
+        }
+        if (pickedIds.length > 0) {
+            if (!pickedWarmNames.length) {
+                setError('지역이 없는 프로필은 봇을 시작할 수 없습니다');
+                return;
+            }
+            setWarmTarget({kind: 'profiles', names: pickedWarmNames});
             return;
         }
         if (regionFilter) {
@@ -315,8 +325,8 @@ function App() {
                         </div>
                         <div className="list-tools pair">
                             <button className="primary" disabled={!warmableCount || warmBusy} onClick={openWarm}
-                                    title={warmBusy ? '이미 봇 실행 중' : (regionFilter ? `「${regionFilter}」 봇 시작` : '모든 지역 봇 시작')}>
-                                {warmBusy ? '봇 실행 중' : (regionFilter ? '봇 시작' : '전체 봇 시작')}
+                                    title={warmBusy ? '이미 봇 실행 중' : pickedIds.length > 0 ? '선택한 프로필 봇 시작' : (regionFilter ? `「${regionFilter}」 봇 시작` : '모든 지역 봇 시작')}>
+                                {warmBusy ? '봇 실행 중' : (pickedIds.length > 0 || regionFilter ? '봇 시작' : '전체 봇 시작')}
                                 {!warmBusy && warmableCount > 0 && ` ${warmableCount}`}
                             </button>
                             <button className="act danger" disabled={!pickedIds.length} onClick={askDeletePicked}
