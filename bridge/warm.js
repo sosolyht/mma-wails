@@ -543,8 +543,8 @@ async function openHref(human, href, visited, actions, rng, stayMin, stayMax, no
     }).catch(() => {})
   }
   if (!ok) {
-    note?.(`둘러보기 클릭 실패 → goto · ${siteOf(href)}`, false)
-    if (!(await gotoSafe(page, href, 30000, note))) return false
+    note?.(`둘러보기 클릭 실패 · ${siteOf(href)}`, false)
+    return false
   }
   await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
   if (isBadPage(page.url()) || (await human.bailIfJunk())) {
@@ -699,10 +699,6 @@ async function dismissPlacePopups(page) {
   }
 }
 
-function mobilePlaceListUrl(query) {
-  return `https://m.place.naver.com/rest/list?sortingOrder=precision&query=${encodeURIComponent(query)}&level=top&entry=pll`
-}
-
 /** 로딩 중 false empty 방지 — place 링크 또는 확정 빈문구만. */
 function placeListEmpty(page) {
   return page.evaluate(() => {
@@ -744,34 +740,52 @@ async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
   return (await placeListEmpty(page)) ? 'empty' : 'ok'
 }
 
-/** 필터 없는 클린 list URL로만 연다 (칩·SPA 잔여 filter 제거). */
-async function openCleanPlaceList(page, query, note, signal) {
-  const clean = mobilePlaceListUrl(query)
-  const cur = page.url() || ''
-  if (/m\.place\.naver\.com\/.*list/i.test(cur) && /[?&]filter/i.test(cur)) {
-    note?.(`목록 필터 제거 · ${query}`, false)
-  }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (!(await gotoSafe(page, clean, 30000, note))) {
-      await sleep(400 + attempt * 300, signal)
-      continue
+async function clickMarkedList(human, page, note, signal) {
+  const ok = await human.click('[data-mma-list="1"]', { waitForSelector: 6000 })
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-mma-list]')) el.removeAttribute('data-mma-list')
+  }).catch(() => {})
+  if (!ok) return false
+  await sleep(900, signal)
+  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+  await escapeAderOrError(page, note)
+  return true
+}
+
+async function markPlaceListEntry(page, mode) {
+  return page.evaluate((want) => {
+    const badHref = (h) => /ader\.naver|adcr\.naver|clid=image|\/photo|booking/i.test(h || '')
+    const listOk = (h) =>
+      /m\.place\.naver\.com\/[^?\s]*list/i.test(h || '') &&
+      !badHref(h) &&
+      !/[?&]filter/i.test(h || '')
+    if (want === 'expand') {
+      const expand = [...document.querySelectorAll('a.MW2VZ, a[href], button, span, div[role="button"]')].find((n) => {
+        const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
+        if (t !== '펼쳐서 더보기') return false
+        const card = n.closest?.('li, article, .bx, [class*="item"]')
+        if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
+        const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
+        if (badHref(href) || /[?&]filter/i.test(href)) return false
+        return true
+      })
+      if (!expand) return ''
+      const hit = expand.closest?.('a[href]') || expand
+      hit.setAttribute('data-mma-list', '1')
+      return 'expand'
     }
-    // URL에 filter가 붙었으면 한 번 더 클린으로
-    if (/[?&]filter/i.test(page.url() || '')) {
-      note?.(`목록 필터 재제거 · ${query}`, false)
-      if (!(await gotoSafe(page, clean, 30000, note))) continue
-    }
-    const ready = await waitPlaceListReady(page, signal)
-    if (ready === 'ok') return true
-    if (ready === 'empty') {
-      await sleep(700, signal)
-      const again = await waitPlaceListReady(page, signal, 4000)
-      if (again === 'ok') return true
-      note?.(`플레이스 빈목록 확정 · ${query}`, false)
-      return false
-    }
-  }
-  return false
+    const more =
+      document.querySelector('div.HhZL8 > a._rbL3') ||
+      [...document.querySelectorAll('a[href]')].find((a) => {
+        if (!listOk(a.href || a.getAttribute('href') || '')) return false
+        const t = (a.textContent || '').replace(/\s+/g, ' ').trim()
+        return t === '더보기' || a.classList?.contains('_rbL3')
+      }) ||
+      [...document.querySelectorAll('a[href]')].find((a) => listOk(a.href || ''))
+    if (!more) return ''
+    more.setAttribute('data-mma-list', '1')
+    return 'list'
+  }, mode).catch(() => '')
 }
 
 /** ader·광고사진「더보기」·에러페이지면 즉시 뒤로. */
@@ -792,72 +806,66 @@ async function escapeAderOrError(page, note) {
   return true
 }
 
-/** 모바일: 검색 →「펼쳐서 더보기」/list 링크 실클릭. 실패·필터만 클린 URL 폴백. */
+/** 모바일: 검색 →「펼쳐서 더보기」→ 필터 없는 list 링크 실클릭. goto 없음. */
 async function openMobilePlaceList(human, page, query, note, signal) {
   const searched = await human.search('naver', query, { mobile: true, note })
   if (!searched) {
-    note?.(`검색 실패 → 목록 goto · ${query}`, false)
-    return openCleanPlaceList(page, query, note, signal)
+    note?.(`검색 실패 · ${query}`, false)
+    return false
   }
   checkAbort(signal)
   await escapeAderOrError(page, note)
 
-  const marked = await page.evaluate(() => {
-    const nodes = [...document.querySelectorAll('a[href], button, span, div[role="button"]')]
-    const badHref = (h) => /ader\.naver|adcr\.naver|clid=image|\/photo|booking/i.test(h || '')
-    const listA = nodes.find((n) => {
-      const h = n.href || n.getAttribute?.('href') || ''
-      return /m\.place\.naver\.com\/[^?\s]*list/i.test(h) && !badHref(h)
-    })
-    if (listA) {
-      listA.setAttribute('data-mma-list', '1')
-      return 'list'
-    }
-    const expand = nodes.find((n) => {
-      const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
-      if (t !== '펼쳐서 더보기') return false
-      const card = n.closest?.('li, article, .bx, [class*="item"]')
-      if (card && /광고/.test((card.textContent || '').slice(0, 80))) return false
-      const href = n.getAttribute?.('href') || n.closest?.('a')?.href || ''
-      if (badHref(href)) return false
+  if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
+    const ready = await waitPlaceListReady(page, signal)
+    if (ready === 'ok') {
+      note?.(`목록 클릭 진입 · already · ${query}`, false)
       return true
-    })
-    if (expand) {
-      const hit = expand.closest?.('a[href]') || expand
-      hit.setAttribute('data-mma-list', '1')
-      return 'expand'
-    }
-    return ''
-  }).catch(() => '')
-
-  if (marked) {
-    const ok = await human.click('[data-mma-list="1"]', { waitForSelector: 6000 })
-    await page.evaluate(() => {
-      for (const el of document.querySelectorAll('[data-mma-list]')) el.removeAttribute('data-mma-list')
-    }).catch(() => {})
-    if (ok) {
-      await sleep(900, signal)
-      await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-      await escapeAderOrError(page, note)
-      if (/m\.place\.naver\.com\/.*list/i.test(page.url())) {
-        if (/[?&]filter/i.test(page.url())) {
-          note?.(`목록 클릭 후 필터 → 클린 · ${query}`, false)
-          return openCleanPlaceList(page, query, note, signal)
-        }
-        const ready = await waitPlaceListReady(page, signal)
-        if (ready === 'ok') {
-          note?.(`목록 클릭 진입 · ${marked} · ${query}`, false)
-          return true
-        }
-        if (ready === 'empty') {
-          note?.(`목록 클릭 후 빈 → 클린 · ${query}`, false)
-          return openCleanPlaceList(page, query, note, signal)
-        }
-      }
     }
   }
-  note?.(`목록 클릭 실패 → goto · ${query}`, false)
-  return openCleanPlaceList(page, query, note, signal)
+
+  const expanded = await markPlaceListEntry(page, 'expand')
+  if (expanded) {
+    note?.(`펼쳐서 더보기 클릭 · ${query}`, false)
+    if (!(await clickMarkedList(human, page, note, signal))) {
+      note?.(`펼쳐서 더보기 클릭 실패 · ${query}`, false)
+      return false
+    }
+  }
+
+  if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
+    const ready = await waitPlaceListReady(page, signal)
+    if (ready === 'ok') {
+      note?.(`목록 클릭 진입 · expand · ${query}`, false)
+      return true
+    }
+  }
+
+  const listed = await markPlaceListEntry(page, 'list')
+  if (!listed) {
+    note?.(`목록 링크 없음 · ${query}`, false)
+    return false
+  }
+  if (!(await clickMarkedList(human, page, note, signal))) {
+    note?.(`목록 클릭 실패 · ${query}`, false)
+    return false
+  }
+  if (/[?&]filter/i.test(page.url() || '')) {
+    note?.(`목록 필터 URL · 뒤로 · ${query}`, false)
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+    return false
+  }
+  if (!/m\.place\.naver\.com\/.*list/i.test(page.url() || '')) {
+    note?.(`목록 미진입 · ${page.url().slice(0, 80)} · ${query}`, false)
+    return false
+  }
+  const ready = await waitPlaceListReady(page, signal)
+  if (ready === 'ok') {
+    note?.(`목록 클릭 진입 · list · ${query}`, false)
+    return true
+  }
+  note?.(`목록 클릭 후 빈 · ${query}`, false)
+  return false
 }
 
 /** m.place 목록은 body.prevent_scroll → #_list_scroll_container(.ir3Ik)만 스크롤됨. */
@@ -1402,13 +1410,10 @@ export async function warm(params, api) {
         actions.push({ do: 'search', engine: 'naver', ui: 'mobile', query, placeList: true })
         if (await human.bailIfJunk()) continue
         if (await placeListEmpty(page)) {
-          // openClean 후에도 비면 재시도 1회
-          if (!(await openCleanPlaceList(page, query, note, signal))) {
-            actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: 0, empty: true })
-            note(`플레이스 빈목록 · ${query}`, false)
-            await sleep(between(rng, 400, 800), signal)
-            continue
-          }
+          actions.push({ do: 'huntMiss', ui: 'mobile', query, listed: 0, empty: true })
+          note(`플레이스 빈목록 · ${query}`, false)
+          await sleep(between(rng, 400, 800), signal)
+          continue
         }
         // 목표가 있으면 목표 일반만. 없으면 아무 일반도 안 들어감(다른 업체 진입 금지).
         const pickHit = (p) => p.find((f) => missed.includes(f.gdid) && !f.ad) || null
