@@ -179,6 +179,35 @@ async function recoverStuckPage(page, note, signal) {
   return pageResponds(page, signal)
 }
 
+function placeVisitList(rng, tabsPresent) {
+  const others = shuffle(rng, tabsPresent.filter((t) => t !== 'home' && t !== 'photo'))
+  const visit = ['home']
+  if (tabsPresent.includes('photo')) visit.push('photo')
+  const extra = tabsPresent.includes('photo') ? between(rng, 0, 3) : between(rng, 1, 4)
+  visit.push(...others.slice(0, extra))
+  return visit
+}
+
+function stayWindow(stayMin, stayMax, leftMs, slots) {
+  const sec = Math.max(5, Math.min(stayMax, Math.floor(Math.max(0, leftMs) / Math.max(1, slots) / 1000)))
+  return [Math.min(stayMin, sec), sec]
+}
+
+async function openPlaceTab(human, page, sel, signal) {
+  if (await human.click(sel, { waitForSelector: 5000, noWaitAfter: true, timeoutMs: 8000 })) return true
+  const hit = await Promise.race([
+    page.locator(sel).first().evaluate((el) => {
+      el.scrollIntoView({ block: 'center' })
+      el.click()
+      return true
+    }).catch(() => false),
+    sleep(4000, signal).then(() => false),
+  ])
+  if (!hit) return false
+  await sleep(800, signal)
+  return true
+}
+
 /** 둘러보기: 페이지 안 링크 실클릭. 실패 시에만 goto 폴백. */
 async function openHref(human, href, visited, actions, rng, stayMin, stayMax, note) {
   const page = human.page
@@ -662,7 +691,10 @@ async function scrollPlaceListDown(page, rng, signal) {
     .catch(() => null)
   if (box) {
     await page.mouse.move(box.x + box.width / 2, box.y + Math.min(220, box.height / 2)).catch(() => {})
-    await page.mouse.wheel(0, step).catch(() => {})
+    await Promise.race([
+      page.mouse.wheel(0, step).catch(() => {}),
+      sleep(2500, signal).then(() => {}),
+    ])
   }
   await sleep(between(rng, 180, 380), signal)
 }
@@ -1112,12 +1144,17 @@ export async function warm(params, api) {
   let netFails = 0
   let netLogged = 0
   let trafficSnap = null
-  // 연결 실패는 활동 로그에만 (텔레그램 스팸 방지). 치명적일 때만 fail.
-  const noteNet = (msg) => {
+  // 연결 실패만 센다. 헌트 진행·클릭 실패는 그대로 남기고 횟수에 넣지 않는다.
+  const noteNet = (msg, fail) => {
+    const text = String(msg || '')
+    if (!text.startsWith('연결 실패')) {
+      note(text, !!fail)
+      return
+    }
     netFails++
     if (signal?.aborted) return
     if (netLogged < 8 || netFails % 25 === 0) {
-      note(msg, false)
+      note(text, false)
       netLogged++
     }
   }
@@ -1133,7 +1170,7 @@ export async function warm(params, api) {
     while (Date.now() < wanderUntil) {
       checkAbort(signal)
       const before = actions.length
-      await wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, ui === 'mobile', noteNet)
+      await wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, ui === 'mobile', note)
       if (actions.at(-1)?.do === 'wanderSkip') {
         netSkips++
         if (netSkips >= 3) throw new Error(`프록시로 페이지를 열 수 없습니다 (연속 타임아웃 · ${usingProxy})`)
@@ -1159,7 +1196,7 @@ export async function warm(params, api) {
       checkAbort(signal)
       const query = pick(rng, huntKeywords)
       if (ui === 'mobile') {
-        if (!(await openMobilePlaceList(human, page, query, noteNet, signal))) {
+        if (!(await openMobilePlaceList(human, page, query, note, signal))) {
           huntFails++
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)
@@ -1233,29 +1270,32 @@ export async function warm(params, api) {
             sleep(6000, signal).then(() => ['home'], () => ['home']),
           ])
           : ['home']
-        const order = shuffle(rng, tabsPresent.filter((t) => t !== 'home'))
-        const visit = ['home', ...order.slice(0, between(rng, 1, 4))]
+        const visit = placeVisitList(rng, tabsPresent)
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
           checkAbort(signal)
+          if (tab !== 'home' && tab !== 'photo' && Date.now() >= hardStop) break
+          const slots = visit.length - tabsVisited.length - tabsMissing.length
+          const [lo, hi] = stayWindow(stayMin, stayMax, hardStop - Date.now(), slots)
           if (tab === 'home') {
             tabsVisited.push(tab)
-            await human.read(stayMin, stayMax)
+            await human.read(lo, hi)
             continue
           }
           const sel =
             tab === 'review'
               ? `a[href*="/place/${hit.gdid}/review"]`
               : `a[href*="/place/${hit.gdid}/${tab}"]`
-          if (!(await human.click(sel))) {
+          if (!(await openPlaceTab(human, page, sel, signal))) {
             tabsMissing.push(tab)
             await sleep(between(rng, 800, 1500), signal)
             continue
           }
           tabsVisited.push(tab)
-          await human.read(stayMin, stayMax)
+          await human.read(lo, hi)
         }
+        note(`플레이스 둘러보기 · ${tabsVisited.join(' · ') || '없음'}`, false)
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
           entry: home, tabsPresent, tabsVisited, tabsMissing,
@@ -1268,7 +1308,7 @@ export async function warm(params, api) {
           missed.splice(missed.indexOf(hit.gdid), 1)
         }
       } else {
-        const hunted = await human.search('naver', query, { mobile: false, note: noteNet })
+        const hunted = await human.search('naver', query, { mobile: false, note })
         if (!hunted) {
           huntFails++
           if (huntFails >= 5) break
@@ -1352,26 +1392,28 @@ export async function warm(params, api) {
           }
           return [...names]
         })
-        const order = shuffle(rng, tabsPresent.filter((t) => t !== 'home'))
-        const visit = ['home', ...order.slice(0, between(rng, 1, 4))]
+        const visit = placeVisitList(rng, tabsPresent)
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
           checkAbort(signal)
+          if (tab !== 'home' && tab !== 'photo' && Date.now() >= hardStop) break
+          const slots = visit.length - tabsVisited.length - tabsMissing.length
+          const [lo, hi] = stayWindow(stayMin, stayMax, hardStop - Date.now(), slots)
           if (tab === 'home') {
             tabsVisited.push(tab)
-            await human.read(stayMin, stayMax)
+            await human.read(lo, hi)
             continue
           }
           const sel = `a[data-nlog-area*="${tab}"], a[href*="${tab}"]`
-          const clicked = await human.click(sel)
-          if (!clicked) {
+          if (!(await openPlaceTab(human, page, sel, signal))) {
             tabsMissing.push(tab)
             continue
           }
           tabsVisited.push(tab)
-          await human.read(stayMin, stayMax)
+          await human.read(lo, hi)
         }
+        note(`플레이스 둘러보기 · ${tabsVisited.join(' · ') || '없음'}`, false)
         actions.push({
           do: 'place', gdid: hit.gdid, target: true, ui: 'pc',
           entry: entryUrl, tabsPresent, tabsVisited, tabsMissing, query,
@@ -1397,7 +1439,7 @@ export async function warm(params, api) {
     )
     await traffic.detach()
     await page.close().catch(() => {})
-    if (netFails > 0) note(`연결 실패 ${netFails}회 · 프록시 ${usingProxy}`, netFails >= 3)
+    if (netFails > 0) note(`연결 실패 ${netFails}회 · 프록시 ${usingProxy}`, false)
   } catch (e) {
     aborted = e?.name === 'AbortError' || signal?.aborted
     lastResult = aborted ? 'stopped' : 'failed'
@@ -1406,7 +1448,7 @@ export async function warm(params, api) {
       note(`트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · direct ${fmtMB(trafficSnap.directBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)}`, false)
     }
     if (aborted) {
-      note(`쿠키 쌓기 중지 · 연결실패 ${netFails}회 · 프록시 ${usingProxy}`, false)
+      note(`쿠키 쌓기 중지 · 프록시 ${usingProxy}`, false)
     }
     // 실패 메시지는 Go noted()가 한 번만 남김 (중복 로그 방지)
     await traffic.detach()

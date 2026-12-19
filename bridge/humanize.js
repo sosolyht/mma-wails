@@ -243,7 +243,17 @@ export async function createHuman(page, rng, signal) {
       if (style === 'flick') delta = up ? -between(rng, 120, 360) : between(rng, 180, 560)
       else if (style === 'skim') delta = up ? -between(rng, 60, 160) : between(rng, 280, 720)
       else delta = up ? -between(rng, 60, 180) : between(rng, 90, 320)
-      await page.mouse.wheel(0, delta)
+      // Antibrow는 휠 Input 응답이 안 와서 mouse.wheel이 끝나지 않을 수 있다.
+      const wheeled = await Promise.race([
+        page.mouse.wheel(0, delta).then(() => true, () => false),
+        sleep(2500, signal).then(() => false),
+      ])
+      if (!wheeled) {
+        await Promise.race([
+          page.evaluate((dy) => { window.scrollBy(0, dy) }, delta).catch(() => {}),
+          sleep(2000, signal).then(() => {}),
+        ])
+      }
       await sleep(between(rng, Math.round(200 * persona.paceMul), Math.round(950 * persona.paceMul)), signal)
       if (style === 'read' && rng() < 0.35) {
         await sleep(between(rng, Math.round(600 * persona.paceMul), Math.round(2000 * persona.paceMul)), signal)
@@ -269,7 +279,28 @@ export async function createHuman(page, rng, signal) {
     checkAbort(signal)
     const wait = opts.waitForSelector ?? 15000
     const noWaitAfter = opts.noWaitAfter === true
-    let ok = false
+    // Antibrow는 클릭이 페이지에 들어가도 Input 응답이 안 와서 Playwright가 끝나지 않는다.
+    await page.evaluate((sel) => {
+      window.__mmaClickHit = false
+      window.__mmaClickOff?.()
+      const on = (e) => {
+        const t = e.target
+        if (!(t instanceof Element)) return
+        try {
+          if (t.closest(sel)) window.__mmaClickHit = true
+        } catch {}
+      }
+      window.addEventListener('click', on, true)
+      window.__mmaClickOff = () => window.removeEventListener('click', on, true)
+    }, selector).catch(() => {})
+    const before = page.url()
+    const landed = async () => {
+      if (page.url() !== before) return true
+      return Promise.race([
+        page.evaluate(() => window.__mmaClickHit === true).catch(() => false),
+        sleep(1200, signal).then(() => false),
+      ])
+    }
     const run = async () => {
       const loc = page.locator(selector).first()
       // href="#" 펼침처럼 이동이 없는 클릭은 ghost의 page.click이 네비를 기다리다 멈춤
@@ -309,12 +340,36 @@ export async function createHuman(page, rng, signal) {
       }
     }
     // tel:/앱 스키마 클릭이 네비·OS 모달에 걸리면 무한대기 → 상한
-    const cap = opts.timeoutMs ?? (noWaitAfter ? wait + 4000 : 0)
-    if (cap > 0) {
-      ok = await Promise.race([run(), sleep(cap, signal).then(() => false)])
-    } else {
-      ok = await run()
+    const cap = opts.timeoutMs ?? wait + 4000
+    let ok = false
+    let finished = false
+    const running = run().then((v) => {
+      finished = true
+      return v
+    })
+    const deadline = Date.now() + cap
+    while (Date.now() < deadline) {
+      if (await landed()) {
+        ok = true
+        break
+      }
+      const step = await Promise.race([
+        running.then((v) => ({ done: true, v })),
+        sleep(120, signal).then(() => ({ done: false })),
+      ])
+      if (step.done) {
+        ok = step.v || await landed()
+        break
+      }
     }
+    if (!ok && !finished) ok = await landed()
+    await Promise.race([
+      page.evaluate(() => {
+        window.__mmaClickOff?.()
+        window.__mmaClickOff = null
+      }).catch(() => {}),
+      sleep(2500, signal).then(() => {}),
+    ])
     if (ok) await think(120, 600)
     return ok
   }
