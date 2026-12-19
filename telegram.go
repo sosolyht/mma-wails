@@ -35,21 +35,38 @@ func openTelegram(path string) *telegram {
 		now:    time.Now,
 		sent:   map[string]time.Time{},
 	}
-	if data, err := os.ReadFile(path); err == nil {
-		var body struct {
-			Token  string `json:"token"`
-			ChatID string `json:"chatId"`
-		}
-		if json.Unmarshal(data, &body) == nil {
-			t.token, t.chat = strings.TrimSpace(body.Token), strings.TrimSpace(body.ChatID)
-		}
-	}
+	t.reload()
 	return t
+}
+
+// reload는 telegram.json을 다시 읽는다. 토큰을 고친 뒤 앱을 다시 켜지 않아도 반영된다.
+func (t *telegram) reload() {
+	data, err := os.ReadFile(t.path)
+	if err != nil {
+		return
+	}
+	var body struct {
+		Token  string `json:"token"`
+		ChatID string `json:"chatId"`
+	}
+	if json.Unmarshal(data, &body) != nil {
+		return
+	}
+	t.mu.Lock()
+	t.token, t.chat = strings.TrimSpace(body.Token), strings.TrimSpace(body.ChatID)
+	t.mu.Unlock()
+}
+
+// skipTelegram은 프록시 확인 실패를 한 줄씩 보내지 않는다. 사이클이 한 번만 알린다.
+func skipTelegram(msg string) bool {
+	return strings.HasPrefix(msg, "프록시 연결 실패:") ||
+		strings.Contains(msg, "프록시로 페이지를 열 수 없습니다")
 }
 
 // notify는 에러만 보낸다. 토큰이 없으면 아무것도 하지 않는다. label은 프로필 이름.
 func (t *telegram) notify(e LogEntry, label string) error {
-	if !e.Error || t.token == "" {
+	t.reload()
+	if !e.Error || t.token == "" || skipTelegram(e.Message) {
 		return nil
 	}
 	t.mu.Lock()
@@ -127,6 +144,9 @@ func (t *telegram) call(method string, form url.Values) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, errors.New("텔레그램 봇 토큰이 거부되었습니다")
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, t.hide(fmt.Errorf("텔레그램 전송 실패: %s %s", res.Status, strings.TrimSpace(string(data))))
 	}

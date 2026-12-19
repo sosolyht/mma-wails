@@ -54,10 +54,10 @@ func TestTelegramSendsOnlyErrors(t *testing.T) {
 	if err := tg.notify(LogEntry{Message: "켜짐"}, "인스타01"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tg.notify(LogEntry{Message: "프록시 연결 실패: 203.0.113.5:80", Error: true}, "인스타01"); err != nil {
+	if err := tg.notify(LogEntry{Message: "브리지 종료", Error: true}, "인스타01"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.sent) != 1 || !strings.Contains(f.sent[0], "인스타01") || !strings.Contains(f.sent[0], "프록시 연결 실패") || f.chats[0] != "77" {
+	if len(f.sent) != 1 || !strings.Contains(f.sent[0], "인스타01") || !strings.Contains(f.sent[0], "브리지 종료") || f.chats[0] != "77" {
 		t.Fatalf("%q %q", f.sent, f.chats)
 	}
 }
@@ -96,6 +96,55 @@ func TestTelegramWithoutATokenDoesNothing(t *testing.T) {
 	tg := f.start(t, `{}`)
 	if err := tg.notify(LogEntry{Message: "x", Error: true}, ""); err != nil || len(f.sent) != 0 {
 		t.Fatal(err, f.sent)
+	}
+}
+
+func TestTelegramSkipsEachProxyCheckFailure(t *testing.T) {
+	f := &fakeTelegram{}
+	tg := f.start(t, withChat)
+	if err := tg.notify(LogEntry{Message: "프록시 연결 실패: resident.example:8080 · Parse Error", Error: true}, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.notify(LogEntry{Message: "쿠키 쌓기 실패: 프록시로 페이지를 열 수 없습니다", Error: true}, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 0 {
+		t.Fatalf("%q", f.sent)
+	}
+	if err := tg.notify(LogEntry{Message: "프록시를 쓸 수 없습니다. 연결 확인이 실패했습니다.", Error: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 {
+		t.Fatalf("%q", f.sent)
+	}
+}
+
+func TestTelegramReloadsTokenAndChat(t *testing.T) {
+	f := &fakeTelegram{}
+	tg := f.start(t, `{"token":"old:SECRET","chatId":"1"}`)
+	if err := os.WriteFile(tg.path, []byte(`{"token":"123:SECRET","chatId":"77"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.notify(LogEntry{Message: "프록시를 쓸 수 없습니다", Error: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.chats) != 1 || f.chats[0] != "77" {
+		t.Fatalf("%q", f.chats)
+	}
+}
+
+func TestTelegramUnauthorizedHidesTheToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`, http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	path := filepath.Join(t.TempDir(), "telegram.json")
+	os.WriteFile(path, []byte(withChat), 0o600)
+	tg := openTelegram(path)
+	tg.api = srv.URL
+	err := tg.notify(LogEntry{Message: "프록시를 쓸 수 없습니다", Error: true}, "")
+	if err == nil || err.Error() != "텔레그램 봇 토큰이 거부되었습니다" || strings.Contains(err.Error(), "SECRET") {
+		t.Fatal(err)
 	}
 }
 

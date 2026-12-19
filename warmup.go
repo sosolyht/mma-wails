@@ -433,13 +433,12 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 	total := len(tasks)
 	emit := a.emitWarm
 
+	a.proxyAlerted.Store(false)
 	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
 	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
-		if h.quietPrep {
-			a.log.add("", "프록시 준비 실패: "+err.Error())
-		} else {
-			a.log.fail("", "프록시 준비 실패: "+err.Error())
-		}
+		a.proxyDown(err.Error())
+		// 텔레그램은 proxyDown이 한 번만 보낸다.
+		a.log.add("", "프록시 준비 실패: "+err.Error())
 		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
 		res.prepErr = fmt.Errorf("프록시 준비 실패: %w", err)
 		return res
@@ -490,6 +489,9 @@ loop:
 				}
 			}
 			if err != nil {
+				if proxyUnusable(err.Error()) {
+					a.proxyDown("프록시로 페이지를 열 수 없습니다")
+				}
 				resMu.Lock()
 				res.failed++
 				resMu.Unlock()
@@ -560,6 +562,7 @@ func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(W
 
 	claimed := map[string]bool{}
 	var sunk []string
+	ready := 0
 	const maxTry = 8
 	const checkWait = 10 * time.Second
 	const maxLatencyMs = 8000
@@ -612,6 +615,8 @@ func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(W
 			if lastLabel != "" {
 				_ = a.SetProfileProxy(t.profile, lastLabel)
 			}
+		} else {
+			ready++
 		}
 		emit(WarmProgress{
 			Index: i + 1, Total: len(tasks), Profile: t.profile, Region: t.region.Name,
@@ -624,7 +629,32 @@ func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(W
 		a.log.add("", fmt.Sprintf("쓴 프록시 %d개 → 목록 아래로", len(sunk)))
 	}
 	a.log.add("", fmt.Sprintf("프록시 갈아엎기 완료: %d개 · 중복 없음", len(tasks)))
+	if ready == 0 {
+		return errors.New("프록시 연결 확인이 모두 실패했습니다")
+	}
 	return nil
+}
+
+func proxyUnusable(msg string) bool {
+	return strings.Contains(msg, "프록시로 페이지를 열 수 없습니다") ||
+		strings.Contains(msg, "프록시 연결 확인이 모두 실패") ||
+		strings.Contains(msg, "Missing expected CR") ||
+		strings.Contains(msg, "Parse Error")
+}
+
+// proxyDown은 프록시를 쓸 수 없을 때 한 사이클에 한 번만 알린다. 로그 실패가 텔레그램으로 가고, 화면은 모달을 띄운다.
+func (a *App) proxyDown(detail string) {
+	if !a.proxyAlerted.CompareAndSwap(false, true) {
+		return
+	}
+	msg := "프록시를 쓸 수 없습니다. 연결 확인이 실패했습니다. 프록시 잔여 용량과 목록을 확인하세요."
+	if detail != "" && !strings.Contains(msg, detail) {
+		msg += " " + detail
+	}
+	a.log.fail("", msg)
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "warm:alert", msg)
+	}
 }
 
 // resetWarmProxy는 워밍 성공 후 Lightning으로 새 sid(한국 IP)를 받아 프로필에 붙인다.

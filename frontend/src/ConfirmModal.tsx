@@ -1,12 +1,13 @@
 import './ConfirmModal.css';
 
-export default function ConfirmModal({open, title, message, confirmLabel = '확인', danger, busy, onConfirm, onCancel}: {
+export default function ConfirmModal({open, title, message, confirmLabel = '확인', danger, busy, alert, onConfirm, onCancel}: {
     open: boolean,
     title: string,
     message: string,
     confirmLabel?: string,
     danger?: boolean,
     busy?: boolean,
+    alert?: boolean,
     onConfirm: () => void,
     onCancel: () => void,
 }) {
@@ -18,7 +19,7 @@ export default function ConfirmModal({open, title, message, confirmLabel = '확�
                 <h2 id="confirm-title">{title}</h2>
                 <p>{message}</p>
                 <footer>
-                    <button type="button" className="act" disabled={busy} onClick={onCancel}>취소</button>
+                    {!alert && <button type="button" className="act" disabled={busy} onClick={onCancel}>취소</button>}
                     <button type="button" className={danger ? 'act danger' : 'primary'} disabled={busy}
                             onClick={onConfirm} autoFocus>
                         {busy ? '처리 중' : confirmLabel}

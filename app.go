@@ -32,6 +32,7 @@ type App struct {
 	tg    *telegram
 	names sync.Map // uuid -> 프로필 이름 (텔레그램 메시지용)
 	tgErr atomic.Value
+	proxyAlerted atomic.Bool // 이번 사이클에 프록시 불통을 이미 알렸다
 
 	quickBusy atomic.Bool
 	quickStop atomic.Bool
@@ -89,7 +90,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.ensureAutostart() // schtasks 를 부르므로 시작을 막지 않게 따로
 	a.log.sink = func(e LogEntry) {
 		runtime.EventsEmit(ctx, "activity", e)
-		if e.Error {
+		if e.Error && !skipTelegram(e.Message) {
 			go a.tellTelegram(e)
 		}
 	}

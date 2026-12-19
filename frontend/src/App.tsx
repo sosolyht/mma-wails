@@ -32,6 +32,7 @@ function App() {
     const [busy, setBusy] = useState<Record<string, boolean>>({});
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
+    const [proxyAlert, setProxyAlert] = useState('');
     const clearMessages = () => {
         setError('');
         setNotice('');
@@ -42,8 +43,10 @@ function App() {
     useEffect(() => {
         const off = EventsOn('activity', (e: main.LogEntry) => setEntries((list) => [...list.slice(1 - LOG_LINES), e]));
         Activity().then(setEntries).catch(() => {});
+        const offAlert = EventsOn('warm:alert', (msg: string) => setProxyAlert(msg || '프록시를 쓸 수 없습니다.'));
         return () => {
             off();
+            offAlert();
         };
     }, []);
 
@@ -410,6 +413,10 @@ function App() {
                            onRepeatActive={() => setWarmTarget((t) => t ?? {kind: 'all'})}
                            onError={(msg) => setError(msg)}/>
 
+                <ConfirmModal open={!!proxyAlert} title="프록시 오류" alert confirmLabel="확인"
+                              message={proxyAlert}
+                              onConfirm={() => setProxyAlert('')}
+                              onCancel={() => setProxyAlert('')}/>
                 <ConfirmModal open={!!deleteAsk} title="프로필 삭제"
                               message={`선택한 ${deleteAsk?.length ?? 0}개 프로필을 삭제할까요? 되돌릴 수 없습니다.`}
                               confirmLabel="삭제" danger busy={deleting}
