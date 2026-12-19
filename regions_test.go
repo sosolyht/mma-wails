@@ -26,6 +26,9 @@ func TestRegionSaveListDelete(t *testing.T) {
 	if len(r.TargetGdids) != 1 || r.TargetGdids[0] != "2028157751" {
 		t.Fatalf("gdids: %#v", r.TargetGdids)
 	}
+	if len(r.Places) != 1 || r.Places[0].Gdid != "2028157751" {
+		t.Fatalf("places: %#v", r.Places)
+	}
 	if r.Warm.MinutesMin != 4 || r.Warm.MinutesMax != 9 {
 		t.Fatalf("warm defaults: %+v", r.Warm)
 	}
@@ -41,11 +44,12 @@ func TestRegionSaveListDelete(t *testing.T) {
 
 	r.Name = "동탄"
 	r.Keywords = []string{"동탄 도어락"}
+	r.Places = []Place{{Gdid: "3900825728", Name: "24시출장열쇠도어락고장수리잠긴문열기"}}
 	if _, err := s.save(r); err != nil {
 		t.Fatal(err)
 	}
 	got, ok := s.get(r.ID)
-	if !ok || got.Name != "동탄" {
+	if !ok || got.Name != "동탄" || len(got.Places) != 1 || got.Places[0].Name != "24시출장열쇠도어락고장수리잠긴문열기" || got.TargetGdids[0] != "3900825728" {
 		t.Fatalf("get: %v %+v", ok, got)
 	}
 

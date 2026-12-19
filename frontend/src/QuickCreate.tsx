@@ -124,9 +124,9 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
                     <Stepper icon="desktop" label="윈도우" value={plan.windows} onChange={(windows) => setPlan({...plan, windows})}/>
                     <Stepper icon="phone" label="안드로이드" value={plan.android} onChange={(android) => setPlan({...plan, android})}/>
                     <label className="quick-region">
-                        <span>지역</span>
+                        <span>그룹</span>
                         <select value={plan.region} onChange={(e) => setPlan({...plan, region: e.target.value})}>
-                            <option value="">지역 없음</option>
+                            <option value="">그룹 없음</option>
                             {plan.region && !regionNames.includes(plan.region) && <option value={plan.region}>{plan.region}</option>}
                             {regionNames.map((n) => <option key={n} value={n}>{n}</option>)}
                         </select>

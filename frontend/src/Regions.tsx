@@ -1,5 +1,5 @@
-import {useEffect, useState} from 'react';
-import {DeleteRegion, Regions as ListRegions, SaveRegion} from '../wailsjs/go/main/App';
+import {DragEvent, useEffect, useMemo, useState} from 'react';
+import {DeleteRegion, ImportPlaces, MovePlaces, PlaceCatalog, Regions as ListRegions, SavePlace, SaveRegion} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import ConfirmModal from './ConfirmModal';
@@ -9,8 +9,10 @@ type WarmSettings = {
     minutesMin: number, minutesMax: number, wanderRatio: number,
     stayMin: number, stayMax: number, images: boolean,
 };
+type Place = {gdid: string, name: string};
+type Listed = {gdid: string, name: string, groupId: string, groupName: string};
 type RegionDraft = {
-    id: string, name: string, keywords: string[], targetGdids: string[],
+    id: string, name: string, keywords: string[], targetGdids: string[], places: Place[],
     warm: WarmSettings, updatedAt: string,
 };
 type ProfileLite = {uuid?: string, name?: string, group?: string};
@@ -20,19 +22,33 @@ const emptyWarm = (): WarmSettings => ({
 });
 
 const blank = (): RegionDraft => ({
-    id: '', name: '', keywords: [], targetGdids: [], warm: emptyWarm(), updatedAt: '',
+    id: '', name: '', keywords: [], targetGdids: [], places: [], warm: emptyWarm(), updatedAt: '',
 });
 
-// 지역 마스터 데이터만 편집. 봇 실행은 프로필 화면.
+const placesOf = (r: {places?: Place[], targetGdids?: string[]}): Place[] => {
+    if (r.places?.length) return r.places.map((p) => ({gdid: p.gdid || '', name: p.name || ''}));
+    return (r.targetGdids || []).map((gdid) => ({gdid, name: ''}));
+};
+
+const labelOf = (p: {name?: string, gdid: string}) => p.name || p.gdid;
+
 export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     const [regions, setRegions] = useState<RegionDraft[]>([]);
+    const [catalog, setCatalog] = useState<Listed[]>([]);
     const [sel, setSel] = useState('');
     const [draft, setDraft] = useState<RegionDraft>(blank());
     const [kwText, setKwText] = useState('');
-    const [gdidText, setGdidText] = useState('');
+    const [placeName, setPlaceName] = useState('');
+    const [placeGdid, setPlaceGdid] = useState('');
+    const [importText, setImportText] = useState('');
+    const [filter, setFilter] = useState('');
+    const [picked, setPicked] = useState<Record<string, boolean>>({});
+    const [drop, setDrop] = useState('');
     const [error, setError] = useState('');
+    const [note, setNote] = useState('');
     const [askDelete, setAskDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [moving, setMoving] = useState(false);
 
     const asDraft = (r: main.Region | RegionDraft): RegionDraft => ({
         id: r.id || '',
@@ -40,24 +56,30 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
         keywords: r.keywords || [],
         warm: {...emptyWarm(), ...(r.warm || {})},
         targetGdids: r.targetGdids || [],
+        places: placesOf(r),
         updatedAt: r.updatedAt || '',
+    });
+
+    const asListed = (p: main.ListedPlace | Listed): Listed => ({
+        gdid: p.gdid || '', name: p.name || '', groupId: p.groupId || '', groupName: p.groupName || '',
     });
 
     const open = (r: RegionDraft) => {
         setSel(r.id);
         setDraft(asDraft(r));
         setKwText((r.keywords || []).join('\n'));
-        setGdidText((r.targetGdids || []).join('\n'));
         setError('');
+        setNote('');
     };
 
-    const reload = () => ListRegions().then((list) => {
+    const reload = () => Promise.all([ListRegions(), PlaceCatalog()]).then(([list, places]) => {
         const next = (list ?? []).map(asDraft);
         setRegions(next);
+        setCatalog((places ?? []).map(asListed));
         if (!sel && next[0]) open(next[0]);
         else if (sel) {
             const r = next.find((x) => x.id === sel);
-            if (r) open(r);
+            if (r) setDraft((cur) => ({...cur, places: r.places, targetGdids: r.targetGdids}));
         }
     }).catch((e) => setError(String(e)));
 
@@ -65,23 +87,117 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
         reload();
     }, []);
 
-    // 다른 PC가 지역을 바꾸면 목록만 새로 읽는다 (고치던 내용은 건드리지 않는다)
     useEffect(() => EventsOn('regions:changed', () => {
-        ListRegions().then((list) => setRegions((list ?? []).map(asDraft))).catch(() => {});
+        Promise.all([ListRegions(), PlaceCatalog()]).then(([list, places]) => {
+            setRegions((list ?? []).map(asDraft));
+            setCatalog((places ?? []).map(asListed));
+        }).catch(() => {});
+    }), []);
+
+    useEffect(() => EventsOn('places:changed', () => {
+        PlaceCatalog().then((places) => setCatalog((places ?? []).map(asListed))).catch(() => {});
     }), []);
 
     const countIn = (name: string) => profiles.filter((p) => p.group === name).length;
+    const placeCount = (id: string) => catalog.filter((p) => p.groupId === id).length;
+
+    const free = useMemo(() => {
+        const q = filter.trim();
+        return catalog
+            .filter((p) => !p.groupId)
+            .filter((p) => !q || labelOf(p).includes(q) || p.gdid.includes(q))
+            .sort((a, b) => labelOf(a).localeCompare(labelOf(b), 'ko'));
+    }, [catalog, filter]);
+
+    const assigned = useMemo(() => catalog
+        .filter((p) => p.groupId === sel)
+        .sort((a, b) => labelOf(a).localeCompare(labelOf(b), 'ko')), [catalog, sel]);
+
+    const pickedIds = () => Object.keys(picked).filter((id) => picked[id]);
+
+    const toggle = (gdid: string) => setPicked((cur) => ({...cur, [gdid]: !cur[gdid]}));
+
+    const dragIds = (gdid: string) => (picked[gdid] ? pickedIds() : [gdid]);
+
+    const onDragStart = (e: DragEvent, gdid: string) => {
+        e.dataTransfer.setData('text/plain', JSON.stringify(dragIds(gdid)));
+        e.dataTransfer.effectAllowed = 'move';
+    };
+
+    const readDrag = (e: DragEvent) => {
+        try {
+            const ids = JSON.parse(e.dataTransfer.getData('text/plain'));
+            return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+        } catch {
+            return [];
+        }
+    };
+
+    const move = async (ids: string[], groupId: string) => {
+        if (!ids.length || moving) return;
+        setMoving(true);
+        setError('');
+        setNote('');
+        try {
+            await MovePlaces(ids, groupId);
+            setPicked({});
+            await reload();
+        } catch (e) {
+            setError(String(e));
+            if (String(e).includes('다른 PC')) reload();
+        }
+        setMoving(false);
+    };
+
+    const allowDrop = (e: DragEvent, key: string) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setDrop(key);
+    };
+
+    const addManual = async () => {
+        setError('');
+        setNote('');
+        try {
+            await SavePlace(placeGdid, placeName);
+            setPlaceName('');
+            setPlaceGdid('');
+            await reload();
+        } catch (e) {
+            setError(String(e));
+        }
+    };
+
+    const importPlaces = async () => {
+        setError('');
+        setNote('');
+        try {
+            const got = await ImportPlaces(importText);
+            const skip = got.skipped ? ` · 건너뜀 ${got.skipped}` : '';
+            setNote(`${(got.places || []).length}개 가져옴${skip}`);
+            setImportText('');
+            await reload();
+        } catch (e) {
+            setError(String(e));
+        }
+    };
 
     const save = async () => {
         setError('');
+        setNote('');
         try {
             const saved = await SaveRegion(main.Region.createFrom({
                 ...draft,
                 keywords: kwText.split('\n'),
-                targetGdids: gdidText.split('\n'),
+                places: draft.places,
+                targetGdids: draft.places.map((p) => p.gdid),
             }));
             setSel(saved.id);
-            await reload();
+            const list = await ListRegions();
+            const next = (list ?? []).map(asDraft);
+            setRegions(next);
+            const r = next.find((x) => x.id === saved.id);
+            if (r) open(r);
         } catch (e) {
             setError(String(e));
             if (String(e).includes('다른 PC')) reload();
@@ -97,7 +213,6 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             setSel('');
             setDraft(blank());
             setKwText('');
-            setGdidText('');
             setAskDelete(false);
             await reload();
         } catch (e) {
@@ -108,33 +223,90 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
     };
 
     const w = draft.warm || emptyWarm();
+    const chosen = pickedIds();
 
     return (
         <div className="regions">
             <aside className="regions-list">
                 <header>
-                    <h1>지역</h1>
+                    <h1>그룹</h1>
                     <button type="button" className="act" onClick={() => {
                         setSel('');
                         setDraft(blank());
                         setKwText('');
-                        setGdidText('');
-                    }}>+ 지역</button>
+                        setNote('');
+                    }}>+ 그룹</button>
                 </header>
                 <ul>
                     {regions.map((r) => (
                         <li key={r.id}>
-                            <button type="button" className={sel === r.id ? 'on' : ''} onClick={() => open(r)}>
+                            <button type="button"
+                                    className={`${sel === r.id ? 'on' : ''} ${drop === r.id ? 'drop' : ''}`}
+                                    onClick={() => open(r)}
+                                    onDragOver={(e) => allowDrop(e, r.id)}
+                                    onDragLeave={() => setDrop('')}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setDrop('');
+                                        move(readDrag(e), r.id);
+                                    }}>
                                 <strong>{r.name}</strong>
-                                <span className="hint">{countIn(r.name)}개</span>
+                                <span className="hint">{placeCount(r.id)}곳 · {countIn(r.name)}개</span>
                             </button>
                         </li>
                     ))}
                 </ul>
             </aside>
+
+            <section className={`places-bin ${drop === 'free' ? 'drop' : ''}`}
+                     onDragOver={(e) => allowDrop(e, 'free')}
+                     onDragLeave={() => setDrop('')}
+                     onDrop={(e) => {
+                         e.preventDefault();
+                         setDrop('');
+                         move(readDrag(e), '');
+                     }}>
+                <header>
+                    <h1>가져온 플레이스</h1>
+                    <span className="hint">미배정 {catalog.filter((p) => !p.groupId).length}</span>
+                </header>
+                <label>찾기
+                    <input value={filter} onChange={(e) => setFilter(e.target.value)}/>
+                </label>
+                <div className="places-actions">
+                    <button type="button" className="act" disabled={!sel || !chosen.length || moving}
+                            onClick={() => move(chosen, sel)}>이 그룹에 넣기</button>
+                    <button type="button" className="act" disabled={!chosen.length || moving}
+                            onClick={() => move(chosen, '')}>미배정으로</button>
+                </div>
+                {free.length === 0 && <p className="hint">미배정 플레이스가 없습니다</p>}
+                <ul>
+                    {free.map((p) => (
+                        <li key={p.gdid} draggable onDragStart={(e) => onDragStart(e, p.gdid)}
+                            className={picked[p.gdid] ? 'on' : ''} onClick={() => toggle(p.gdid)}>
+                            <strong>{labelOf(p)}</strong>
+                            <span className="hint">{p.gdid}</span>
+                        </li>
+                    ))}
+                </ul>
+                <div className="places-add">
+                    <label>이름
+                        <input value={placeName} onChange={(e) => setPlaceName(e.target.value)}/>
+                    </label>
+                    <label>플레이스 id
+                        <input value={placeGdid} onChange={(e) => setPlaceGdid(e.target.value)}/>
+                    </label>
+                    <button type="button" className="act" onClick={addManual}>창고에 넣기</button>
+                </div>
+                <label>스마트플레이스 JSON <span className="hint">목록을 붙여 넣으면 등록 중단·숨김은 빼고 창고에만 넣습니다</span>
+                    <textarea rows={5} value={importText} onChange={(e) => setImportText(e.target.value)}/>
+                </label>
+                <button type="button" className="act" onClick={importPlaces}>JSON 가져오기</button>
+            </section>
+
             <section className="regions-edit">
                 <header>
-                    <h1>{draft.id ? draft.name || '지역' : '새 지역'}</h1>
+                    <h1>{draft.id ? draft.name || '그룹' : '새 그룹'}</h1>
                     <button type="button" className="act" onClick={save}>저장</button>
                     {draft.id && <button type="button" className="act danger" onClick={() => setAskDelete(true)}>삭제</button>}
                 </header>
@@ -143,12 +315,34 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                     <label>이름
                         <input value={draft.name} onChange={(e) => setDraft({...draft, name: e.target.value})}/>
                     </label>
-                    <label>키워드 <span className="hint">한 줄에 하나 · 목표 gdid 찾을 때(후반). 둘러보기는 설정 랜덤 키워드</span>
-                        <textarea rows={8} value={kwText} onChange={(e) => setKwText(e.target.value)}/>
+                    <label>키워드 <span className="hint">한 줄에 하나 · 목표 플레이스 찾을 때(후반). 둘러보기는 설정 랜덤 키워드</span>
+                        <textarea rows={5} value={kwText} onChange={(e) => setKwText(e.target.value)}/>
                     </label>
-                    <label>목표 gdid <span className="hint">한 줄에 하나 · 세션 후반에 찾음</span>
-                        <textarea rows={4} value={gdidText} onChange={(e) => setGdidText(e.target.value)}/>
-                    </label>
+
+                    <div className={`places ${drop === 'group' ? 'drop' : ''}`}
+                         onDragOver={(e) => draft.id && allowDrop(e, 'group')}
+                         onDragLeave={() => setDrop('')}
+                         onDrop={(e) => {
+                             e.preventDefault();
+                             setDrop('');
+                             if (draft.id) move(readDrag(e), draft.id);
+                         }}>
+                        <div className="places-head">이 그룹 플레이스 <span className="hint">끌어다 놓거나 골라서 옮깁니다</span></div>
+                        {assigned.length === 0 && <p className="hint">아직 없음</p>}
+                        <ul>
+                            {assigned.map((p) => (
+                                <li key={p.gdid} draggable onDragStart={(e) => onDragStart(e, p.gdid)}
+                                    className={picked[p.gdid] ? 'on' : ''} onClick={() => toggle(p.gdid)}>
+                                    <strong>{labelOf(p)}</strong>
+                                    <span className="hint">{p.gdid}</span>
+                                    <button type="button" className="act" onClick={(e) => {
+                                        e.stopPropagation();
+                                        move([p.gdid], '');
+                                    }}>빼기</button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
 
                     <div className="regions-row">
                         <label>최소 분
@@ -176,11 +370,12 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                 </div>
 
                 {error && <p className="error" role="alert">{error}</p>}
-                <p className="hint">프로필 폼의 지역을 이 이름과 같게 고르면 대상이 됩니다. 봇 시작은 프로필 화면에서 실행합니다.</p>
+                {note && <p className="hint">{note}</p>}
+                <p className="hint">프로필 폼의 그룹을 이 이름과 같게 고르면 대상이 됩니다. 봇 시작은 프로필 화면에서 실행합니다.</p>
             </section>
 
-            <ConfirmModal open={askDelete} title="지역 삭제"
-                          message={`「${draft.name || '이 지역'}」을 삭제할까요?`}
+            <ConfirmModal open={askDelete} title="그룹 삭제"
+                          message={`「${draft.name || '이 그룹'}」을 삭제할까요? 들어 있던 플레이스는 가져온 목록으로 돌아갑니다.`}
                           confirmLabel="삭제" danger busy={deleting}
                           onConfirm={remove}
                           onCancel={() => { if (!deleting) setAskDelete(false); }}/>

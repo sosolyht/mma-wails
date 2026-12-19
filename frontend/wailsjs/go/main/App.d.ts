@@ -48,6 +48,8 @@ export function GetAutostart():Promise<boolean>;
 
 export function Headless():Promise<boolean>;
 
+export function ImportPlaces(arg1:string):Promise<main.PlaceImport>;
+
 export function ImportProfile():Promise<string>;
 
 export function Install(arg1:string):Promise<void>;
@@ -62,7 +64,13 @@ export function LogError(arg1:string):Promise<void>;
 
 export function ManagedProxies():Promise<main.ManagedProxies>;
 
+export function MovePlaces(arg1:Array<string>,arg2:string):Promise<void>;
+
+export function ParsePlaceImport(arg1:string):Promise<main.PlaceImport>;
+
 export function PauseProfile(arg1:string):Promise<void>;
+
+export function PlaceCatalog():Promise<Array<main.ListedPlace>>;
 
 export function ProfileDetail(arg1:string):Promise<main.ProfileDetail>;
 
@@ -83,6 +91,8 @@ export function ReleaseProxy(arg1:string):Promise<void>;
 export function RepeatState():Promise<main.workStatus>;
 
 export function ResumeProfile(arg1:string):Promise<void>;
+
+export function SavePlace(arg1:string,arg2:string):Promise<void>;
 
 export function SaveRandomKeywords(arg1:Array<string>):Promise<void>;
 

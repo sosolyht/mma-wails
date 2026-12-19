@@ -94,6 +94,10 @@ export function Headless() {
   return window['go']['main']['App']['Headless']();
 }
 
+export function ImportPlaces(arg1) {
+  return window['go']['main']['App']['ImportPlaces'](arg1);
+}
+
 export function ImportProfile() {
   return window['go']['main']['App']['ImportProfile']();
 }
@@ -122,8 +126,20 @@ export function ManagedProxies() {
   return window['go']['main']['App']['ManagedProxies']();
 }
 
+export function MovePlaces(arg1, arg2) {
+  return window['go']['main']['App']['MovePlaces'](arg1, arg2);
+}
+
+export function ParsePlaceImport(arg1) {
+  return window['go']['main']['App']['ParsePlaceImport'](arg1);
+}
+
 export function PauseProfile(arg1) {
   return window['go']['main']['App']['PauseProfile'](arg1);
+}
+
+export function PlaceCatalog() {
+  return window['go']['main']['App']['PlaceCatalog']();
 }
 
 export function ProfileDetail(arg1) {
@@ -164,6 +180,10 @@ export function RepeatState() {
 
 export function ResumeProfile(arg1) {
   return window['go']['main']['App']['ResumeProfile'](arg1);
+}
+
+export function SavePlace(arg1, arg2) {
+  return window['go']['main']['App']['SavePlace'](arg1, arg2);
 }
 
 export function SaveRandomKeywords(arg1) {

@@ -45,7 +45,8 @@ wails build
 - `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
 - `MMA_API_KEY`: mma-server 공용 키. 서버가 `MMA_OPEN_REGISTER=true` 이면 **필요 없다**(없으면 키 없이 등록). 서버가 키를 요구하면 `.env`(exe 옆 또는 작업 폴더)에 넣는다. `MMA_SERVER`(선택)로 서버 주소를 바꾼다.
 - 안티브라우저 키·프록시(LightningProxies) 키·랜덤 키워드는 **서버에 저장**된다 (설정 화면에서 바꾸면 모든 PC에 적용). PC는 하트비트의 `configRev` 가 바뀌면 `/bootstrap` 으로 받아 `%AppData%\mma\config.json`(사본)과 `keywords.json`(Node 브리지용)에 저장하고, 서버 값이 `.env`·`credentials.json` 보다 먼저 쓰인다. 서버가 비어 있으면 이 PC의 키와 기본 키워드(`bridge/keywords.js`)를 한 번 올린다 (`cloudconfig.go`).
-- 지역(키워드·gdid·워밍 설정)도 **서버가 기준**이다 (`regionsync.go`). `%AppData%\mma\regions.json` 은 마지막으로 받은 사본(지역별 `version`, 전체 `rev`). 저장·삭제는 서버에 먼저 하고(버전 검사, 다른 PC가 먼저 바꿨으면 409 → 최신으로 불러오고 알림), 서버에 닿지 않으면 저장하지 않는다. 하트비트의 `regionsRev` 가 달라지면 다시 받고(`regions:changed` 이벤트로 화면 갱신), 처음 한 번은 서버에 없는 이 PC의 지역(`version` 0)을 올린다. 개발 빌드(`dev`)는 서버 없이 로컬만 쓴다.
+- 그룹(키워드·플레이스 이름·gdid·워밍 설정)도 **서버가 기준**이다 (`regionsync.go`). `%AppData%\mma\regions.json` 은 마지막으로 받은 사본(그룹별 `version`, 전체 `rev`). 저장·삭제는 서버에 먼저 하고(버전 검사, 다른 PC가 먼저 바꿨으면 409 → 최신으로 불러오고 알림), 서버에 닿지 않으면 저장하지 않는다. 하트비트의 `regionsRev` 가 달라지면 다시 받고(`regions:changed` 이벤트로 화면 갱신), 처음 한 번은 서버에 없는 이 PC의 그룹(`version` 0)을 올린다. 개발 빌드(`dev`)는 서버 없이 로컬만 쓴다. 서버 DB에 `regions.places` 열이 있어야 플레이스 이름이 여러 PC에 남는다 (`mma-server` `db/migrate/003_region_places.sql`).
+- 플레이스 창고는 `%AppData%\mma\places.json` 이고 서버 `places` 가 기준이다 (`placesync.go`). 스마트플레이스 JSON은 창고에만 넣고, 그룹 배정은 그룹의 `places` 다. 하트비트의 `placesRev` 가 달라지면 다시 받는다(`places:changed`). 서버 DB에 `places_rev` 가 있어야 한다 (`mma-server` `db/migrate/004_places_rev.sql`).
 - 서버 알림용 `%AppData%\mma\telegram.json` 의 `chatId` 가 없는 PC는 직접 `getUpdates` 를 불러 서버 봇과 409 로 부딪힌다 → 서버 봇과 다른 봇을 쓰거나 `chatId` 를 저장해 둔다.
 
 ## 배포
@@ -59,7 +60,7 @@ PC의 병무청은 스플래시에서 `https://delivision.co.kr/mma/releases/lat
 ## 반복 사이클·원격 제어·자동 실행 (1.1.0~)
 
 - 반복: 워밍 화면의 '반복' (횟수·휴식 분). 상태는 `%AppData%\mma\schedule.json`, 서버가 보낸 명령 처리 기록은 `%AppData%\mma\server.json` (최근 100개, 명령 결과 포함). 앱이 꺼졌다 켜져도 `schedule.json` 으로 이어간다 (`repeat.go`, `schedule.go`, `commands.go`).
-- 서버 연결: 30초마다 하트비트(상태·지역 목록·명령 결과 `acks`)를 보내고 명령(start·stop·finish_cycle·update)을 받는다. 서버 쪽은 텔레그램 봇 (`mma-server` 의 `internal/bot`).
+- 서버 연결: 30초마다 하트비트(상태·지역 목록·명령 결과 `acks`)를 보내고 명령(start·stop·finish_cycle·update)을 받는다. 서버 쪽은 텔레그램 봇 (`mma-server` 의 `internal/bot`). 시작의 `regionId` 는 전체면 빈 값, 그룹 하나면 그 ID, 여러 그룹이면 ID를 쉼표로 잇는다.
 - 업데이트: 30초마다 `latest.json` 확인, 사이클 중이면 기다렸다가 휴식 때 설치 (`autoupdate.go`). 시작할 때는 업데이트를 먼저 확인한 뒤 이어간다. 재시작은 `--relaunch` 로 새 프로세스가 기존 프로세스가 끝나길 최대 30초 기다린다.
 - 자동 실행: 작업 스케줄러 `MmaApp` (로그인 시, `--minimized`, 최고 권한, 72시간 제한·배터리 제한 없음). 앱이 직접 만들고(설정 → 'Windows 시작 시 자동 실행'), 설치 프로그램은 삭제만 한다. 경로가 바뀌면 앱이 시작할 때 고친다. 개발 빌드(`dev`)에서는 건드리지 않는다.
 - 한 PC에 한 번만 실행된다 (이름 있는 뮤텍스). 두 번째 실행은 첫 창을 앞으로 가져오고 끝난다.

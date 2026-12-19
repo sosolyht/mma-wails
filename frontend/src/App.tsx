@@ -268,7 +268,7 @@ function App() {
         }
         if (pickedIds.length > 0) {
             if (!pickedWarmNames.length) {
-                setError('지역이 없는 프로필은 봇을 시작할 수 없습니다');
+                setError('그룹이 없는 프로필은 봇을 시작할 수 없습니다');
                 return;
             }
             setWarmTarget({kind: 'profiles', names: pickedWarmNames});
@@ -287,7 +287,7 @@ function App() {
             return;
         }
         if (!p.group) {
-            setError('지역이 없는 프로필은 봇을 시작할 수 없습니다');
+            setError('그룹이 없는 프로필은 봇을 시작할 수 없습니다');
             return;
         }
         setWarmTarget({kind: 'profiles', names: [p.name]});
@@ -317,10 +317,10 @@ function App() {
                                 <Icon name="search"/>
                                 <input type="search" aria-label="프로필 검색" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)}/>
                             </label>
-                            <select className="region-filter" aria-label="지역 필터" value={regionFilter}
+                            <select className="region-filter" aria-label="그룹 필터" value={regionFilter}
                                     onChange={(e) => setRegionFilter(e.target.value)}
                                     onFocus={() => loadRegions()}>
-                                <option value="">전체 지역</option>
+                                <option value="">전체 그룹</option>
                                 {regionList.map((r) => (
                                     <option key={r.id} value={r.name}>{r.name}</option>
                                 ))}
@@ -328,7 +328,7 @@ function App() {
                         </div>
                         <div className="list-tools pair">
                             <button className="primary" disabled={!warmableCount || warmBusy} onClick={openWarm}
-                                    title={warmBusy ? '이미 봇 실행 중' : pickedIds.length > 0 ? '선택한 프로필 봇 시작' : (regionFilter ? `「${regionFilter}」 봇 시작` : '모든 지역 봇 시작')}>
+                                    title={warmBusy ? '이미 봇 실행 중' : pickedIds.length > 0 ? '선택한 프로필 봇 시작' : (regionFilter ? `「${regionFilter}」 봇 시작` : '모든 그룹 봇 시작')}>
                                 {warmBusy ? '봇 실행 중' : (pickedIds.length > 0 || regionFilter ? '봇 시작' : '전체 봇 시작')}
                                 {!warmBusy && warmableCount > 0 && ` ${warmableCount}`}
                             </button>

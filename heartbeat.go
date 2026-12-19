@@ -41,6 +41,7 @@ type remoteCommand struct {
 type heartbeatResp struct {
 	Status     string          `json:"status"`
 	RegionsRev int64           `json:"regionsRev"`
+	PlacesRev  int64           `json:"placesRev"`
 	Commands   []remoteCommand `json:"commands"`
 	ConfigRev  string          `json:"configRev"`
 }
@@ -136,6 +137,9 @@ func (a *App) heartbeatOnce(ctx context.Context) error {
 	// 지역: 처음 한 번, 그리고 다른 PC가 바꿔서 서버의 regionsRev 가 달라지면 다시 받는다
 	if a.regions != nil && (!a.regionsSynced.Load() || resp.RegionsRev != a.regions.revision()) {
 		_ = a.syncRegions(ctx)
+	}
+	if a.places != nil && (!a.placesSynced.Load() || resp.PlacesRev != a.places.revision()) {
+		_ = a.syncPlaces(ctx)
 	}
 	return nil
 }

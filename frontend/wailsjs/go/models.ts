@@ -189,6 +189,24 @@ export namespace main {
 	        this.minutes = source["minutes"];
 	    }
 	}
+	export class ListedPlace {
+	    gdid: string;
+	    name: string;
+	    groupId: string;
+	    groupName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ListedPlace(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.gdid = source["gdid"];
+	        this.name = source["name"];
+	        this.groupId = source["groupId"];
+	        this.groupName = source["groupName"];
+	    }
+	}
 	export class LogEntry {
 	    time: number;
 	    uuid: string;
@@ -278,6 +296,54 @@ export namespace main {
 		}
 	}
 	
+	export class Place {
+	    gdid: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Place(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.gdid = source["gdid"];
+	        this.name = source["name"];
+	    }
+	}
+	export class PlaceImport {
+	    places: Place[];
+	    skipped: number;
+	    skippedNames: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PlaceImport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.places = this.convertValues(source["places"], Place);
+	        this.skipped = source["skipped"];
+	        this.skippedNames = source["skippedNames"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ProxyCheck {
 	    host: string;
 	    ok: boolean;
@@ -553,6 +619,7 @@ export namespace main {
 	    name: string;
 	    keywords: string[];
 	    targetGdids: string[];
+	    places: Place[];
 	    warm: WarmSettings;
 	    updatedAt: string;
 	    version: number;
@@ -567,6 +634,7 @@ export namespace main {
 	        this.name = source["name"];
 	        this.keywords = source["keywords"];
 	        this.targetGdids = source["targetGdids"];
+	        this.places = this.convertValues(source["places"], Place);
 	        this.warm = this.convertValues(source["warm"], WarmSettings);
 	        this.updatedAt = source["updatedAt"];
 	        this.version = source["version"];

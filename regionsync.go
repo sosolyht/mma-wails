@@ -15,7 +15,7 @@ import (
 
 var (
 	errRegionConflict = errors.New("다른 PC가 먼저 바꿨습니다. 최신 내용으로 불러왔으니 확인한 뒤 다시 저장해 주세요")
-	errRegionGone     = errors.New("다른 PC에서 이미 지운 지역입니다")
+	errRegionGone     = errors.New("다른 PC에서 이미 지운 그룹입니다")
 )
 
 // serverRegion 은 서버가 주는 지역 (updatedAt 은 Unix 밀리초).
@@ -24,6 +24,7 @@ type serverRegion struct {
 	Name        string          `json:"name"`
 	Keywords    []string        `json:"keywords"`
 	TargetGdids []string        `json:"targetGdids"`
+	Places      []Place         `json:"places"`
 	Warm        json.RawMessage `json:"warm"`
 	Version     int64           `json:"version"`
 	UpdatedAt   int64           `json:"updatedAt"`
@@ -32,10 +33,10 @@ type serverRegion struct {
 func (s serverRegion) toRegion() Region {
 	var w WarmSettings
 	_ = json.Unmarshal(s.Warm, &w)
-	r := Region{
+	r := fillPlaces(Region{
 		ID: s.ID, Name: s.Name, Keywords: nonNilStrings(s.Keywords), TargetGdids: nonNilStrings(s.TargetGdids),
-		Warm: clampWarm(w), Version: s.Version,
-	}
+		Places: s.Places, Warm: clampWarm(w), Version: s.Version,
+	})
 	if s.UpdatedAt > 0 {
 		r.UpdatedAt = time.UnixMilli(s.UpdatedAt).Format(time.RFC3339)
 	}
@@ -77,7 +78,7 @@ func (s *regionStore) prepare(r Region) (Region, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.broken() {
-		return Region{}, errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
+		return Region{}, errors.New("깨진 그룹 파일은 덮어쓰지 않습니다")
 	}
 	r, _, err := s.normalizeLocked(r)
 	return r, err
@@ -88,7 +89,7 @@ func (s *regionStore) upsertSynced(r Region) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.broken() {
-		return errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
+		return errors.New("깨진 그룹 파일은 덮어쓰지 않습니다")
 	}
 	for i, x := range s.data.Regions {
 		if x.ID == r.ID {
@@ -104,7 +105,7 @@ func (s *regionStore) removeID(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.broken() {
-		return errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
+		return errors.New("깨진 그룹 파일은 덮어쓰지 않습니다")
 	}
 	next := s.data.Regions[:0]
 	for _, x := range s.data.Regions {
@@ -122,7 +123,7 @@ func (s *regionStore) applyServer(list []Region, rev int64) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.broken() {
-		return false, errors.New("깨진 지역 파일은 덮어쓰지 않습니다")
+		return false, errors.New("깨진 그룹 파일은 덮어쓰지 않습니다")
 	}
 	before, _ := json.Marshal(s.data.Regions)
 	seen := map[string]bool{}
@@ -152,12 +153,18 @@ type regionBody struct {
 	Name        string       `json:"name"`
 	Keywords    []string     `json:"keywords"`
 	TargetGdids []string     `json:"targetGdids"`
+	Places      []Place      `json:"places"`
 	Warm        WarmSettings `json:"warm"`
 	BaseVersion int64        `json:"baseVersion"`
 }
 
 func putBody(r Region, base int64) regionBody {
-	return regionBody{Name: r.Name, Keywords: r.Keywords, TargetGdids: nonNilStrings(r.TargetGdids), Warm: r.Warm, BaseVersion: base}
+	r = fillPlaces(r)
+	places := r.Places
+	if places == nil {
+		places = []Place{}
+	}
+	return regionBody{Name: r.Name, Keywords: r.Keywords, TargetGdids: nonNilStrings(r.TargetGdids), Places: places, Warm: r.Warm, BaseVersion: base}
 }
 
 func parseConflictRegion(data []byte) (Region, bool) {

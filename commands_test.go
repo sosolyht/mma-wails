@@ -192,13 +192,39 @@ func TestStartUnknownRegionFails(t *testing.T) {
 	}
 	deliver(a, startCmd("1", "nope", 5, 30), startCmd("2", r.ID, 5, 30))
 	acks := queued(a)
-	if k := ackFor(acks, "1"); len(k) != 1 || k[0].OK || k[0].Message != "지역을 찾을 수 없습니다" {
+	if k := ackFor(acks, "1"); len(k) != 1 || k[0].OK || k[0].Message != "그룹을 찾을 수 없습니다" {
 		t.Fatalf("unknown region ack %+v", k)
 	}
 	if k := ackFor(acks, "2"); len(k) != 1 || !k[0].OK {
 		t.Fatalf("known region ack %+v", k)
 	}
 	if f.startCount() != 1 || f.starts[0] != r.ID+"/5/30" {
+		t.Fatalf("starts %v", f.starts)
+	}
+}
+
+func TestStartSeveralRegions(t *testing.T) {
+	dir := t.TempDir()
+	a, f := cmdApp(t, dir)
+	a.regions = openRegions(filepath.Join(dir, "regions.json"))
+	a1, err := a.regions.save(Region{Name: "김포", Keywords: []string{"맛집"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2, err := a.regions.save(Region{Name: "수원", Keywords: []string{"맛집"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := a1.ID + "," + a2.ID
+	deliver(a, startCmd("1", scope+",missing", 5, 30), startCmd("2", scope, 5, 30))
+	acks := queued(a)
+	if k := ackFor(acks, "1"); len(k) != 1 || k[0].OK || k[0].Message != "그룹을 찾을 수 없습니다" {
+		t.Fatalf("partial ack %+v", k)
+	}
+	if k := ackFor(acks, "2"); len(k) != 1 || !k[0].OK {
+		t.Fatalf("subset ack %+v", k)
+	}
+	if f.startCount() != 1 || f.starts[0] != scope+"/5/30" {
 		t.Fatalf("starts %v", f.starts)
 	}
 }

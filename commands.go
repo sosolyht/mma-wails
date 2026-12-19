@@ -268,8 +268,10 @@ func commandSummary(cmd remoteCommand) string {
 		return "start"
 	}
 	region := "전체"
-	if s.RegionID != "" && s.RegionID != "*" {
-		region = "지역 " + clipRunes(s.RegionID, 64)
+	if ids := splitRegionIDs(s.RegionID); len(ids) == 1 {
+		region = "그룹 " + clipRunes(ids[0], 64)
+	} else if len(ids) > 1 {
+		region = fmt.Sprintf("그룹 %d개", len(ids))
 	}
 	if s.Cycles == 1 {
 		return fmt.Sprintf("start (%s · 한 번)", region)
@@ -292,12 +294,14 @@ func (a *App) runCommand(cmd remoteCommand) (bool, string) {
 		if s.Cycles < 0 || s.Cycles > 1000 || s.RestMin < 0 || s.RestMin > 1440 {
 			return false, "잘못된 명령"
 		}
-		if s.RegionID != "" && s.RegionID != "*" {
+		if ids := splitRegionIDs(s.RegionID); len(ids) > 0 {
 			if a.regions == nil {
-				return false, "지역을 찾을 수 없습니다"
+				return false, "그룹을 찾을 수 없습니다"
 			}
-			if _, ok := a.regions.get(s.RegionID); !ok {
-				return false, "지역을 찾을 수 없습니다"
+			for _, id := range ids {
+				if _, ok := a.regions.get(id); !ok {
+					return false, "그룹을 찾을 수 없습니다"
+				}
 			}
 		}
 		if a.currentWork().Phase != "idle" {

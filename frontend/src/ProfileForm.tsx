@@ -259,14 +259,14 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                                onChange={(e) => setName(e.target.value)}/>
                     </div>
                     <div className="field">
-                        <label htmlFor="sheet-region">지역</label>
+                        <label htmlFor="sheet-region">그룹</label>
                         <select id="sheet-region" value={group} disabled={running}
                                 onChange={(e) => { setGroup(e.target.value); touch(); }}>
                             <option value="">없음</option>
                             {group && !regionNames.includes(group) && <option value={group}>{group}</option>}
                             {regionNames.map((n) => <option key={n} value={n}>{n}</option>)}
                         </select>
-                        <p className="field-hint">지역 화면에서 만든 이름과 같아야 봇 시작 대상이 됩니다.</p>
+                        <p className="field-hint">그룹 화면에서 만든 이름과 같아야 봇 시작 대상이 됩니다.</p>
                     </div>
                     <div className="tabs" role="tablist" aria-label="설정">
                         {TABS.map(([id, icon, label]) => (

@@ -22,7 +22,9 @@ type fakeRegionServer struct {
 	down    bool
 }
 
-func newFakeRegionServer() *fakeRegionServer { return &fakeRegionServer{regions: map[string]serverRegion{}} }
+func newFakeRegionServer() *fakeRegionServer {
+	return &fakeRegionServer{regions: map[string]serverRegion{}}
+}
 
 func (f *fakeRegionServer) add(sr serverRegion) {
 	f.mu.Lock()
@@ -64,6 +66,7 @@ func (f *fakeRegionServer) handler() http.Handler {
 				Name        string          `json:"name"`
 				Keywords    []string        `json:"keywords"`
 				TargetGdids []string        `json:"targetGdids"`
+				Places      []Place         `json:"places"`
 				Warm        json.RawMessage `json:"warm"`
 				BaseVersion int64           `json:"baseVersion"`
 			}
@@ -79,7 +82,7 @@ func (f *fakeRegionServer) handler() http.Handler {
 				_, _ = w.Write([]byte(`{"code":"REGION_NOT_FOUND"}`))
 				return
 			}
-			sr := serverRegion{ID: id, Name: in.Name, Keywords: in.Keywords, TargetGdids: in.TargetGdids, Warm: in.Warm, Version: cur.Version + 1, UpdatedAt: 1765800000000}
+			sr := serverRegion{ID: id, Name: in.Name, Keywords: in.Keywords, TargetGdids: in.TargetGdids, Places: in.Places, Warm: in.Warm, Version: cur.Version + 1, UpdatedAt: 1765800000000}
 			if !exists {
 				f.order = append(f.order, id)
 			}
@@ -168,9 +171,13 @@ func TestSaveRegionGoesToServer(t *testing.T) {
 		t.Fatalf("r=%+v server=%+v", r, f.regions)
 	}
 	r.Keywords = []string{"막창", "찜닭"}
+	r.Places = []Place{{Gdid: "3703002852", Name: "군자24시출장도어락설치열쇠고장현관문수리잠긴문열기"}}
 	r2, err := a.SaveRegion(r)
 	if err != nil || r2.Version != 2 || len(f.regions[r.ID].Keywords) != 2 {
 		t.Fatalf("r2=%+v err=%v", r2, err)
+	}
+	if len(f.regions[r.ID].Places) != 1 || f.regions[r.ID].Places[0].Name == "" || f.regions[r.ID].TargetGdids[0] != "3703002852" {
+		t.Fatalf("places not stored: %+v", f.regions[r.ID])
 	}
 }
 

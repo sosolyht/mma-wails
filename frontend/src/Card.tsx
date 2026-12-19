@@ -53,7 +53,7 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
             <span className="card-body">
                 <span className="card-title">
                     <span className="card-name" title={p.note ? `${p.name} · ${p.note}` : p.name}>{p.name}</span>
-                    {p.group && <span className="pill region" title="지역">{p.group}</span>}
+                    {p.group && <span className="pill region" title="그룹">{p.group}</span>}
                 </span>
                 <Exit p={p}/>
                 {p.running && (
@@ -82,7 +82,7 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
                                 <button type="button" role="menuitem" disabled={busy || locked}
                                         onClick={() => { setMenu(false); onBrowser(); }}>브라우저 열기</button>
                                 <button type="button" role="menuitem" disabled={busy || locked || !p.group}
-                                        title={!p.group ? '지역을 먼저 지정해 주세요' : undefined}
+                                        title={!p.group ? '그룹을 먼저 지정해 주세요' : undefined}
                                         onClick={() => { setMenu(false); onBot(); }}>봇 시작</button>
                             </div>
                         )}

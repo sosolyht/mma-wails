@@ -7,7 +7,7 @@ export type Page = 'profiles' | 'regions' | 'proxies' | 'traffic' | 'log' | 'set
 // 메뉴 순서와 이름은 여기서 바꾼다. 자주 안 보는 것(사용량·로그)은 아래쪽에 따로 모은다.
 const MENU = [
     {page: 'profiles', icon: 'profiles', label: '프로필'},
-    {page: 'regions', icon: 'map', label: '지역'},
+    {page: 'regions', icon: 'map', label: '그룹'},
     {page: 'proxies', icon: 'proxy', label: '프록시'},
     {page: 'settings', icon: 'settings', label: '설정'},
 ] as const;

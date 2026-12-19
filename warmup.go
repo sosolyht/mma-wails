@@ -64,12 +64,12 @@ type WarmReport struct {
 
 // TrafficLog is the 사용량 tab row (warm-logs 요약).
 type TrafficLog struct {
-	File       string           `json:"file"`
-	Profile    string           `json:"profile"`
-	Region     string           `json:"region"`
-	StartedAt  string           `json:"startedAt"`
-	Seconds    int              `json:"seconds"`
-	LastResult string           `json:"lastResult"`
+	File        string           `json:"file"`
+	Profile     string           `json:"profile"`
+	Region      string           `json:"region"`
+	StartedAt   string           `json:"startedAt"`
+	Seconds     int              `json:"seconds"`
+	LastResult  string           `json:"lastResult"`
 	ProxyBytes  int64            `json:"proxyBytes"`
 	DirectBytes int64            `json:"directBytes"`
 	CacheBytes  int64            `json:"cacheBytes"`
@@ -168,7 +168,7 @@ func (a *App) TrafficLogs() ([]TrafficLog, error) {
 	return out, nil
 }
 
-var errRegionNotFound = errors.New("지역을 찾을 수 없습니다")
+var errRegionNotFound = errors.New("그룹을 찾을 수 없습니다")
 
 type warmTask struct {
 	profile string
@@ -217,7 +217,30 @@ func sanitizeFile(s string) string {
 	return string(b)
 }
 
+// splitRegionIDs 는 시작 명령의 그룹 ID. 비었거나 * 이면 전체(nil). 여러 개는 쉼표로 잇는다.
+func splitRegionIDs(regionID string) []string {
+	regionID = strings.TrimSpace(regionID)
+	if regionID == "" || regionID == "*" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range strings.Split(regionID, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return []string{regionID}
+	}
+	return out
+}
+
 // StartWarmup runs cookie-bot. regionID empty or "*" = all regions (전체실행).
+// 여러 그룹은 쉼표로 이은 ID.
 func (a *App) StartWarmup(regionID string, names []string) error {
 	if a.blocked.Load() {
 		return errBlocked
@@ -246,7 +269,7 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 	}
 	if len(tasks) == 0 {
 		a.endWarm()
-		return errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
+		return errors.New("대상 프로필이 없습니다. 프로필 그룹을 맞춰 주세요")
 	}
 	limit, err := a.warmLimit()
 	if err != nil {
@@ -291,7 +314,8 @@ func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, er
 		byGroup[p.Group] = append(byGroup[p.Group], p.UUID)
 	}
 
-	all := regionID == "" || regionID == "*"
+	ids := splitRegionIDs(regionID)
+	all := len(ids) == 0
 	var regions []Region
 	if all {
 		regions, err = a.regions.list()
@@ -299,11 +323,13 @@ func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, er
 			return nil, "", err
 		}
 	} else {
-		region, ok := a.regions.get(regionID)
-		if !ok {
-			return nil, "", errRegionNotFound
+		for _, id := range ids {
+			region, ok := a.regions.get(id)
+			if !ok {
+				return nil, "", errRegionNotFound
+			}
+			regions = append(regions, region)
 		}
-		regions = []Region{region}
 	}
 
 	want := map[string]bool{}
@@ -322,8 +348,12 @@ func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, er
 		}
 	}
 	label := "전체실행"
-	if !all && len(regions) == 1 {
-		label = regions[0].Name
+	if !all {
+		labels := make([]string, 0, len(regions))
+		for _, region := range regions {
+			labels = append(labels, region.Name)
+		}
+		label = strings.Join(labels, ", ")
 	}
 	return tasks, label, nil
 }

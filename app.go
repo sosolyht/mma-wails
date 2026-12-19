@@ -19,6 +19,7 @@ type App struct {
 	setup   *setup
 	log     *activity
 	regions *regionStore
+	places  *placeStore
 	lp      *lightning
 	warm    warmJob
 	rep     repeatJob
@@ -29,9 +30,9 @@ type App struct {
 	batchMu     sync.Mutex
 	cancelBatch context.CancelFunc
 
-	tg    *telegram
-	names sync.Map // uuid -> 프로필 이름 (텔레그램 메시지용)
-	tgErr atomic.Value
+	tg           *telegram
+	names        sync.Map // uuid -> 프로필 이름 (텔레그램 메시지용)
+	tgErr        atomic.Value
 	proxyAlerted atomic.Bool // 이번 사이클에 프록시 불통을 이미 알렸다
 
 	quickBusy atomic.Bool
@@ -42,13 +43,15 @@ type App struct {
 	au            autoUpdate  // 30초 확인과 사이클 사이 설치 (autoupdate.go)
 	quitting      atomic.Bool // 업데이트 후 다시 켤 때는 종료 확인을 묻지 않는다
 
-	link      *serverLink  // 서버 연결. 개발 빌드·키 없음이면 nil
-	blocked   atomic.Bool  // 서버가 이 PC를 차단했다. 새 실행만 막는다
+	link          *serverLink // 서버 연결. 개발 빌드·키 없음이면 nil
+	blocked       atomic.Bool // 서버가 이 PC를 차단했다. 새 실행만 막는다
 	regionMu      sync.Mutex  // 지역 서버 저장·동기화를 한 번에 하나씩
 	regionsSynced atomic.Bool // 이번 실행에서 서버와 한 번 맞췄다
-	hbFailing bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
-	cmd       commandState // 서버가 내려준 원격 명령과 보낼 ack
-	auto      *autostart   // 로그온 자동 실행 작업 (autostart.go)
+	placeMu       sync.Mutex
+	placesSynced  atomic.Bool
+	hbFailing     bool         // 하트비트가 연달아 실패 중 (heartbeatLoop 한 고루틴만 만진다)
+	cmd           commandState // 서버가 내려준 원격 명령과 보낼 ack
+	auto          *autostart   // 로그온 자동 실행 작업 (autostart.go)
 }
 
 func NewApp() *App {
@@ -59,6 +62,7 @@ func NewApp() *App {
 		log:     openActivity(filepath.Join(root, "activity.log")),
 		tg:      openTelegram(filepath.Join(root, "telegram.json")),
 		regions: openRegions(regionsPath()),
+		places:  openPlaces(placesPath()),
 		lp:      newLightning(),
 		upd:     newUpdater(),
 	}

@@ -41,7 +41,7 @@ var (
 	errResuming       = errors.New("이어가기 대기 중입니다. 중지하려면 중지를 누르세요")
 	errRepeatStopped  = errors.New("시작하는 중에 중지되었습니다")
 	errAntibrowNoKey  = errors.New("Antibrow API 키가 없습니다")
-	errNoRepeatTarget = errors.New("대상 프로필이 없습니다. 프로필 지역을 맞춰 주세요")
+	errNoRepeatTarget = errors.New("대상 프로필이 없습니다. 프로필 그룹을 맞춰 주세요")
 )
 
 // fatalRepeatErr: retrying cannot help (region gone, no key). Everything else
