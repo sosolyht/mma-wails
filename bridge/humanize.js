@@ -247,27 +247,37 @@ export async function createHuman(page, rng, signal) {
   async function click(selector, opts = {}) {
     checkAbort(signal)
     const wait = opts.waitForSelector ?? 15000
+    const noWaitAfter = opts.noWaitAfter === true
     let ok = false
-    try {
-      await cursor.actions.click(
-        {
-          target: selector,
-          waitBeforeClick: persona.clickHesitate,
-        },
-        {
-          paddingPercentage: between(rng, 10, 35),
-          waitForSelector: wait,
-          waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
-        },
-      )
-      ok = true
-    } catch {
-      ok = await page
-        .locator(selector)
-        .first()
-        .click({ timeout: wait })
-        .then(() => true)
-        .catch(() => false)
+    const run = async () => {
+      try {
+        await cursor.actions.click(
+          {
+            target: selector,
+            waitBeforeClick: persona.clickHesitate,
+          },
+          {
+            paddingPercentage: between(rng, 10, 35),
+            waitForSelector: wait,
+            waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
+          },
+        )
+        return true
+      } catch {
+        return page
+          .locator(selector)
+          .first()
+          .click({ timeout: wait, noWaitAfter })
+          .then(() => true)
+          .catch(() => false)
+      }
+    }
+    // tel:/앱 스키마 클릭이 네비·OS 모달에 걸리면 무한대기 → 상한
+    const cap = opts.timeoutMs ?? (noWaitAfter ? wait + 4000 : 0)
+    if (cap > 0) {
+      ok = await Promise.race([run(), sleep(cap, signal).then(() => false)])
+    } else {
+      ok = await run()
     }
     if (ok) await think(120, 600)
     return ok

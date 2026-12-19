@@ -298,23 +298,77 @@ async function blockAppLaunches(page) {
   }
 }
 
-/** 클릭 직전: 앱 스키마 href만 무력화. 마우스 실클릭·nlog는 유지, OS 앱 모달만 방지. */
-async function disarmAppHref(page, selector) {
-  return page.evaluate((sel) => {
-    const APP = /^(tel:|sms:|mailto:|intent:|nmap:|navermaps:|market:|ispmobile:)/i
-    const APPU = /launchApp|nmap\.place\.naver\.com|intent:/i
-    const el = document.querySelector(sel)
-    if (!el) return false
-    const a = el.tagName === 'A' ? el : el.closest?.('a')
-    if (!a) return false
-    const h = a.getAttribute('href') || ''
-    if (!APP.test(h) && !APPU.test(h)) return false
-    if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
-    a.setAttribute('href', '#')
-    a.removeAttribute('target')
-    a.addEventListener('click', (e) => e.preventDefault(), { capture: true, once: true })
-    return true
-  }, selector).catch(() => false)
+const APP_HREF_RE = /^(tel:|sms:|mailto:|intent:|nmap:|navermaps:|market:|ispmobile:)/i
+const APP_URL_RE = /launchApp|nmap\.place\.naver\.com|intent:/i
+
+/** 페이지 안 앱 스키마 전부 무력화 + capture preventDefault(지속). href를 #로 바꾼 뒤 셀렉터로 다시 찾으면 실패하므로 data-mma-* 마킹과 세트로 씀. */
+async function disarmAllAppHrefs(page) {
+  return page.evaluate((appSrc, urlSrc) => {
+    const APP = new RegExp(appSrc, 'i')
+    const APPU = new RegExp(urlSrc, 'i')
+    if (!window.__mmaAppShield) {
+      window.__mmaAppShield = true
+      document.addEventListener(
+        'click',
+        (e) => {
+          const a = e.target?.closest?.('a[href]')
+          if (!a) return
+          const h = a.getAttribute('href') || a.dataset?.mmaOrigHref || ''
+          if (APP.test(h) || APPU.test(h) || h === '#' && a.dataset?.mmaOrigHref) {
+            e.preventDefault()
+          }
+        },
+        true,
+      )
+      const rawOpen = window.open.bind(window)
+      window.open = (url, ...rest) => {
+        const u = String(url || '')
+        if (APP.test(u) || APPU.test(u)) return null
+        return rawOpen(url, ...rest)
+      }
+    }
+    let n = 0
+    for (const a of document.querySelectorAll('a[href]')) {
+      const h = a.getAttribute('href') || ''
+      if (!APP.test(h) && !APPU.test(h)) continue
+      if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
+      a.setAttribute('href', '#')
+      a.removeAttribute('target')
+      n++
+    }
+    return n
+  }, APP_HREF_RE.source, APP_URL_RE.source).catch(() => 0)
+}
+
+/** 전화/길찾기 버튼을 data-mma-tap 으로 마킹(disarm 후에도 클릭 가능). */
+async function markPlaceTap(page, kind) {
+  return page.evaluate((k) => {
+    for (const el of document.querySelectorAll('[data-mma-tap]')) el.removeAttribute('data-mma-tap')
+    const callSels = [
+      'a[data-mma-orig-href^="tel:"]',
+      'a[data-nlog-area*="call"]',
+      'a[data-for-biz-catcher*="callSource"]',
+      'a[href^="tel:"]',
+    ]
+    const waySels = [
+      'a[data-nlog-area="map_btp.way"]',
+      'a[data-nlog-area*="route"]',
+      'a[data-nlog-area*="way"]',
+      'a[data-mma-orig-href*="launchApp"]',
+      'a[data-mma-orig-href*="nmap.place.naver.com"]',
+      'a[href*="launchApp/route"]',
+      'a[href*="nmap.place.naver.com"]',
+    ]
+    for (const sel of k === 'call' ? callSels : waySels) {
+      const el = document.querySelector(sel)
+      if (!el) continue
+      const hit = el.closest?.('a') || el
+      hit.setAttribute('data-mma-tap', k)
+      hit.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return true
+    }
+    return false
+  }, kind).catch(() => false)
 }
 
 // ABORT — 광고·지도·에디터·쇼핑·페북/GTM·페이헬프. 비콘(nlog 등)은 프록시로 통과.
@@ -414,46 +468,46 @@ async function installWarmRoutes(page, { allowImages, traffic }) {
   }
 }
 
-// 클릭 기록(nlog)만 남기고 href 이동·앱 실행은 막음.
-/** 상세에서 전화·길찾기 실클릭. 앱 실행(OS「앱 선택」모달)만 막고 클릭·nlog는 유지. */
-async function mobilePlaceActions(human, page, rng, signal) {
+/** 상세에서 전화·길찾기 실클릭. 앱 모달/네비 대기 없이 nlog 클릭만. */
+async function mobilePlaceActions(human, page, rng, signal, note) {
   checkAbort(signal)
   await blockAppLaunches(page)
+  await disarmAllAppHrefs(page)
   const before = page.url()
-  const callSels = [
-    'a[href^="tel:"]',
-    'a[data-nlog-area*="call"]',
-    'a[data-for-biz-catcher*="callSource"]',
-  ]
+  const tapOpts = { waitForSelector: 4000, noWaitAfter: true, timeoutMs: 8000 }
+
   let called = false
-  for (const sel of callSels) {
-    await disarmAppHref(page, sel)
-    if (await human.click(sel, { waitForSelector: 2500 })) {
-      called = true
-      break
-    }
+  if (await markPlaceTap(page, 'call')) {
+    await disarmAllAppHrefs(page)
+    note?.('전화 탭 시도', false)
+    called = await human.click('[data-mma-tap="call"]', tapOpts)
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-mma-tap]')) el.removeAttribute('data-mma-tap')
+    }).catch(() => {})
   }
+  // 의도적 체류(통화 UI 흉내). 앱 모달에 걸린 게 아님.
+  note?.(`전화 후 대기 · ${called ? 'OK' : '없음'}`, false)
   await sleep(between(rng, 8000, 13000), signal)
-  if (!samePlacePath(before, page.url()) && !/\/place\/\d+/i.test(page.url())) {
+  if (await escapeAderOrError(page, note)) {
+    /* 복귀 */
+  } else if (!samePlacePath(before, page.url()) && !/\/place\/\d+/i.test(page.url())) {
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
   }
-  const waySels = [
-    'a[data-nlog-area="map_btp.way"]',
-    'a[data-nlog-area*="route"]',
-    'a[data-nlog-area*="way"]',
-    'a[href*="launchApp/route"]',
-    'a[href*="nmap.place.naver.com"]',
-  ]
+
+  await disarmAllAppHrefs(page)
   let way = false
-  for (const sel of waySels) {
-    await disarmAppHref(page, sel)
-    if (await human.click(sel, { waitForSelector: 2500 })) {
-      way = true
-      break
-    }
+  if (await markPlaceTap(page, 'way')) {
+    await disarmAllAppHrefs(page)
+    note?.('길찾기 탭 시도', false)
+    way = await human.click('[data-mma-tap="way"]', tapOpts)
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-mma-tap]')) el.removeAttribute('data-mma-tap')
+    }).catch(() => {})
   }
   await sleep(between(rng, 1200, 2200), signal)
-  if (way && !/\/place\/\d+/i.test(page.url())) {
+  if (await escapeAderOrError(page, note)) {
+    /* 복귀 */
+  } else if (way && !/\/place\/\d+/i.test(page.url())) {
     await sleep(between(rng, 1500, 3000), signal)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
   }
@@ -1397,7 +1451,7 @@ export async function warm(params, api) {
         await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
-        const taps = await mobilePlaceActions(human, page, rng, signal)
+        const taps = await mobilePlaceActions(human, page, rng, signal, note)
         actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
         note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
         const tabsPresent = await page.$$eval('a[href*="/place/"]', (as, id) => {
