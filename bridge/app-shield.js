@@ -26,13 +26,15 @@ function appShield([appSrc, urlSrc]) {
   const APP = new RegExp(appSrc, 'i')
   const APPU = new RegExp(urlSrc, 'i')
   const bad = (h) => APP.test(h || '') || APPU.test(h || '')
+  // 앱 스키마로 보낼 수 있는 링크만 골라 훑는다. 예전엔 모든 a[href]를 매번 돌았음.
+  const SEL = 'a[href^="tel:" i],a[href^="sms:" i],a[href^="mailto:" i],a[href^="intent:" i],a[href^="nmap:" i],a[href^="navermaps:" i],a[href^="market:" i],a[href^="ispmobile:" i],a[href*="launchApp"],a[href*="nmap.place.naver.com"]'
   const rewrite = () => {
     let n = 0
-    for (const a of document.querySelectorAll('a[href]')) {
+    for (const a of document.querySelectorAll(SEL)) {
       const h = a.getAttribute('href') || ''
-      if (!bad(h)) continue
+      if (h === '#' || !bad(h)) continue
       if (!a.dataset.mmaOrigHref) a.dataset.mmaOrigHref = h
-      if (h !== '#') a.setAttribute('href', '#')
+      a.setAttribute('href', '#')
       a.removeAttribute('target')
       n++
     }
@@ -68,7 +70,16 @@ function appShield([appSrc, urlSrc]) {
         if (bad(e.destination?.url) && e.cancelable) e.preventDefault()
       })
     } catch {}
-    new MutationObserver(() => rewrite()).observe(document.documentElement, {
+    // DOM 변경이 몰려도 프레임당 한 번만 다시 훑는다
+    let queued = false
+    new MutationObserver(() => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        queued = false
+        rewrite()
+      })
+    }).observe(document, { // init script 시점엔 documentElement 가 아직 없다
       subtree: true,
       childList: true,
       attributes: true,

@@ -1,11 +1,14 @@
 // 워밍용 정적 자산 캐시. 프로세스 내 메모리 공유 + 디스크 원자 저장.
 // 동시 70세션이 같은 URL을 치면 inflight Promise로 한 번만 받고 나머지는 기다림.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, unlinkSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_BODY = 32 * 1024 * 1024
+/** 메모리 캐시 총량 상한. 넘으면 가장 오래 안 쓴 것부터 버린다(디스크에는 남음). */
+const MEM_MAX_BYTES = 256 * 1024 * 1024
 export const REMOTE_CACHE_URL = 'https://delivision.co.kr/mma/releases/asset-cache.tgz'
 
 /** 쿼리·해시는 키에서 제거 (같은 해시 파일명 hit율↑). */
@@ -20,6 +23,30 @@ export function normalizeCacheUrl(url) {
 
 /** @type {Map<string, { body: Buffer, contentType: string, savedAt: number, bytes: number }>} */
 const mem = new Map()
+let memBytes = 0
+
+/** Map 삽입 순서 = 최근 사용 순서. 넣거나 읽을 때마다 맨 뒤로 보낸다. */
+function memSet(key, entry) {
+  const old = mem.get(key)
+  if (old) {
+    memBytes -= old.bytes
+    mem.delete(key)
+  }
+  mem.set(key, entry)
+  memBytes += entry.bytes
+  for (const [k, v] of mem) {
+    if (memBytes <= MEM_MAX_BYTES || k === key) break
+    mem.delete(k)
+    memBytes -= v.bytes
+  }
+}
+
+function memDelete(key) {
+  const old = mem.get(key)
+  if (!old) return
+  mem.delete(key)
+  memBytes -= old.bytes
+}
 /** @type {Map<string, Promise<{ body: Buffer, contentType: string, bytes: number } | null>>} */
 const inflight = new Map()
 
@@ -155,13 +182,12 @@ function fresh(savedAt) {
   return savedAt && Date.now() - Number(savedAt) <= CACHE_TTL_MS
 }
 
-function readDisk(url) {
+async function readDisk(url) {
   const { bin, meta } = pathsFor(url)
-  if (!existsSync(bin) || !existsSync(meta)) return null
   try {
-    const m = JSON.parse(readFileSync(meta, 'utf8'))
+    const m = JSON.parse(await readFile(meta, 'utf8'))
     if (!fresh(m?.savedAt)) return null
-    const body = readFileSync(bin)
+    const body = await readFile(bin)
     if (!body.length) return null
     const hit = {
       body,
@@ -169,7 +195,7 @@ function readDisk(url) {
       savedAt: Number(m.savedAt),
       bytes: body.length,
     }
-    mem.set(url, hit)
+    memSet(url, hit)
     return hit
   } catch {
     return null
@@ -180,6 +206,7 @@ function writeDisk(url, body, contentType) {
   const { dir, bin, meta, partial } = pathsFor(url)
   ensureDir(dir)
   const savedAt = Date.now()
+  const isNew = !existsSync(bin)
   writeFileSync(partial, body)
   renameSync(partial, bin)
   const metaTmp = meta + '.part'
@@ -190,19 +217,26 @@ function writeDisk(url, body, contentType) {
     bytes: body.length,
   }))
   renameSync(metaTmp, meta)
+  if (isNew && diskStats) {
+    diskStats.files++
+    diskStats.bytes += body.length
+  }
   return savedAt
 }
 
 /**
- * 동기 get — 메모리 먼저, 없으면 디스크. 동시 세션이 바로 조회.
- * @returns {null | { body: Buffer, contentType: string, bytes: number }}
+ * get — 메모리 먼저, 없으면 디스크(비동기라 다른 세션을 막지 않음).
+ * @returns {Promise<null | { body: Buffer, contentType: string, bytes: number }>}
  */
-export function cacheGet(url) {
+export async function cacheGet(url) {
   const key = normalizeCacheUrl(url)
   const m = mem.get(key)
-  if (m && fresh(m.savedAt)) return { body: m.body, contentType: m.contentType, bytes: m.bytes }
-  if (m) mem.delete(key)
-  const d = readDisk(key)
+  if (m && fresh(m.savedAt)) {
+    memSet(key, m) // 최근 사용으로 갱신
+    return { body: m.body, contentType: m.contentType, bytes: m.bytes }
+  }
+  if (m) memDelete(key)
+  const d = await readDisk(key)
   return d ? { body: d.body, contentType: d.contentType, bytes: d.bytes } : null
 }
 
@@ -214,7 +248,7 @@ export function cachePut(url, body, contentType) {
   try {
     savedAt = writeDisk(key, buf, contentType)
   } catch { /* disk 실패해도 메모리는 공유 */ }
-  mem.set(key, {
+  memSet(key, {
     body: buf,
     contentType: contentType || 'application/octet-stream',
     savedAt,
@@ -229,7 +263,7 @@ export function cachePut(url, body, contentType) {
  */
 export async function cacheGetOrLoad(url, fetchFn) {
   const key = normalizeCacheUrl(url)
-  const hit = cacheGet(key)
+  const hit = await cacheGet(key)
   if (hit) return { ...hit, source: 'cache' }
 
   const waiting = inflight.get(key)
@@ -243,7 +277,7 @@ export async function cacheGetOrLoad(url, fetchFn) {
       const got = await fetchFn()
       if (!got?.body?.length) return null
       cachePut(key, got.body, got.contentType)
-      return cacheGet(key)
+      return await cacheGet(key)
     } catch {
       return null
     } finally {
@@ -255,18 +289,28 @@ export async function cacheGetOrLoad(url, fetchFn) {
   return loaded ? { ...loaded, source: 'network' } : null
 }
 
-export function cacheStats() {
+/** 디스크 파일 수·용량. 폴더 스캔은 처음 한 번(또는 fresh=true)만, 이후엔 cachePut 이 늘려 준다. */
+let diskStats = null
+let diskScanAt = 0
+const DISK_RESCAN_MS = 10 * 60 * 1000
+
+function scanDisk() {
   let files = 0
   let bytes = 0
-  const dir = assetCacheDir()
   try {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(assetCacheDir())) {
       if (!name.endsWith('.bin')) continue
       files++
-      try { bytes += statSync(join(dir, name)).size } catch { /* */ }
+      try { bytes += statSync(join(assetCacheDir(), name)).size } catch { /* */ }
     }
   } catch { /* */ }
-  return { files, bytes, mem: mem.size, inflight: inflight.size }
+  diskScanAt = Date.now()
+  return { files, bytes }
+}
+
+export function cacheStats({ fresh: force = false } = {}) {
+  if (force || !diskStats || Date.now() - diskScanAt > DISK_RESCAN_MS) diskStats = scanDisk()
+  return { ...diskStats, mem: mem.size, memBytes, inflight: inflight.size }
 }
 
 async function extractTgzToCache(tgzPath, destDir) {
@@ -288,7 +332,7 @@ export async function ensureRemoteAssetCache(note) {
   seedPromise = (async () => {
     const dir = assetCacheDir()
     ensureDir(dir)
-    const before = cacheStats()
+    const before = cacheStats({ fresh: true })
     if (before.files >= 20) {
       note?.(`정적 캐시 · 로컬 ${before.files}파일 유지`, false)
       return before
@@ -302,7 +346,7 @@ export async function ensureRemoteAssetCache(note) {
       writeFileSync(tmp, buf)
       await extractTgzToCache(tmp, dir)
       try { unlinkSync(tmp) } catch { /* */ }
-      const after = cacheStats()
+      const after = cacheStats({ fresh: true })
       note?.(`정적 캐시 · 시드 완료 ${after.files}파일 (${(after.bytes / (1024 * 1024)).toFixed(1)} MB)`, false)
       return after
     } catch (e) {

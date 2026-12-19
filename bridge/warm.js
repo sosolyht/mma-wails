@@ -99,8 +99,14 @@ async function attachTrafficMeter(page) {
   let proxyBytes = 0
   let client
   const norm = (raw) => {
-    try { return new URL(raw).origin + new URL(raw).pathname } catch { return String(raw || '') }
+    try {
+      const u = new URL(raw)
+      return u.origin + u.pathname
+    } catch {
+      return String(raw || '')
+    }
   }
+  const UNKNOWN = { url: '(unknown)', type: 'other' }
   const bumpProxy = (url, type, n) => {
     if (!n || n < 0) return
     proxyBytes += n
@@ -114,7 +120,8 @@ async function attachTrafficMeter(page) {
   }
   const add = (id, n) => {
     if (!n || n < 0) return
-    const m = meta.get(id) || { url: '(unknown)', type: 'other' }
+    const m = meta.get(id) || UNKNOWN
+    meta.delete(id)
     if (localUrls.has(m.url)) return
     bumpProxy(m.url, m.type, n)
   }
@@ -127,12 +134,13 @@ async function attachTrafficMeter(page) {
       meta.set(e.requestId, { url: norm(raw), type })
     })
     client.on('Network.responseReceived', (e) => {
-      const cur = meta.get(e.requestId) || { url: '(unknown)', type: 'other' }
+      const cur = meta.get(e.requestId) || UNKNOWN
       const raw = e.response?.url || cur.url
       const type = String(e.type || cur.type || 'Other').toLowerCase()
       meta.set(e.requestId, { url: norm(raw), type })
     })
     client.on('Network.loadingFinished', (e) => add(e.requestId, e.encodedDataLength || 0))
+    client.on('Network.loadingFailed', (e) => meta.delete(e.requestId))
   } catch { /* CDP 불가 시 집계 생략 */ }
   let cacheBytes = 0
   let cacheHits = 0
