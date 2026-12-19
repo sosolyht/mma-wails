@@ -250,6 +250,23 @@ export async function createHuman(page, rng, signal) {
     const noWaitAfter = opts.noWaitAfter === true
     let ok = false
     const run = async () => {
+      const loc = page.locator(selector).first()
+      // href="#" 펼침처럼 이동이 없는 클릭은 ghost의 page.click이 네비를 기다리다 멈춤
+      if (noWaitAfter) {
+        try {
+          await cursor.actions.move(selector, {
+            paddingPercentage: between(rng, 10, 35),
+            waitForSelector: wait,
+            waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
+          })
+        } catch {
+          /* 이동 실패해도 아래 클릭으로 시도 */
+        }
+        return loc
+          .click({ timeout: wait, noWaitAfter: true })
+          .then(() => true)
+          .catch(() => false)
+      }
       try {
         await cursor.actions.click(
           {
@@ -264,9 +281,7 @@ export async function createHuman(page, rng, signal) {
         )
         return true
       } catch {
-        return page
-          .locator(selector)
-          .first()
+        return loc
           .click({ timeout: wait, noWaitAfter })
           .then(() => true)
           .catch(() => false)

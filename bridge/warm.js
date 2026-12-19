@@ -740,28 +740,78 @@ async function waitPlaceListReady(page, signal, timeoutMs = 8000) {
   return (await placeListEmpty(page)) ? 'empty' : 'ok'
 }
 
-async function clickMarkedList(human, page, note, signal) {
-  const box = await page.evaluate(() => {
-    const el = document.querySelector('[data-mma-list="1"]')
-    if (!el) return null
-    el.scrollIntoView({ block: 'center', inline: 'nearest' })
-    const r = el.getBoundingClientRect()
-    return {
-      tag: el.tagName,
-      cls: String(el.className || '').slice(0, 40),
-      w: Math.round(r.width),
-      h: Math.round(r.height),
-      text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24),
-    }
-  }).catch(() => null)
+function onPlaceListUrl(url) {
+  return /m\.place\.naver\.com\/.*list/i.test(url || '') && !/[?&]filter/i.test(url || '')
+}
+
+async function waitPlaceExpanded(page, signal, timeoutMs = 8000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    checkAbort(signal)
+    if (onPlaceListUrl(page.url())) return true
+    const open = await page.evaluate(() => {
+      const vis = (el) => {
+        if (!el) return false
+        const r = el.getBoundingClientRect()
+        return r.width >= 8 && r.height >= 8
+      }
+      if (vis(document.querySelector('a.MW2VZ'))) return false
+      return [...document.querySelectorAll('div.HhZL8 > a._rbL3, a._rbL3')].some((a) =>
+        vis(a) && /m\.place\.naver\.com\/[^?\s]*list/i.test(a.href || '') && !/[?&]filter/i.test(a.href || ''),
+      )
+    }).catch(() => false)
+    if (open) return true
+    await sleep(300, signal)
+  }
+  return false
+}
+
+async function waitPlaceListUrl(page, signal, timeoutMs = 12000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    checkAbort(signal)
+    if (onPlaceListUrl(page.url())) return true
+    await sleep(250, signal)
+  }
+  return onPlaceListUrl(page.url())
+}
+
+async function clickMarkedList(human, page, note, signal, mode) {
+  const box = await Promise.race([
+    page.evaluate(() => {
+      const el = document.querySelector('[data-mma-list="1"]')
+      if (!el) return null
+      el.scrollIntoView({ block: 'center', inline: 'nearest' })
+      const r = el.getBoundingClientRect()
+      return {
+        tag: el.tagName,
+        cls: String(el.className || '').slice(0, 40),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+      }
+    }),
+    sleep(8000, signal).then(() => null, () => null),
+  ]).catch(() => null)
   note?.(`목록 클릭 대상 · ${box ? `${box.tag}.${box.cls} ${box.w}x${box.h} ${box.text}` : '없음'}`, false)
-  const ok = await human.click('[data-mma-list="1"]', { waitForSelector: 6000 })
+  if (!box) return false
+  const clicked = await human.click('[data-mma-list="1"]', {
+    waitForSelector: 6000,
+    noWaitAfter: true,
+    timeoutMs: 12000,
+  })
   await page.evaluate(() => {
     for (const el of document.querySelectorAll('[data-mma-list]')) el.removeAttribute('data-mma-list')
   }).catch(() => {})
-  if (!ok) return false
-  await sleep(900, signal)
-  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+  await sleep(400, signal)
+  const ok = mode === 'expand'
+    ? await waitPlaceExpanded(page, signal)
+    : await waitPlaceListUrl(page, signal)
+  if (!ok) {
+    note?.(`목록 클릭 미확인 · ${mode} · 클릭 ${clicked ? '됨' : '실패'} · ${(page.url() || '').slice(0, 70)}`, false)
+    return false
+  }
+  if (!clicked) note?.(`목록 클릭 확인 · ${mode} · 클릭 반환은 실패`, false)
   await escapeAderOrError(page, note)
   return true
 }
@@ -865,7 +915,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   note?.(`펼침 후보 · ${(expanded?.cands || []).join(' | ') || '없음'}${expanded?.pick ? ` · 선택 ${expanded.pick}` : ''}`, false)
   if (expanded?.kind) {
     note?.(`펼쳐서 더보기 클릭 · ${query}`, false)
-    if (!(await clickMarkedList(human, page, note, signal))) {
+    if (!(await clickMarkedList(human, page, note, signal, 'expand'))) {
       note?.(`펼쳐서 더보기 클릭 실패 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
       return false
     }
@@ -888,7 +938,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
     note?.(`목록 링크 없음 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
     return false
   }
-  if (!(await clickMarkedList(human, page, note, signal))) {
+  if (!(await clickMarkedList(human, page, note, signal, 'list'))) {
     note?.(`목록 클릭 실패 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
     return false
   }
