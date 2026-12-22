@@ -230,6 +230,10 @@ export function StartRepeat(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartRepeat'](arg1, arg2, arg3);
 }
 
+export function StartRepeatProfiles(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartRepeatProfiles'](arg1, arg2, arg3);
+}
+
 export function StartWarmup(arg1, arg2) {
   return window['go']['main']['App']['StartWarmup'](arg1, arg2);
 }
@@ -280,8 +284,4 @@ export function WarmConcurrency() {
 
 export function WarmRandomKeywords() {
   return window['go']['main']['App']['WarmRandomKeywords']();
-}
-
-export function StartRepeatProfiles(arg1, arg2, arg3) {
-  return window['go']['main']['App']['StartRepeatProfiles'](arg1, arg2, arg3);
 }
