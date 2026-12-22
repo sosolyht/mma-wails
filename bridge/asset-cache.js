@@ -110,6 +110,8 @@ export function mustProxyNaver(url, resourceType) {
   if (!p) return true
   if (BEACON_HOST.test(p.host) || /(?:\/lcs\/|wcsstore)/i.test(url)) return true
   if (PSTATIC.test(p.host)) return false
+  // 검색 자동완성(…/ac)은 script(JSONP)로 와도 사용자 요청이다. 막으면 목록이 안 뜬다.
+  if (/\/ac$/.test(p.path)) return true
   return t === 'xhr' || t === 'fetch'
 }
 
