@@ -36,3 +36,6 @@ func TestMaskKey(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// 개발 PC의 .env 가 테스트 결과를 바꾸지 않게 한다.
+func init() { overrideKey = func() string { return "" } }
