@@ -18,6 +18,10 @@ func main() {
 	if !singleInstance(os.Args) {
 		return
 	}
+	// wails dev 의 개발 서버(2.17.2~)는 앱 창의 주소 wails.localhost 를 거절해 화면이 빈다. 배포 빌드에는 개발 서버가 없다.
+	if os.Getenv("WAILS_DEV_ALLOWED_HOSTS") == "" {
+		_ = os.Setenv("WAILS_DEV_ALLOWED_HOSTS", "wails.localhost")
+	}
 	app := NewApp()
 
 	state := options.Normal

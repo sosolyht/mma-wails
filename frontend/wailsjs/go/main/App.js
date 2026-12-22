@@ -78,8 +78,8 @@ export function ExportProfile(arg1) {
   return window['go']['main']['App']['ExportProfile'](arg1);
 }
 
-export function FetchLightningProxies(arg1) {
-  return window['go']['main']['App']['FetchLightningProxies'](arg1);
+export function FetchProxies(arg1) {
+  return window['go']['main']['App']['FetchProxies'](arg1);
 }
 
 export function FinishCycleThenStop() {
@@ -108,14 +108,6 @@ export function Install(arg1) {
 
 export function Kernels() {
   return window['go']['main']['App']['Kernels']();
-}
-
-export function LightningKeyMasked() {
-  return window['go']['main']['App']['LightningKeyMasked']();
-}
-
-export function LightningReady() {
-  return window['go']['main']['App']['LightningReady']();
 }
 
 export function LogError(arg1) {
@@ -150,12 +142,16 @@ export function Profiles() {
   return window['go']['main']['App']['Profiles']();
 }
 
-export function ProxyBandwidth() {
-  return window['go']['main']['App']['ProxyBandwidth']();
+export function ProxyKeyMasked() {
+  return window['go']['main']['App']['ProxyKeyMasked']();
 }
 
 export function ProxyLabels() {
   return window['go']['main']['App']['ProxyLabels']();
+}
+
+export function ProxyReady() {
+  return window['go']['main']['App']['ProxyReady']();
 }
 
 export function ProxyText() {
@@ -206,12 +202,12 @@ export function SetHeadless(arg1) {
   return window['go']['main']['App']['SetHeadless'](arg1);
 }
 
-export function SetLightningKey(arg1) {
-  return window['go']['main']['App']['SetLightningKey'](arg1);
-}
-
 export function SetProfileProxy(arg1, arg2) {
   return window['go']['main']['App']['SetProfileProxy'](arg1, arg2);
+}
+
+export function SetProxyKey(arg1) {
+  return window['go']['main']['App']['SetProxyKey'](arg1);
 }
 
 export function SetProxyText(arg1) {

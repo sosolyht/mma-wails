@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {
-    ApiKeyMasked, GetAutostart, Version, LightningKeyMasked, ProxyBandwidth, SaveRandomKeywords, SetApiKey, SetAutostart,
-    SetLightningKey, WarmRandomKeywords,
+    ApiKeyMasked, GetAutostart, Version, ProxyKeyMasked, SaveRandomKeywords, SetApiKey, SetAutostart,
+    SetProxyKey, WarmRandomKeywords,
 } from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {capitalize, dateText} from './format';
@@ -48,15 +48,13 @@ export default function Settings({account, connection, headless, onMode}: {
     const [kwText, setKwText] = useState('');
     const [kwNote, setKwNote] = useState('');
     const [kwBusy, setKwBusy] = useState(false);
-    const [bw, setBw] = useState<main.ProxyBandwidth>();
     const [autostart, setAutostart] = useState(true);
     const [autostartError, setAutostartError] = useState('');
 
     useEffect(() => {
         ApiKeyMasked().then(setKey).catch(() => {});
-        LightningKeyMasked().then(setProxyKey).catch(() => {});
+        ProxyKeyMasked().then(setProxyKey).catch(() => {});
         WarmRandomKeywords().then((list) => { setKeywords(list ?? []); setKwText((list ?? []).join('\n')); }).catch(() => {});
-        ProxyBandwidth().then(setBw).catch(() => {});
         GetAutostart().then(setAutostart).catch(() => {});
     }, []);
 
@@ -127,18 +125,8 @@ export default function Settings({account, connection, headless, onMode}: {
                 try { await SetApiKey(k); } finally { ApiKeyMasked().then(setKey).catch(() => {}); }
             }}/>
             <KeyRow title="프록시 API 키" masked={proxyKey} onSave={async (k) => {
-                try { await SetLightningKey(k); } finally { LightningKeyMasked().then(setProxyKey).catch(() => {}); }
+                try { await SetProxyKey(k); } finally { ProxyKeyMasked().then(setProxyKey).catch(() => {}); }
             }}/>
-
-            <div className="setting">
-                <div>
-                    <h2>프록시 잔여</h2>
-                    <p className="hint">주거용 프록시 남은 용량</p>
-                </div>
-                <span className="state mono">
-                    {bw?.ok ? `${bw.leftGb.toFixed(2)} GB` : (bw?.error ? '확인 실패' : '…')}
-                </span>
-            </div>
 
             <div className="setting column">
                 <div>

@@ -177,20 +177,6 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class LightningRequest {
-	    count: number;
-	    minutes: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new LightningRequest(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.count = source["count"];
-	        this.minutes = source["minutes"];
-	    }
-	}
 	export class ListedPlace {
 	    gdid: string;
 	    name: string;
@@ -530,24 +516,20 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class ProxyBandwidth {
-	    leftGb: number;
-	    ok: boolean;
-	    error?: string;
+	
+	
+	export class ProxyRequest {
+	    count: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new ProxyBandwidth(source);
+	        return new ProxyRequest(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.leftGb = source["leftGb"];
-	        this.ok = source["ok"];
-	        this.error = source["error"];
+	        this.count = source["count"];
 	    }
 	}
-	
-	
 	export class ProxySave {
 	    count: number;
 	    bad: string[];

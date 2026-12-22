@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {AssignProxies, ProxyText, SetProxyText} from '../wailsjs/go/main/App';
 import Icon from './Icon';
-import LightningFetch from './LightningFetch';
+import ProxyFetch from './ProxyFetch';
 
 // The proxy list: one per line, saved in AppData. "자동 배정" gives each profile
 // without a proxy the least used one.
@@ -76,7 +76,7 @@ export default function Proxies({onChanged}: {onChanged: () => void}) {
                 <h1 id="proxy-title">프록시</h1>
                 {lines > 0 && <span className="hint">{lines}개</span>}
             </header>
-            <LightningFetch blocked={text !== saved} onFetched={fetched}/>
+            <ProxyFetch blocked={text !== saved} onFetched={fetched}/>
             <label className="hint" htmlFor="proxy-text">한 줄에 하나씩. 주소:포트:아이디:비밀번호, 아이디:비밀번호@주소:포트 모두 됩니다. 앞에 http://, socks5://를 붙여도 됩니다. 접속할 때마다 IP가 바뀌는 프록시는 같은 줄을 쓸 개수만큼 넣으세요</label>
             <textarea id="proxy-text" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)}/>
             {bad.length > 0 && <p className="error" role="alert">읽을 수 없어 빼고 저장한 줄: {bad.join(', ')}</p>}

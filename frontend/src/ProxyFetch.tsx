@@ -1,13 +1,10 @@
 import {useEffect, useState} from 'react';
-import {FetchLightningProxies, LightningReady, SetLightningKey} from '../wailsjs/go/main/App';
+import {FetchProxies, ProxyReady, SetProxyKey} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
-
-// 워밍 후 재발급과 동일하게 sticky TTL 60분 고정
-const TTL_MINUTES = 60;
 
 // 프록시 공급사에서 한국 프록시를 받아 목록 끝에 붙인다.
 // blocked: 저장하지 않은 목록이 있으면 받지 않는다 (받은 뒤 목록을 다시 읽기 때문)
-export default function LightningFetch({blocked, onFetched}: {blocked: boolean, onFetched: (note: string) => void}) {
+export default function ProxyFetch({blocked, onFetched}: {blocked: boolean, onFetched: (note: string) => void}) {
     const [ready, setReady] = useState<boolean>();
     const [key, setKey] = useState('');
     const [count, setCount] = useState(10);
@@ -15,13 +12,13 @@ export default function LightningFetch({blocked, onFetched}: {blocked: boolean, 
     const [error, setError] = useState('');
 
     useEffect(() => {
-        LightningReady().then(setReady).catch(() => setReady(false));
+        ProxyReady().then(setReady).catch(() => setReady(false));
     }, []);
 
     const saveKey = async () => {
         setError('');
         try {
-            await SetLightningKey(key.trim());
+            await SetProxyKey(key.trim());
             setKey('');
             setReady(true);
         } catch (e) {
@@ -33,8 +30,8 @@ export default function LightningFetch({blocked, onFetched}: {blocked: boolean, 
         setError('');
         setBusy(true);
         try {
-            const r = await FetchLightningProxies(main.LightningRequest.createFrom({count, minutes: TTL_MINUTES}));
-            onFetched(`${count}개를 받아 왔습니다 · 전체 ${r.count}개`);
+            const r = await FetchProxies(main.ProxyRequest.createFrom({count}));
+            onFetched(`프록시를 받아 왔습니다 · 전체 ${r.count}개`);
         } catch (e) {
             setError(`받아오기 실패: ${e}`);
         }
@@ -65,7 +62,7 @@ export default function LightningFetch({blocked, onFetched}: {blocked: boolean, 
                     title={blocked ? '목록을 먼저 저장해 주세요' : undefined}>
                 {busy ? '받는 중' : '받아오기'}
             </button>
-            <span className="hint">한국 IP · 줄마다 다른 IP · 60분 sticky (사이클 후 자동 재발급).</span>
+            <span className="hint">한국 IP · 60분 유지 (사이클 후 자동 재발급) · 이 PC의 IP가 스마트프록시 허용 목록에 있어야 합니다.</span>
             {error && <p className="error" role="alert">{error}</p>}
         </div>
     );

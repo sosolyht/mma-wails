@@ -64,7 +64,7 @@ func parseProxy(line string) (string, string, error) {
 }
 
 // labelOf는 화면에 보이는 프록시 이름이다. 비밀번호는 넣지 않는다.
-// 주소가 같고 아이디만 다른 프록시(LightningProxies의 sid 등)도 구분되도록
+// 주소가 같고 아이디만 다른 프록시(세션 아이디 방식 등)도 구분되도록
 // 아이디가 있으면 "아이디@주소:포트"로 쓴다.
 func labelOf(u url.URL) string {
 	if u.User != nil && u.User.Username() != "" {

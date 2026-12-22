@@ -107,7 +107,7 @@ func defaultKeywords() []string {
 }
 
 // localKeys 는 이 PC에만 있는 (서버 사본이 아닌) 안티브라우저·프록시 키. 테스트에서 바꾼다.
-var localKeys = func() (antibrow, lightning string) { return loadLocalAPIKey(), loadLocalLightningKey() }
+var localKeys = func() (antibrow, lightning string) { return loadLocalAPIKey(), loadLocalProxyKey() }
 
 type bootstrapResp struct {
 	Status  string `json:"status"`

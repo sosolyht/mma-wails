@@ -20,7 +20,7 @@ type App struct {
 	log     *activity
 	regions *regionStore
 	places  *placeStore
-	lp      *lightning
+	sp      *smartProxy
 	warm    warmJob
 	rep     repeatJob
 
@@ -63,7 +63,7 @@ func NewApp() *App {
 		tg:      openTelegram(filepath.Join(root, "telegram.json")),
 		regions: openRegions(regionsPath()),
 		places:  openPlaces(placesPath()),
-		lp:      newLightning(),
+		sp:      newSmartProxy(),
 		upd:     newUpdater(),
 	}
 	a.auto = newAutostart(func(m string) { a.log.add("", m) })

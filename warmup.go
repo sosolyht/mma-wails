@@ -577,9 +577,26 @@ func (a *App) cycleEndNote(ctx context.Context, label string, total int, res cyc
 	a.emitWarm(WarmProgress{Total: total, Phase: "done", Message: fmt.Sprintf("실패 %d", res.failed)})
 }
 
+// refreshWarmProxies는 사이클 앞에서 새 프록시를 받아 목록을 갈아 끼운다. 스마트프록시 한 줄은
+// proxyMinutes 동안만 같은 IP라 저장해 둔 목록은 금방 낡는다. 늦거나 죽은 것을 건너뛸 여유분을
+// 조금 더 받는다. 키가 없거나 받기에 실패하면 저장된 목록을 그대로 쓴다.
+func (a *App) refreshWarmProxies(ctx context.Context, need int) {
+	if a.sp == nil || a.sp.key() == "" || need < 1 {
+		return
+	}
+	lines, err := a.sp.fetch(ctx, min(need+min(need, 5), 1000), proxyMinutes)
+	if err == nil {
+		_, err = a.SetProxyText(strings.Join(lines, "\n"))
+	}
+	if err != nil && ctx.Err() == nil {
+		a.log.fail("", "프록시 자동 받아오기 실패, 저장된 목록을 씁니다: "+err.Error())
+	}
+}
+
 // prepWarmProxies assigns unique proxies from the top of proxies.txt, then
 // sinks used ones to the bottom so the next run prefers fresh addresses.
 func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(WarmProgress)) error {
+	a.refreshWarmProxies(ctx, len(tasks))
 	path := a.proxiesPath()
 	pool := loadProxies(path)
 	if len(pool) == 0 {
@@ -686,10 +703,10 @@ func (a *App) proxyDown(detail string) {
 	a.log.fail("", msg)
 }
 
-// resetWarmProxy는 워밍 성공 후 Lightning으로 새 sid(한국 IP)를 받아 프로필에 붙인다.
+// resetWarmProxy는 워밍 성공 후 스마트프록시에서 새 한국 IP를 받아 프로필에 붙인다.
 // 지문 초기화(bridge/warm.js)와 짝으로, 다음 시작부터 다른 출구 IP를 쓴다.
 func (a *App) resetWarmProxy(ctx context.Context, profile string) {
-	lines, err := a.lp.fetch(ctx, 1, 60)
+	lines, err := a.sp.fetch(ctx, 1, proxyMinutes)
 	if err != nil {
 		a.log.fail(profile, "워밍 후 IP 초기화 실패: "+err.Error())
 		return
