@@ -4,7 +4,6 @@ import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Card from './Card';
 import Icon from './Icon';
-import LiveScreen from './LiveScreen';
 import Log from './Log';
 import Menu, {Page} from './Menu';
 import ProfileForm, {FormTab} from './ProfileForm';
@@ -359,7 +358,6 @@ function App() {
                                          <button className="act warn" onClick={() => show(pending)}>버리고 이동</button>
                                      </div>
                                  )}
-                                 screen={current && page === 'profiles' && <LiveScreen profile={current}/>}
                                  actions={current && (
                                      <div className="info-actions">
                                          {current.running && (

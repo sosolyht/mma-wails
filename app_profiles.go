@@ -99,15 +99,6 @@ func (a *App) StopProfile(uuid string) error {
 	return a.ab.Stop(a.ctx, uuid)
 }
 
-// 실시간 화면은 "frame:<이름>" 이벤트로 보낸다.
-func (a *App) WatchProfile(uuid string) error {
-	return a.ab.Watch(a.ctx, uuid)
-}
-
-func (a *App) UnwatchProfile(uuid string) error {
-	return a.ab.Unwatch(a.ctx, uuid)
-}
-
 // Kernels는 고를 수 있는 Chrome 버전 목록이다.
 func (a *App) Kernels() (KernelList, error) {
 	return a.ab.Kernels(a.ctx)

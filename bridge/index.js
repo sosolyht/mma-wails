@@ -1,5 +1,5 @@
 // 병무청 ↔ Antidetect 앱. One JSON request per stdin line, one reply per stdout line.
-// Lines with an "event" field (live view frames) are sent on their own.
+// Lines with an "event" field (notes, proxy checks) are sent on their own.
 import { createInterface } from 'node:readline'
 import {
   createProfile,
@@ -21,7 +21,7 @@ import { warm as runWarm } from './warm.js'
 import { randomKeywords } from './keywords.js'
 import { arrangeHeadedWindows } from './window-tile.js'
 
-/** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, headed?: boolean, pausers?: any[], watch?: any}>} */
+/** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, headed?: boolean, pausers?: any[]}>} */
 const sessions = new Map()
 /** @type {Map<string, AbortController>} */
 const warmAborts = new Map()
@@ -228,7 +228,6 @@ async function stop({ profile, key }) {
   const s = sessions.get(profile)
   if (!s) return {}
   sessions.delete(profile)
-  await stopWatch(s)
   await s.result.browser.close().catch(() => {}) // 연결만 끊긴다: 브라우저는 앱이 닫는다
   await stopSession(keyOf(key), s.result.sessionId)
   return {}
@@ -395,41 +394,6 @@ async function account({ key }) {
   return { plan: '', expiresAt: '', concurrency: 0, balance: lastBalance() }
 }
 
-// Live view inside 병무청: the browser's own screencast over the CDP connection.
-async function watch({ profile }) {
-  const s = sessions.get(profile)
-  if (!s) throw new Error('꺼져 있습니다')
-  if (s.watch) return {}
-  const { context } = s.result
-  const page = context.pages().at(-1) ?? s.result.page
-  const cdp = await context.newCDPSession(page)
-  cdp.on('Page.screencastFrame', (frame) => {
-    send({ event: 'frame', profile, data: frame.data })
-    cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {})
-  })
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 760, maxHeight: 800, everyNthFrame: 2 })
-  s.watch = cdp
-  // a still page sends no frames, so show what is there now
-  page
-    .screenshot({ type: 'jpeg', quality: 55 })
-    .then((buf) => s.watch === cdp && send({ event: 'frame', profile, data: buf.toString('base64') }))
-    .catch(() => {})
-  return {}
-}
-
-async function stopWatch(s) {
-  const cdp = s?.watch
-  if (!cdp) return
-  s.watch = undefined
-  await cdp.send('Page.stopScreencast').catch(() => {})
-  await cdp.detach().catch(() => {})
-}
-
-async function unwatch({ profile }) {
-  await stopWatch(sessions.get(profile))
-  return {}
-}
-
 // 병무청 is closing: close every browser it started, so none is left open behind it.
 async function stopAll() {
   await Promise.all([...sessions.keys()].map((profile) => stop({ profile }).catch(() => {})))
@@ -474,8 +438,6 @@ const methods = {
   pause,
   resume,
   setProxy,
-  watch,
-  unwatch,
   kernels,
   draft,
   info,

@@ -69,8 +69,8 @@ func TestBridgeMatchesRepliesToCallsAndPassesEventsOn(t *testing.T) {
 	go func() { r, err := conn.call(context.Background(), "list", nil); second <- result{r, err} }()
 	b := fake.next(t)
 
-	// a frame and the replies arrive out of order
-	fake.write(t, map[string]any{"event": "frame", "profile": "p1", "data": "abc"})
+	// an event and the replies arrive out of order
+	fake.write(t, map[string]any{"event": "note", "profile": "p1", "message": "abc"})
 	fake.write(t, map[string]any{"id": b["id"], "ok": true, "result": "second"})
 	fake.write(t, map[string]any{"id": a["id"], "ok": true, "result": "first"})
 
@@ -80,7 +80,7 @@ func TestBridgeMatchesRepliesToCallsAndPassesEventsOn(t *testing.T) {
 	if r := <-second; string(r.raw) != `"second"` || r.err != nil {
 		t.Fatalf("second got %s %v", r.raw, r.err)
 	}
-	if e := <-events; e.Event != "frame" || e.Profile != "p1" || e.Data != "abc" {
+	if e := <-events; e.Event != "note" || e.Profile != "p1" || e.Message != "abc" {
 		t.Fatalf("event %+v", e)
 	}
 }

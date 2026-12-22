@@ -48,11 +48,10 @@ type Profile struct {
 	Check  *ProxyCheck `json:"check"`  // the last check of the profile's current proxy
 }
 
-// bridgeEvent is a line the bridge sends on its own, such as a live view frame.
+// bridgeEvent is a line the bridge sends on its own, such as a note or a proxy check.
 type bridgeEvent struct {
 	Event   string      `json:"event"`
 	Profile string      `json:"profile"`
-	Data    string      `json:"data"`
 	Message string      `json:"message"`
 	Fail    bool        `json:"fail"`
 	Check   *ProxyCheck `json:"check"`
@@ -91,7 +90,7 @@ func newBridgeConn(r io.Reader, w io.Writer, onEvent func(bridgeEvent)) *bridgeC
 func (b *bridgeConn) read(r io.Reader) {
 	defer close(b.done)
 	lines := bufio.NewScanner(r)
-	lines.Buffer(make([]byte, 0, 64*1024), 16<<20) // frames are large
+	lines.Buffer(make([]byte, 0, 64*1024), 16<<20)
 	for lines.Scan() {
 		var head struct {
 			Event string `json:"event"`
@@ -591,15 +590,6 @@ func (c *antibrowClient) send(ctx context.Context, method string, params map[str
 	defer cancel()
 	_, err := c.call(ctx, method, params)
 	return err
-}
-
-// Watch starts sending live view frames of a running profile as events.
-func (c *antibrowClient) Watch(ctx context.Context, name string) error {
-	return c.failed(name, "화면 보기", c.simple(ctx, bridgeCallTimeout, "watch", name))
-}
-
-func (c *antibrowClient) Unwatch(ctx context.Context, name string) error {
-	return c.simple(ctx, bridgeCallTimeout, "unwatch", name)
 }
 
 // refreshBridge puts this build's bridge script over an installed one, so an

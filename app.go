@@ -72,8 +72,6 @@ func NewApp() *App {
 	a.ab.note = a.log.note
 	a.ab.onEvent = func(e bridgeEvent) {
 		switch {
-		case e.Event == "frame" && a.ctx != nil:
-			runtime.EventsEmit(a.ctx, "frame:"+e.Profile, e.Data)
 		case e.Event == "check" && e.Check != nil:
 			a.ab.noteCheck(e.Profile, *e.Check)
 		case e.Event == "note" && e.Message != "":

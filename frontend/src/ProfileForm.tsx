@@ -37,8 +37,8 @@ function Segmented<T extends string>({label, value, options, onChange, disabled}
 }
 
 // What a site sees of this profile: where it comes out, and the device it claims.
-function Info({identity, check, proxy, onReroll, rerolling, screen, actions}: {
-    identity?: main.Identity, check: Check, proxy: string, onReroll?: () => void, rerolling?: boolean, screen?: ReactNode, actions?: ReactNode,
+function Info({identity, check, proxy, onReroll, rerolling, actions}: {
+    identity?: main.Identity, check: Check, proxy: string, onReroll?: () => void, rerolling?: boolean, actions?: ReactNode,
 }) {
     const shown = proxyName(proxy);
     const r = check.state === 'done' ? check.result : undefined;
@@ -57,7 +57,6 @@ function Info({identity, check, proxy, onReroll, rerolling, screen, actions}: {
     return (
         <aside className="info" aria-labelledby="info-title">
             <header><h1 id="info-title">프로필 정보</h1></header>
-            {screen}
             <div className="exit" aria-live="polite">
                 {!proxy && <p className="exit-ip dim">직접 연결</p>}
                 {proxy && check.state === 'idle' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub">확인 전</p></>}
@@ -89,7 +88,7 @@ function Info({identity, check, proxy, onReroll, rerolling, screen, actions}: {
 }
 
 // The create form (no name given) and the edit form (the profile's name).
-export default function ProfileForm({editing, profile, proxies, paid, tab, onTab, onDirty, onSaved, onChecked, leaving, screen, actions}: {
+export default function ProfileForm({editing, profile, proxies, paid, tab, onTab, onDirty, onSaved, onChecked, leaving, actions}: {
     editing?: string,
     profile?: main.Profile, // the list's row of the profile, kept fresh
     proxies: string[],
@@ -100,7 +99,6 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
     onSaved: (name: string, start: boolean) => void,
     onChecked: () => void,
     leaving?: ReactNode,
-    screen?: ReactNode,
     actions?: ReactNode,
 }) {
     const creating = editing === undefined;
@@ -336,7 +334,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                 </footer>
             </form>
 
-            <Info identity={identity} check={seen} proxy={proxyShown} screen={screen} actions={actions}
+            <Info identity={identity} check={seen} proxy={proxyShown} actions={actions}
                   onReroll={creating && (device === 'android' || hardware !== 'host') ? reroll : undefined} rerolling={drafting}/>
         </>
     );

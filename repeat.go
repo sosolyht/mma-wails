@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -214,11 +215,49 @@ func (a *App) StartRepeat(regionID string, cycles, restMin int) error {
 	return a.startRepeatWith(schedule{RegionID: regionID, Cycles: cycles, RestMin: restMin})
 }
 
+// StartRepeatProfiles 는 골라 둔 프로필만 반복한다. 그룹 반복과 달리 사이클마다 고른 것을 전부 돈다.
+func (a *App) StartRepeatProfiles(names []string, cycles, restMin int) error {
+	if len(names) == 0 {
+		return errors.New("선택한 프로필이 없습니다")
+	}
+	if a.blocked.Load() {
+		return errBlocked
+	}
+	if cycles < 0 {
+		return errors.New("사이클 수가 잘못되었습니다")
+	}
+	if a.resumingNow() {
+		return errResuming
+	}
+	if a.currentWork().Phase != "idle" {
+		return errRunning
+	}
+	if cycles == 1 {
+		return a.StartWarmup("*", names)
+	}
+	return a.startRepeatWith(schedule{RegionID: "*", Names: names, Cycles: cycles, RestMin: restMin, PctMin: 100, PctMax: 100})
+}
+
+// targetsFor 는 반복 대상: 그룹의 프로필, 골라서 시작했으면 그중 고른 것만.
+func (r *repeatJob) targetsFor(regionID string, names []string) ([]warmTask, string, error) {
+	tasks, label, err := r.targets(regionID)
+	if err != nil || len(names) == 0 {
+		return tasks, label, err
+	}
+	var picked []warmTask
+	for _, t := range tasks {
+		if slices.Contains(names, t.profile) {
+			picked = append(picked, t)
+		}
+	}
+	return picked, fmt.Sprintf("선택 %d개", len(picked)), nil
+}
+
 // startRepeatWith starts a fresh repeat from settings in s (region, cycles,
 // rest, pct range); the rest of s is reset.
 func (a *App) startRepeatWith(in schedule) error {
 	s := &schedule{
-		RegionID: in.RegionID, Cycles: in.Cycles, RestMin: in.RestMin, PctMin: in.PctMin, PctMax: in.PctMax,
+		RegionID: in.RegionID, Names: in.Names, Cycles: in.Cycles, RestMin: in.RestMin, PctMin: in.PctMin, PctMax: in.PctMax,
 		Cycle: 1, Phase: "running", RunCounts: map[string]int{},
 	}
 	scheduleDefaults(s)
@@ -274,7 +313,7 @@ func (a *App) beginRepeat(s *schedule) error {
 	r.lastErr = ""
 	r.mu.Unlock()
 
-	tasks, label, err := r.targets(s.RegionID)
+	tasks, label, err := r.targetsFor(s.RegionID, s.Names)
 	if err == nil && len(tasks) == 0 {
 		err = errNoRepeatTarget
 	}
@@ -545,7 +584,7 @@ func (a *App) repeatLoop(ctx context.Context, first []warmTask) {
 		label := ""
 		var err error
 		if tasks == nil {
-			tasks, label, err = r.targets(r.regionID())
+			tasks, label, err = r.targetsFor(r.regionID(), r.names())
 		}
 		if ctx.Err() != nil {
 			return
@@ -624,6 +663,12 @@ func (r *repeatJob) regionID() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sched.RegionID
+}
+
+func (r *repeatJob) names() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sched.Names
 }
 
 func (r *repeatJob) cyclesTotal() int {

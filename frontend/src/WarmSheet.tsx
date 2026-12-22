@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {FinishCycleThenStop, RepeatState, StartRepeat, StartWarmup, StopRepeat, StopWarmup} from '../wailsjs/go/main/App';
+import {FinishCycleThenStop, RepeatState, StartRepeat, StartRepeatProfiles, StartWarmup, StopRepeat, StopWarmup} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import ConfirmModal from './ConfirmModal';
 import {
@@ -314,7 +314,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
         if (!target) return;
         const cycles = infinite ? 0 : Math.floor(Number(cycleN));
         const rest = Math.floor(Number(restMin));
-        const useRepeat = repeatOn && target.kind !== 'profiles';
+        const useRepeat = repeatOn;
         if (useRepeat) {
             if (!infinite && !(cycles >= 1)) {
                 onError('사이클 수는 1 이상이어야 합니다');
@@ -340,7 +340,9 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
         if (useRepeat) setStarting(true);
         try {
             if (useRepeat) {
-                await StartRepeat(target.kind === 'all' ? '*' : target.id, cycles, rest);
+                await (target.kind === 'profiles'
+                    ? StartRepeatProfiles(target.names, cycles, rest)
+                    : StartRepeat(target.kind === 'all' ? '*' : target.id, cycles, rest));
             } else if (target.kind === 'profiles') {
                 await StartWarmup('*', target.names);
             } else {
@@ -426,7 +428,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                                 {busy ? '숨기기' : '닫기'}
                             </button>
                         </div>
-                        {!busy && outcome === 'idle' && target.kind !== 'profiles' && (
+                        {!busy && outcome === 'idle' && (
                             <div className="warm-repeat">
                                 <label className="warm-check">
                                     <input type="checkbox" checked={repeatOn} disabled={busy}

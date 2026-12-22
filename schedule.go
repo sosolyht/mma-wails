@@ -23,7 +23,8 @@ type cycleSample struct {
 // clock, no goroutines (times come in as Unix ms, randomness as *rand.Rand).
 type schedule struct {
 	RegionID       string         `json:"regionId"`
-	Cycles         int            `json:"cycles"` // 0 = endless
+	Names          []string       `json:"names,omitempty"` // 골라서 시작한 프로필. 비면 RegionID 전체
+	Cycles         int            `json:"cycles"`          // 0 = endless
 	RestMin        int            `json:"restMin"`
 	PctMin         int            `json:"pctMin"`
 	PctMax         int            `json:"pctMax"`

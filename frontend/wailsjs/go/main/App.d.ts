@@ -132,8 +132,6 @@ export function SystemUsage():Promise<main.Usage>;
 
 export function TrafficLogs():Promise<Array<main.TrafficLog>>;
 
-export function UnwatchProfile(arg1:string):Promise<void>;
-
 export function UpdateNow():Promise<void>;
 
 export function UpdateProfile(arg1:string,arg2:main.ProfileForm):Promise<void>;
@@ -144,4 +142,4 @@ export function WarmConcurrency():Promise<number>;
 
 export function WarmRandomKeywords():Promise<Array<string>>;
 
-export function WatchProfile(arg1:string):Promise<void>;
+export function StartRepeatProfiles(arg1:Array<string>,arg2:number,arg3:number):Promise<void>;

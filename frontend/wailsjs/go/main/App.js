@@ -262,10 +262,6 @@ export function TrafficLogs() {
   return window['go']['main']['App']['TrafficLogs']();
 }
 
-export function UnwatchProfile(arg1) {
-  return window['go']['main']['App']['UnwatchProfile'](arg1);
-}
-
 export function UpdateNow() {
   return window['go']['main']['App']['UpdateNow']();
 }
@@ -286,6 +282,6 @@ export function WarmRandomKeywords() {
   return window['go']['main']['App']['WarmRandomKeywords']();
 }
 
-export function WatchProfile(arg1) {
-  return window['go']['main']['App']['WatchProfile'](arg1);
+export function StartRepeatProfiles(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartRepeatProfiles'](arg1, arg2, arg3);
 }

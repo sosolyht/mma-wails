@@ -42,7 +42,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 
 - 왼쪽 메뉴: 프로필, 그룹(`Regions.tsx`), 프록시(`Proxies.tsx`), 사용량(`Traffic.tsx`), 로그(`Log.tsx`), 설정(`Settings.tsx`). 사용량은 `warm-logs`의 세션별 proxy/cache 바이트·유형·상위 URL을 보여 준다(`TrafficLogs`, 초기화=`ClearTrafficLogs`). 프록시는 마케팅 필수만(`mustProxyNaver`: 네이버 HTML·쿠키 xhr/fetch·nlog/ntm/lcs/wcs, 캐시 금지). 그 외·구글·`wtm`·`*.pstatic`는 Node 직행(+공개 정적 24h 캐시). 광고·지도·에디터·쇼핑·페북/GTM·`help.pay.naver` abort. 카페/블로그/플레이스 탐색 유지. 둘러보기 구글~40%(디시·펨코·유튜브 클릭). 동시 세션은 같은 URL을 `inflight`로 한 번만 받고 나머지는 peer hit. 디스크 용량 상한 없음(원자적 rename 저장). 빈 캐시면 `https://delivision.co.kr/mma/releases/asset-cache.tgz` 시드 수신(`ensureRemoteAssetCache`). 시드 업로드: `.\pack-asset-cache.ps1`. 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
 - **작업대는 프로필**: 메인 CTA가 `전체 봇 시작`/`봇 시작`(`WarmSheet.tsx`). 카드 ▶는 팝오버로 **브라우저 열기** / **봇 시작**. 실행 중 모달은 **숨기기** 가능 — 우하단 독. UI 표기는 Antibrow→Browser, Lightning→프록시. 설정에 프록시 잔여 GB(`ProxyBandwidth`). 그룹 화면은 세 칸이다. 왼쪽 그룹, 가운데 가져온 플레이스(JSON·직접 입력·찾기), 오른쪽 고른 그룹의 키워드·소속 플레이스·세션 설정. JSON은 창고에만 들어가고, 버튼이나 끌어다 놓기로 그룹에 옮긴다. 한 플레이스는 그룹 하나에만 들어간다. JSON의 `smartplaceBusiness.id`가 gdid이고, `placeStatusCode`가 APPROVED가 아니거나 검수가 SUSPEND·숨김이면 건너뛴다. 창고는 서버 `places`와 맞추고, 하트비트 `placesRev`가 바뀌면 다시 받는다(`places:changed`). 프로필/그룹/프록시/설정 비주얼은 Superdesign 초안 톤(둥근 카드 리스트·시트·레일 chosen 상태).
-- 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보와 실시간 화면(`LiveScreen.tsx`).
+- 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보.
 - 프로필 폼의 **그룹**은 SDK `group`과 같다. 그룹 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
 - 로그(`Log.tsx`)는 메뉴 **로그** 탭 전체 화면. 전체/선택 프로필·에러만 필터, 헤더에 CPU·RAM. 최근 `LOG_PANEL`줄(메모리는 `LOG_LINES`). 시간·[SUCCESS|INFO|ERROR]·메시지(줄바꿈 허용). 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆).
@@ -84,7 +84,6 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 같은 프로필의 시작이 진행 중이면 두 번째 시작은 새로 띄우지 않고 그 결과를 기다린다
   - 첫 시작은 엔진을 내려받느라 오래 걸리므로 병무청이 15분까지 기다린다. 전에는 130초에 실패로 표시했지만 브리지는 계속 띄우고 있어, 다시 누르면 두 번 열렸다
   - 지난 탭 복원은 끈다. 한 번 창 두 개로 닫힌 프로필이 계속 두 개로 열리지 않게 한다
-- 고른 프로필의 실시간 화면: SDK가 연결한 CDP로 `Page.startScreencast`, 프레임을 `frame:<이름>` 이벤트로 보낸다 (`LiveScreen.tsx`). 안드로이드는 세로 칸에 보여 준다
 - 시작·정지, 시작 방식(일반/headless) 설정
 - 꺼진 프로필 전체 시작: 하나씩 켜고, 동시 실행 한도면 기다렸다가 이어서 켠다. 중지 가능 (`startall.go`)
 - 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다. 워밍 중 `requestfailed`·HTTP 4xx/5xx는 `네트워크 ·` 접두로 남김(의도적 abort·이미지/CSS 차단 제외, 앞 15건+25건마다). 목표 gdid 발견 시 목록 누적 순위·추정 페이지(`rank`/`page`/`listed`)를 로그·warm-logs에 남김(스크롤·다음페이지 병합).
