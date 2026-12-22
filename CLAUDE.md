@@ -1,6 +1,6 @@
 # 병무청 (mma-wails)
 
-Wails v2 + React(TypeScript) Windows 데스크톱 앱. Antibrow(anti-detect-browser)로 프로필을 제어한다.
+Wails v2 + React(TypeScript) Windows 데스크톱 앱. Antidetect(getantidetect.com) 데스크톱 앱의 로컬 API(`http://127.0.0.1:9333/api/v1`)로 프로필을 제어하고, Node 브리지가 돌려받은 `wsEndpoint`에 Playwright(CDP)를 붙인다. 이 PC에 Antidetect 앱이 설치·로그인되어 있어야 한다.
 
 ## 환경
 
@@ -30,7 +30,7 @@ wails build
 ## 프로젝트 구조
 
 - `main.go` / `app.go` — Go 백엔드
-- `antibrow.go` / `bridge/` — Antibrow Node 브리지
+- `antibrow.go` / `bridge/` — Antidetect Node 브리지 (`bridge/antidetect.js` 가 REST 클라이언트, 호출당 ₩5 라 프로필 목록은 처음과 못 찾을 때만 받고 계속 기억)
 - `credentials.go` — API 키 로드·저장
 - `frontend/` — React + Vite (TS)
 - `wails.json` — 앱 이름·빌드 설정
@@ -42,7 +42,7 @@ wails build
 
 `.env`(실행 파일 폴더 또는 작업 폴더) 또는 `%AppData%\mma\credentials.json`.
 
-- `ANTIBROW_API_KEY`: Antibrow API 키. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
+- `ANTIDETECT_API_KEY` (예전 이름 `ANTIBROW_API_KEY` 도 읽음): Antidetect SDK API 키(`sk_…`). 서버 비밀 이름은 호환 때문에 그대로 `antibrow`. 바이너리에 넣지 않는다. `.env`가 있으면 AppData보다 우선.
 - `MMA_API_KEY`: mma-server 공용 키. 서버가 `MMA_OPEN_REGISTER=true` 이면 **필요 없다**(없으면 키 없이 등록). 서버가 키를 요구하면 `.env`(exe 옆 또는 작업 폴더)에 넣는다. `MMA_SERVER`(선택)로 서버 주소를 바꾼다.
 - 안티브라우저 키·프록시(LightningProxies) 키·랜덤 키워드는 **서버에 저장**된다 (설정 화면에서 바꾸면 모든 PC에 적용). PC는 하트비트의 `configRev` 가 바뀌면 `/bootstrap` 으로 받아 `%AppData%\mma\config.json`(사본)과 `keywords.json`(Node 브리지용)에 저장하고, 서버 값이 `.env`·`credentials.json` 보다 먼저 쓰인다. 서버가 비어 있으면 이 PC의 키와 기본 키워드(`bridge/keywords.js`)를 한 번 올린다 (`cloudconfig.go`).
 - 그룹(키워드·플레이스 이름·gdid·워밍 설정)도 **서버가 기준**이다 (`regionsync.go`). `%AppData%\mma\regions.json` 은 마지막으로 받은 사본(그룹별 `version`, 전체 `rev`). 저장·삭제는 서버에 먼저 하고(버전 검사, 다른 PC가 먼저 바꿨으면 409 → 최신으로 불러오고 알림), 서버에 닿지 않으면 저장하지 않는다. 하트비트의 `regionsRev` 가 달라지면 다시 받고(`regions:changed` 이벤트로 화면 갱신), 처음 한 번은 서버에 없는 이 PC의 그룹(`version` 0)을 올린다. 개발 빌드(`dev`)는 서버 없이 로컬만 쓴다. 서버 DB에 `regions.places` 열이 있어야 플레이스 이름이 여러 PC에 남는다 (`mma-server` `db/migrate/003_region_places.sql`).

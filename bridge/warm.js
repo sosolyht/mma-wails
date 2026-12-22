@@ -1,14 +1,6 @@
 // Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
-import { rmSync, existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
-import {
-  defaultKernelVersion,
-  fetchRealDevice,
-  generatePersona,
-  readPersona,
-  writePersona,
-} from 'anti-detect-browser'
-import { dirOf, entryOf, proxyOf, readSettings, writeSettings } from './files.js'
+import { recreateProfile } from './antidetect.js'
+import { proxyOf, readSettings, writeSettings } from './files.js'
 import {
   between,
   checkAbort,
@@ -27,6 +19,7 @@ import { blockAppLaunches, disarmAllAppHrefs, installAppShield, markPlaceTap } f
 import { installWarmRoutes } from './warm-routes.js'
 import { attachTrafficMeter, fmtMB, installNetErrorLog, isNetFail, netCode, proxyHost, siteOf } from './net-diag.js'
 import { ensureRemoteAssetCache } from './asset-cache.js'
+import { osClickSelector } from './os-click.js'
 
 const WIPE = new Set([
   'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
@@ -335,8 +328,8 @@ function urlIsPlaceHome(url, gdid) {
   return true
 }
 
-/** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid 홈만 인정(/photo 거부). */
-async function clickPlaceFromList(human, page, gdid, note) {
+/** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid 홈만 인정(/photo 거부). gdid 링크만 OS 마우스, 한 번에 하나. */
+async function clickPlaceFromList(human, page, gdid, note, pid) {
   if (!(await markPlaceListLink(page, gdid))) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 링크 없음`, true)
     return false
@@ -356,7 +349,12 @@ async function clickPlaceFromList(human, page, gdid, note) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 광고/사진 링크`, true)
     return false
   }
-  const ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
+  let ok = false
+  if (pid) {
+    ok = await osClickSelector(page, '[data-mma-hit="1"]', pid)
+    if (ok) note?.(`목록 OS클릭 · gdid ${gdid}`, false)
+  }
+  if (!ok) ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
   if (!ok) {
     note?.(`목록 클릭 실패 · gdid ${gdid}`, true)
     return false
@@ -1036,32 +1034,6 @@ async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax
   }
 }
 
-export function wipeBrowserData(profileDir) {
-  const def = join(profileDir, 'user-data', 'Default')
-  if (!existsSync(def)) return
-  for (const name of readdirSync(def)) {
-    if (WIPE.has(name)) {
-      rmSync(join(def, name), { recursive: true, force: true })
-    }
-  }
-}
-
-async function regenPersona(dir, key, settings) {
-  const old = readPersona(dir)
-  const android = old?.deviceType === 'android'
-  const kernel = String(old?.kernelVersion || defaultKernelVersion().version)
-  const real = !!settings.real || android
-  let init
-  if (real) {
-    if (!key) throw new Error('Antibrow API 키가 없어 지문을 다시 만들 수 없습니다')
-    const device = await fetchRealDevice({ os: android ? 'android' : 'windows', key })
-    init = { deviceType: android ? 'android' : 'desktop', device }
-  } else {
-    init = { deviceType: 'desktop', os: 'windows', hardware: 'generated' }
-  }
-  writePersona(dir, generatePersona(Number(kernel), kernel, init))
-}
-
 /**
  * @param {{ sessions: Map, start: Function, stop: Function, signal?: AbortSignal }} api
  */
@@ -1096,9 +1068,7 @@ export async function warm(params, api) {
   const wanderUntil = Date.now() + wanderMs
   let hardStop = Date.now() + totalMs
 
-  const entry = entryOf(profile)
-  const persona = entry && readPersona(entry.dir)
-  const device = persona?.deviceType === 'android' ? 'android' : 'desktop'
+  const device = readSettings(profile).device === 'android' ? 'android' : 'desktop'
   const ui = device === 'android' ? 'mobile' : 'pc'
 
   const startedAt = new Date().toISOString()
@@ -1113,7 +1083,7 @@ export async function warm(params, api) {
   }
   const session = api.sessions.get(profile)
   if (!session) throw new Error('프로필을 켤 수 없습니다')
-  const usingProxy = proxyHost(session.proxy || proxyOf(entry))
+  const usingProxy = proxyHost(session.proxy || proxyOf(profile))
   note(
     `쿠키 쌓기 시작 · 프록시 ${usingProxy} · ${ui}` +
       (targets.length
@@ -1241,7 +1211,7 @@ export async function warm(params, api) {
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'} · ${(hit.href || '').slice(0, 60)}`, false)
-        if (!(await clickPlaceFromList(human, page, hit.gdid, note))) {
+        if (!(await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid))) {
           huntFails++
           note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
           if (huntFails >= 5) break
@@ -1368,7 +1338,7 @@ export async function warm(params, api) {
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'}`, false)
-        if (!(await clickPlaceFromList(human, page, hit.gdid, note))) {
+        if (!(await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid))) {
           huntFails++
           note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
           if (huntFails >= 5) break
@@ -1465,16 +1435,15 @@ export async function warm(params, api) {
   // success only: wipe cookies/storage + new fingerprint
   if (lastResult === 'done') {
     try {
-      const dir = dirOf(profile)
-      wipeBrowserData(dir)
-      const settings = readSettings(dir)
-      await regenPersona(dir, key, settings)
+      // 지문과 쿠키를 새로 시작하려면 같은 이름으로 프로필을 다시 만든다
+      await recreateProfile(key, profile)
+      const settings = readSettings(profile)
       settings.warm = {
         ...(settings.warm || {}),
         resetAt: Math.floor(Date.now() / 1000),
-        reset: 'clean+persona+ip',
+        reset: 'recreate',
       }
-      writeSettings(dir, settings)
+      writeSettings(profile, settings)
       note('클린 + 지문 재생성 완료', false)
     } catch (e) {
       lastResult = 'resetFailed'
@@ -1487,8 +1456,7 @@ export async function warm(params, api) {
   const seconds = Math.max(1, Math.round((Date.now() - Date.parse(startedAt)) / 1000))
   const targetsMissed = targets.filter((t) => !targetsHit.includes(t))
   try {
-    const dir = entry?.dir || dirOf(profile)
-    const settings = readSettings(dir)
+    const settings = readSettings(profile)
     settings.warm = {
       ...(settings.warm || {}),
       seconds,
@@ -1497,7 +1465,7 @@ export async function warm(params, api) {
       lastAt: Math.floor(Date.now() / 1000),
       lastResult,
     }
-    writeSettings(dir, settings)
+    writeSettings(profile, settings)
   } catch { /* best-effort */ }
 
   return {

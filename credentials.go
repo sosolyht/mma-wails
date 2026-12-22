@@ -17,8 +17,10 @@ func loadAPIKey() string {
 
 // loadLocalAPIKey 는 서버 사본을 빼고 이 PC에만 있는 키.
 func loadLocalAPIKey() string {
-	if v := envValue(envDirs(), "ANTIBROW_API_KEY"); v != "" {
-		return v
+	for _, name := range []string{"ANTIDETECT_API_KEY", "ANTIBROW_API_KEY"} {
+		if v := envValue(envDirs(), name); v != "" {
+			return v
+		}
 	}
 	return loadCredentialsFile(credentialsPath())
 }

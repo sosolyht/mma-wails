@@ -53,7 +53,7 @@ function Info({identity, check, proxy, onReroll, rerolling, screen, actions}: {
         ['GPU', host ? '이 PC 그대로' : identity.gpu.replace(/^ANGLE \(|\)$/g, '').replace(/ Direct3D.*$/, '')],
         ['CPU · RAM', host ? '이 PC 그대로' : `${identity.cores}코어 · ${identity.memory}GB`],
         ['언어', identity.languages.length ? identity.languages.join(', ') : '첫 시작 때 프록시 나라에 맞춤'],
-    ] : [];
+    ].filter(([, v]) => v.trim() !== '' && v !== '0코어 · 0GB') as [string, string][] : [];
     return (
         <aside className="info" aria-labelledby="info-title">
             <header><h1 id="info-title">프로필 정보</h1></header>
@@ -166,7 +166,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
 
     // the create form shows the identity it will save, made again on each choice
     const reroll = async () => {
-        if (!creating || !kernel) return;
+        if (!creating) return;
         setDrafting(true);
         try {
             const d = await DraftIdentity(main.Fingerprint.createFrom({device, hardware, kernel, real}));
@@ -229,10 +229,8 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
     };
 
     const proxyShown = proxy.trim();
-    const kernelChoices = creating && device === 'android' ? androidKernels : kernels;
     // an unchanged proxy shows the list's last check until it is checked here
     const seen: Check = check.state === 'idle' && !proxyTouched && profile?.check ? {state: 'done', result: profile.check} : check;
-    const moving = !creating && kernel !== savedKernel;
 
     const pick = <T,>(set: (v: T) => void) => (v: T) => {
         set(v);
@@ -281,29 +279,11 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                                 <>
                                     <Segmented label="기기" value={device} onChange={pick(setDevice)}
                                                options={[['desktop', 'Windows 데스크톱'], ['android', '안드로이드 폰']]}/>
-                                    {device === 'desktop' && (
-                                        <Segmented label="하드웨어" value={hardware} onChange={pick(setHardware)}
-                                                   options={[['host', '이 PC 그대로'], ['real', '실제 기기']]}/>
-                                    )}
-                                    {real && (
-                                        <p className="field-hint">실제 기기 지문 하나를 통째로 씁니다. 유료 요금제 기능이며, 오른쪽 "지문 다시 뽑기"로 다른 기기를 받습니다.</p>
-                                    )}
+                                    <p className="field-hint">지문은 Antidetect 서버가 프로필을 만들 때 새로 발급합니다.</p>
                                 </>
                             ) : (
                                 <p className="field-hint">기기·하드웨어·화면은 만들 때 정해지고 바꿀 수 없습니다. 바꾸면 사이트에는 같은 쿠키를 가진 다른 기기로 보입니다.</p>
                             )}
-                            <div className="field">
-                                <label htmlFor="sheet-kernel">크롬 버전</label>
-                                <select id="sheet-kernel" value={kernel} disabled={running} onChange={(e) => setKernel(e.target.value)}>
-                                    {kernel && !kernelChoices.some((k) => k.version === kernel) && <option value={kernel}>{kernel}</option>}
-                                    {kernelChoices.map((k, i) => (
-                                        <option key={k.version} value={k.version}>
-                                            {k.version}{i === 0 ? ' · 최신' : ''}{k.installed ? '' : ' · 첫 시작 때 받음'}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            {moving && <p className="field-hint warn">크롬 버전을 바꾸면 사이트에는 같은 기기가 브라우저를 업데이트한 것으로 보입니다.</p>}
                             <label className="check">
                                 <input type="checkbox" checked={canvasNoise} onChange={(e) => setCanvasNoise(e.target.checked)}/>
                                 <span>캔버스·WebGL 노이즈<small>끄면 이 PC 그래픽 결과가 그대로 나갑니다</small></span>

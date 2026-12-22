@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -289,16 +290,15 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 	return nil
 }
 
-// warmLimit is Antibrow plan concurrency (browsers at once).
+// defaultWarmLimit is how many browsers run at once. Antidetect's API does not
+// report its plan's limit, so .env's MMA_MAX_BROWSERS sets it.
+const defaultWarmLimit = 5
+
 func (a *App) warmLimit() (int, error) {
-	acc, err := a.ab.Account(a.ctx)
-	if err != nil {
-		return 0, fmt.Errorf("동시실행 한도를 확인할 수 없습니다: %w", err)
+	if v, err := strconv.Atoi(envValue(envDirs(), "MMA_MAX_BROWSERS")); err == nil && v >= 1 {
+		return v, nil
 	}
-	if acc.Concurrency < 1 {
-		return 1, nil
-	}
-	return acc.Concurrency, nil
+	return defaultWarmLimit, nil
 }
 
 func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, error) {
@@ -466,7 +466,9 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 	a.proxyAlerted.Store(false)
 	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
 	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
-		a.proxyDown(err.Error())
+		if ctx.Err() == nil {
+			a.proxyDown(err.Error())
+		}
 		// 텔레그램은 proxyDown이 한 번만 보낸다.
 		a.log.add("", "프록시 준비 실패: "+err.Error())
 		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
@@ -672,7 +674,7 @@ func proxyUnusable(msg string) bool {
 		strings.Contains(msg, "Parse Error")
 }
 
-// proxyDown은 프록시를 쓸 수 없을 때 한 사이클에 한 번만 알린다. 로그 실패가 텔레그램으로 가고, 화면은 모달을 띄운다.
+// proxyDown은 프록시를 쓸 수 없을 때 한 사이클에 한 번만 로그·텔레그램으로 알린다. 화면 모달은 띄우지 않는다.
 func (a *App) proxyDown(detail string) {
 	if !a.proxyAlerted.CompareAndSwap(false, true) {
 		return
@@ -682,9 +684,6 @@ func (a *App) proxyDown(detail string) {
 		msg += " " + detail
 	}
 	a.log.fail("", msg)
-	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, "warm:alert", msg)
-	}
 }
 
 // resetWarmProxy는 워밍 성공 후 Lightning으로 새 sid(한국 IP)를 받아 프로필에 붙인다.

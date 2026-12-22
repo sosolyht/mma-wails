@@ -68,7 +68,11 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 
 	a.log.add("", fmt.Sprintf("전체 시작 %d개", len(uuids)))
 	waiting := false
-	failed := a.ab.StartAll(ctx, uuids, a.store.headless(), func(p StartProgress) {
+	parallel, err := a.warmLimit()
+	if err != nil {
+		return nil, err
+	}
+	failed := a.ab.StartAll(ctx, uuids, a.store.headless(), parallel, func(p StartProgress) {
 		if p.Wait > 0 && !waiting {
 			a.log.add("", fmt.Sprintf("동시 실행 한도, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
 		}

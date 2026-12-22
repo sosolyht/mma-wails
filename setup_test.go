@@ -57,7 +57,7 @@ func writeFakeBridgeDeps(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 		ver := "0.0.1"
-		if name == "anti-detect-browser" {
+		if name == "playwright-core" {
 			ver = "3.4.0"
 		}
 		if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"`+ver+`"}`), 0o600); err != nil {
@@ -76,7 +76,7 @@ func TestCheckReadsAntibrowVersion(t *testing.T) {
 
 func TestCheckFailsWhenGhostCursorMissing(t *testing.T) {
 	s, _ := testSetup(t)
-	pkg := filepath.Join(s.dir, "bridge", "node_modules", "anti-detect-browser")
+	pkg := filepath.Join(s.dir, "bridge", "node_modules", "playwright-core")
 	os.MkdirAll(pkg, 0o700)
 	os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"3.4.0"}`), 0o600)
 	if got := s.check(context.Background())[1]; got.Installed || got.Version != "" {

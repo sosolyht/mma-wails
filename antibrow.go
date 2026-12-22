@@ -241,7 +241,7 @@ func (c *antibrowClient) connect() (*bridgeConn, error) {
 	}
 	cmd := hidden(exec.Command(node, script))
 	cmd.Dir = filepath.Join(c.dir, "bridge")
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"), "ANTIBROW_TELEMETRY=0", "MMA_KEYWORDS_FILE="+keywordsPath())
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+";"+os.Getenv("PATH"), "MMA_DATA_DIR="+appDir(), "MMA_KEYWORDS_FILE="+keywordsPath())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -317,7 +317,7 @@ func (c *antibrowClient) simple(ctx context.Context, timeout time.Duration, meth
 func (c *antibrowClient) ActiveProfiles(ctx context.Context) ([]Profile, error) {
 	ctx, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
 	defer cancel()
-	raw, err := c.call(ctx, "list", nil)
+	raw, err := c.call(ctx, "list", map[string]any{"key": c.key()})
 	if err != nil {
 		return nil, err
 	}
@@ -617,7 +617,7 @@ func antibrowVersion(root string) string {
 	if !bridgeDepsOK(bridgeDir) {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(bridgeDir, "node_modules", "anti-detect-browser", "package.json"))
+	data, err := os.ReadFile(filepath.Join(bridgeDir, "node_modules", "playwright-core", "package.json"))
 	if err != nil {
 		return ""
 	}

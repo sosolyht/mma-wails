@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,7 +25,7 @@ func TestStartAllWaitsOutConcurrencyAndRetries(t *testing.T) {
 	}
 	var slept time.Duration
 	var seen []StartProgress
-	failed := c.StartAll(context.Background(), []string{"a", "b", "c"}, false,
+	failed := c.StartAll(context.Background(), []string{"a", "b", "c"}, false, 1,
 		func(p StartProgress) { seen = append(seen, p) },
 		func(_ context.Context, d time.Duration) error { slept += d; return nil })
 
@@ -55,7 +56,7 @@ func TestStartAllGoesOnAfterAProfileFails(t *testing.T) {
 		}
 		return nil
 	}
-	failed := c.StartAll(context.Background(), []string{"a", "b"}, false, func(StartProgress) {}, noWait)
+	failed := c.StartAll(context.Background(), []string{"a", "b"}, false, 1, func(StartProgress) {}, noWait)
 	if len(failed) != 1 || failed[0] != (StartFailure{UUID: "a", Message: "nope"}) {
 		t.Fatalf("failed %+v", failed)
 	}
@@ -72,9 +73,49 @@ func TestStartAllStopsAskingOnceCancelled(t *testing.T) {
 		return concurrencyError{30 * time.Second}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	failed := c.StartAll(ctx, []string{"a", "b"}, false, func(StartProgress) {},
+	failed := c.StartAll(ctx, []string{"a", "b"}, false, 1, func(StartProgress) {},
 		func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() })
 	if len(failed) != 0 || !slices.Equal(asked, []string{"a"}) {
 		t.Fatalf("failed %+v asked %v", failed, asked)
+	}
+}
+
+func TestStartAllStartsSeveralAtOnce(t *testing.T) {
+	c := newAntibrowClient("", func() string { return "" })
+	var mu sync.Mutex
+	running, most := 0, 0
+	both := make(chan struct{})
+	var once sync.Once
+	c.startFn = func(_ context.Context, name string, _ bool) error {
+		mu.Lock()
+		running++
+		most = max(most, running)
+		if running == 2 {
+			once.Do(func() { close(both) })
+		}
+		mu.Unlock()
+		select {
+		case <-both:
+		case <-time.After(time.Second):
+		}
+		mu.Lock()
+		running--
+		mu.Unlock()
+		if name == "c" || name == "a" {
+			return errors.New("nope")
+		}
+		return nil
+	}
+	var last StartProgress
+	failed := c.StartAll(context.Background(), []string{"a", "b", "c", "d"}, false, 2,
+		func(p StartProgress) { last = p }, noWait)
+	if most != 2 {
+		t.Fatalf("at once %d", most)
+	}
+	if len(failed) != 2 || failed[0].UUID != "a" || failed[1].UUID != "c" {
+		t.Fatalf("failed %+v", failed)
+	}
+	if last != (StartProgress{Done: 4, Total: 4}) {
+		t.Fatalf("last %+v", last)
 	}
 }

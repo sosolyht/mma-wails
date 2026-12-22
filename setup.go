@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed bridge/index.js bridge/paid.js bridge/files.js bridge/warm.js bridge/humanize.js bridge/keywords.js bridge/asset-cache.js bridge/app-shield.js bridge/warm-routes.js bridge/net-diag.js bridge/window-tile.js bridge/package.json
+//go:embed bridge/index.js bridge/antidetect.js bridge/proxy-probe.js bridge/files.js bridge/warm.js bridge/humanize.js bridge/keywords.js bridge/asset-cache.js bridge/app-shield.js bridge/warm-routes.js bridge/net-diag.js bridge/window-tile.js bridge/os-click.js bridge/package.json
 var bridgeFS embed.FS
 
 // winget이 없는 PC에서 winget을 설치하는 PowerShell 명령

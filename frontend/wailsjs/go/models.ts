@@ -4,6 +4,7 @@ export namespace main {
 	    plan: string;
 	    expiresAt: string;
 	    concurrency: number;
+	    balance?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Account(source);
@@ -14,6 +15,7 @@ export namespace main {
 	        this.plan = source["plan"];
 	        this.expiresAt = source["expiresAt"];
 	        this.concurrency = source["concurrency"];
+	        this.balance = source["balance"];
 	    }
 	}
 	export class Dependency {

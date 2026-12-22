@@ -13,7 +13,8 @@ import (
 type Account struct {
 	Plan        string `json:"plan"`
 	ExpiresAt   string `json:"expiresAt"`
-	Concurrency int    `json:"concurrency"` // browsers at once
+	Concurrency int    `json:"concurrency"` // browsers at once; Antidetect does not say
+	Balance     *int   `json:"balance"`     // points left; nil until known
 }
 
 // ManagedProxy is one of Antibrow's own proxies held by the account.
