@@ -1218,7 +1218,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
-        note(`목록 클릭 성공 · ${hit.gdid} · ${page.url().slice(0, 80)}`, false)
+        note(`플레이스 URL 확인 · ${hit.gdid} · 로딩·집계 미확인 · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
@@ -1237,10 +1237,10 @@ export async function warm(params, api) {
               names.add('home')
               return [...names]
             }, hit.gdid),
-            sleep(6000, signal).then(() => ['home'], () => ['home']),
+            sleep(6000, signal).then(() => null, () => null),
           ])
-          : ['home']
-        const visit = placeVisitList(rng, tabsPresent)
+          : null
+        const visit = placeVisitList(rng, tabsPresent ?? ['home'])
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
@@ -1265,10 +1265,10 @@ export async function warm(params, api) {
           tabsVisited.push(tab)
           await human.read(lo, hi)
         }
-        note(`플레이스 둘러보기 · ${tabsVisited.join(' · ') || '없음'}`, false)
+        note(`플레이스 둘러보기 · ${tabsPresent ? tabsVisited.join(' · ') || '없음' : '탭 확인 불가'}`, false)
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
-          entry: home, tabsPresent, tabsVisited, tabsMissing,
+          entry: home, tabsPresent, tabsVisited: tabsPresent ? tabsVisited : [], tabsMissing,
           call: taps.called, way: taps.way, query,
           rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
           ad: rankInfo.ad, adCount: rankInfo.adCount,
@@ -1345,7 +1345,7 @@ export async function warm(params, api) {
           await sleep(between(rng, 1200, 2500), signal)
           continue
         }
-        note(`목록 클릭 성공 · ${hit.gdid} · ${page.url().slice(0, 80)}`, false)
+        note(`플레이스 URL 확인 · ${hit.gdid} · 로딩·집계 미확인 · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const entryUrl = page.url()
         await human.think(1200, 2800)
@@ -1460,11 +1460,12 @@ export async function warm(params, api) {
     settings.warm = {
       ...(settings.warm || {}),
       seconds,
-      visits: actions.length,
+      actionCount: actions.length,
       targetsHit: targetsHit.length,
       lastAt: Math.floor(Date.now() / 1000),
       lastResult,
     }
+    delete settings.warm.visits
     writeSettings(profile, settings)
   } catch { /* best-effort */ }
 

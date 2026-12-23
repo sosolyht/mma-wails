@@ -13,7 +13,7 @@ type RegionLite = {id: string, name: string};
 
 type WarmProgress = {
     index: number, total: number, profile: string, region?: string, phase: string,
-    seconds: number, visits: number, message: string,
+    seconds: number, actionCount: number, message: string,
 };
 
 type JobRow = {profile: string, region: string, phase: string, message?: string};
@@ -30,7 +30,7 @@ const phaseLabel = (ph: string, msg?: string) => {
     if (ph === 'queued' && msg) return msg;
     return ({
         queued: '대기', running: '실행', wander: '둘러보기', hunt: '목표',
-        done: '성공', failed: '실패', stopped: '중지', stopping: '중지 중', cancelled: '취소',
+        done: '완료', failed: '실패', stopped: '중지', stopping: '중지 중', cancelled: '취소',
     } as Record<string, string>)[ph] || ph;
 };
 
@@ -478,7 +478,7 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                                 <li key={j.profile}>
                                     {j.region && <span className="warm-rg">{j.region}</span>}
                                     <span className="warm-name">{j.profile}</span>
-                                    <span className={'warm-st ' + j.phase}>{phaseLabel(j.phase, j.message)}</span>
+                                    <span className={'warm-st ' + j.phase} title={j.phase === 'done' ? j.message : undefined}>{phaseLabel(j.phase, j.message)}</span>
                                 </li>
                             ))}
                         </ul>

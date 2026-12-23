@@ -19,14 +19,14 @@ import (
 
 // WarmProgress is emitted as "warm:progress".
 type WarmProgress struct {
-	Index   int    `json:"index"`
-	Total   int    `json:"total"`
-	Profile string `json:"profile"`
-	Region  string `json:"region"`
-	Phase   string `json:"phase"` // proxy | queued | running | wander | hunt | done | failed | stopped | stopping
-	Seconds int    `json:"seconds"`
-	Visits  int    `json:"visits"`
-	Message string `json:"message"`
+	Index       int    `json:"index"`
+	Total       int    `json:"total"`
+	Profile     string `json:"profile"`
+	Region      string `json:"region"`
+	Phase       string `json:"phase"` // proxy | queued | running | wander | hunt | done | failed | stopped | stopping
+	Seconds     int    `json:"seconds"`
+	ActionCount int    `json:"actionCount"`
+	Message     string `json:"message"`
 }
 
 // WarmTrafficURL is one URL's downloaded bytes in a warm session.
@@ -61,6 +61,16 @@ type WarmReport struct {
 	TargetsHit    []string         `json:"targetsHit"`
 	TargetsMissed []string         `json:"targetsMissed"`
 	Traffic       *WarmTraffic     `json:"traffic,omitempty"`
+}
+
+func (r WarmReport) completion() WarmProgress {
+	return WarmProgress{
+		Phase:       "done",
+		Seconds:     r.Seconds,
+		ActionCount: len(r.Actions),
+		Message: fmt.Sprintf("쿠키 쌓기 끝: %d분, 동작 %d건, 대상 URL 기록 %d건 · 스마트플레이스 집계 미확인",
+			r.Seconds/60, len(r.Actions), len(r.TargetsHit)),
+	}
 }
 
 // TrafficLog is the 사용량 tab row (warm-logs 요약).
@@ -539,17 +549,17 @@ loop:
 				ended()
 				return
 			}
-			_ = writeWarmLog(report)
+			progress := report.completion()
+			if err := writeWarmLog(report); err != nil {
+				progress.Message += " · 상세 로그 저장 실패: " + err.Error()
+			}
 			if report.LastResult == "done" {
 				a.resetWarmProxy(ctx, t.profile)
 			}
-			hit := len(report.TargetsHit)
-			a.log.add(t.profile, fmt.Sprintf("쿠키 쌓기 끝: %d분, 방문 %d, 목표 %d",
-				report.Seconds/60, len(report.Actions), hit))
-			emit(WarmProgress{
-				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "done",
-				Seconds: report.Seconds, Visits: len(report.Actions),
-			})
+			progress.Index, progress.Total = index, total
+			progress.Profile, progress.Region = t.profile, t.region.Name
+			a.log.add(t.profile, progress.Message)
+			emit(progress)
 			ended()
 		}()
 	}
