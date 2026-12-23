@@ -1,5 +1,4 @@
 // 워밍 중 네트워크 진단: 실패 분류, 트래픽 집계(proxy/direct/cache), 페이지 내 요청 실패 로그.
-import { isTrackerUrl } from './warm-routes.js'
 
 export function isNetFail(e) {
   const m = String(e?.message || e || '')
@@ -139,19 +138,17 @@ function shortUrl(url) {
 }
 
 // 페이지 안 XHR/스크립트 실패를 활동 로그에 (의도적 abort·이미지 차단은 제외, 앞쪽만).
-export function installNetErrorLog(page, note, { allowImages }) {
+export function installNetErrorLog(page, note, { wasBlocked }) {
   let n = 0
   const say = (msg) => {
     n++
     if (n <= 15 || n % 25 === 0) note?.(`네트워크 · ${msg}`, false)
   }
-  const skipType = (t) => !allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')
   page.on('requestfailed', (req) => {
     try {
+      if (wasBlocked(req)) return
       const t = req.resourceType()
-      if (skipType(t)) return
       const url = req.url()
-      if (isTrackerUrl(url)) return
       const err = req.failure()?.errorText || 'failed'
       if (/ERR_ABORTED/i.test(err)) return
       say(`${t} ${err} · ${shortUrl(url)}`)
@@ -162,10 +159,9 @@ export function installNetErrorLog(page, note, { allowImages }) {
       const status = res.status()
       if (status < 400) return
       const req = res.request()
+      if (wasBlocked(req)) return
       const t = req.resourceType()
-      if (skipType(t)) return
       const url = res.url()
-      if (isTrackerUrl(url)) return
       say(`${t} HTTP ${status} · ${shortUrl(url)}`)
     } catch { /* */ }
   })

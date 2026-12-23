@@ -1,4 +1,6 @@
 // Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { recreateProfile } from './antidetect.js'
 import { proxyOf, readSettings, writeSettings } from './files.js'
 import {
@@ -150,8 +152,8 @@ async function mobilePlaceActions(human, page, rng, signal, note) {
     await sleep(between(rng, 1500, 3000), signal)
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
   }
-  await recoverStuckPage(page, note, signal)
-  return { called, way }
+  const alive = await recoverStuckPage(page, note, signal)
+  return { called, way, alive }
 }
 
 async function pageResponds(page, signal, ms = 4000) {
@@ -165,11 +167,11 @@ async function pageResponds(page, signal, ms = 4000) {
 async function recoverStuckPage(page, note, signal) {
   if (await pageResponds(page, signal)) return true
   note?.(`페이지 응답 없음 · ${(page.url() || '').slice(0, 70)}`, true)
-  await Promise.race([
-    page.goBack({ waitUntil: 'domcontentloaded', timeout: 8000 }).catch(() => {}),
-    sleep(9000, signal).then(() => {}, () => {}),
+  const restored = await Promise.race([
+    page.goBack({ waitUntil: 'domcontentloaded', timeout: 8000 }).then(() => true, () => false),
+    sleep(9000, signal).then(() => false, () => false),
   ])
-  return pageResponds(page, signal)
+  return restored && pageResponds(page, signal)
 }
 
 function placeVisitList(rng, tabsPresent) {
@@ -316,23 +318,91 @@ async function markPlaceListLink(page, gdid) {
   }, String(gdid)).catch(() => false)
 }
 
-function urlHasGdid(url, gdid) {
-  return new RegExp(`(?:place|entry/place)/${gdid}(?:\\D|$)`).test(String(url || ''))
+function urlIsPlaceHome(url, gdid) {
+  try {
+    const { protocol, hostname, pathname } = new URL(url)
+    const match = pathname.match(/\/place\/(\d+)(?:\/home)?\/?$/)
+    return protocol === 'https:' && /(^|\.)naver\.com$/.test(hostname) && match?.[1] === String(gdid)
+  } catch {
+    return false
+  }
 }
 
-/** 상세 홈만 인정. /photo·/review 랜딩은 실패. */
-function urlIsPlaceHome(url, gdid) {
-  const u = String(url || '')
-  if (!urlHasGdid(u, gdid)) return false
-  if (/\/place\/\d+\/(?:photo|review)(?:\?|$|\/)/i.test(u)) return false
-  return true
+async function boundedCheck(task) {
+  let timer
+  try {
+    return await Promise.race([
+      task,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), 6000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function checkFailure(error, fallback) {
+  const timedOut = error?.name === 'TimeoutError' || /timeout|timed out/i.test(error?.message || '')
+  return { ok: false, reason: timedOut ? 'timeout' : fallback }
+}
+
+async function verifyDetail(page, gdid) {
+  if (!urlIsPlaceHome(page.url(), gdid)) return { ok: false, reason: 'wrong_page' }
+  if (await pageLooksBlocked(page)) return { ok: false, reason: 'blocked' }
+  const visible = await boundedCheck(page.evaluate(() => {
+    const hasText = (root, selector) => [...root.querySelectorAll(selector)].some((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible' &&
+        Boolean(el.innerText?.trim())
+    })
+    return [...document.querySelectorAll('main, [role="main"], article')].some((root) =>
+      !root.closest('[aria-busy="true"], [aria-hidden="true"]') &&
+      hasText(root, 'h1, h2, [role="heading"], [itemprop="name"]') &&
+      hasText(root, 'address, [itemprop="address"], [itemprop="telephone"], a[href^="tel:"]'))
+  }))
+  return visible && urlIsPlaceHome(page.url(), gdid)
+    ? { ok: true }
+    : { ok: false, reason: 'detail_unverified' }
+}
+
+export async function verifyPlaceEntry(page, gdid) {
+  try {
+    await page.waitForURL((url) => urlIsPlaceHome(url, gdid), { timeout: 20000 })
+    await page.waitForLoadState('domcontentloaded', { timeout: 15000 })
+    return await verifyDetail(page, gdid)
+  } catch (error) {
+    return checkFailure(error, 'load_failed')
+  }
+}
+
+export async function mobileTabsAfterRecovery(page, gdid, alive) {
+  if (!alive) return { ok: false, reason: 'recovery_failed' }
+  try {
+    const detail = await verifyDetail(page, gdid)
+    if (!detail.ok) return detail
+    const tabs = await boundedCheck(page.$$eval('a[href*="/place/"]', (as, id) => {
+      const names = new Set()
+      for (const a of as) {
+        const m = a.pathname.match(/\/place\/(\d+)\/([a-z]+)\/?$/)
+        if (m?.[1] === id) names.add(m[2])
+      }
+      return [...names]
+    }, String(gdid)))
+    if (!tabs?.includes('home') || !urlIsPlaceHome(page.url(), gdid)) {
+      return { ok: false, reason: 'tabs_unverified' }
+    }
+    return { ok: true, tabs }
+  } catch (error) {
+    return checkFailure(error, 'tabs_unverified')
+  }
 }
 
 /** 목록 카드 실클릭 → 상세. goto 금지. 목표 gdid 홈만 인정(/photo 거부). gdid 링크만 OS 마우스, 한 번에 하나. */
 async function clickPlaceFromList(human, page, gdid, note, pid) {
   if (!(await markPlaceListLink(page, gdid))) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 링크 없음`, true)
-    return false
+    return { ok: false, reason: 'link_missing' }
   }
   // 클릭 직전에 광고·썸네일 아닌지 한 번 더
   const safe = await page.evaluate(() => {
@@ -347,27 +417,25 @@ async function clickPlaceFromList(human, page, gdid, note, pid) {
   }).catch(() => false)
   if (!safe) {
     note?.(`목록 클릭 실패 · gdid ${gdid} 광고/사진 링크`, true)
-    return false
+    return { ok: false, reason: 'link_rejected' }
   }
   let ok = false
   if (pid) {
     ok = await osClickSelector(page, '[data-mma-hit="1"]', pid)
     if (ok) note?.(`목록 OS클릭 · gdid ${gdid}`, false)
   }
-  if (!ok) ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
+  if (!ok) {
+    try {
+      ok = await human.click('[data-mma-hit="1"]', { waitForSelector: 8000 })
+    } catch (error) {
+      return checkFailure(error, 'click_failed')
+    }
+  }
   if (!ok) {
     note?.(`목록 클릭 실패 · gdid ${gdid}`, true)
-    return false
+    return { ok: false, reason: 'click_failed' }
   }
-  await page.waitForURL((u) => urlIsPlaceHome(u, gdid), { timeout: 20000 }).catch(() => {})
-  await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
-  if (await escapeAderOrError(page, note)) return false
-  if (!urlIsPlaceHome(page.url(), gdid)) {
-    note?.(`잘못된 플레이스 · 기대 ${gdid} · ${page.url()}`, true)
-    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
-    return false
-  }
-  return true
+  return verifyPlaceEntry(page, gdid)
 }
 
 /** 상세 진입 직후 배너·동의 닫기 (녹음: 나중에 할게요 / 30일 보지 않기). */
@@ -1098,11 +1166,17 @@ export async function warm(params, api) {
   const page = context.pages()[0] || (await context.newPage())
   await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
-  const routes = await installWarmRoutes(page, { allowImages, traffic })
+  const routeDebug = process.env.MMA_DEBUG_ROUTES === '1' && process.env.MMA_DATA_DIR ? [] : null
+  const routes = await installWarmRoutes(page, {
+    allowImages, traffic,
+    blockedTypes: warm.blockedTypes ?? process.env.MMA_BLOCKED_TYPES?.split(',').map((t) => t.trim()),
+    debug: routeDebug ? (event) => {
+      if (routeDebug.length < 200) routeDebug.push(event)
+    } : undefined,
+  })
   await blockAppLaunches(page)
   await installAppShield(page)
-  installNetErrorLog(page, note, { allowImages })
-  if (!allowImages) note('리소스 절약 · 이미지·영상·폰트·CSS 차단', false)
+  installNetErrorLog(page, note, routes)
   note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal)
@@ -1151,6 +1225,14 @@ export async function warm(params, api) {
     }
 
     const missed = [...targets]
+    const skipPlace = (gdid, stage, reason) => {
+      checkAbort(signal)
+      lastResult = 'skipped'
+      actions.push({
+        do: 'placeSkip', gdid, ui, stage, reason, counted_as_visit: false,
+      })
+      note(`플레이스 단계 중단 · ${gdid} · ${stage} · ${reason}`, false)
+    }
     let huntFails = 0
     if (targets.length && missed.length) {
       const left = hardStop - Date.now()
@@ -1211,36 +1293,24 @@ export async function warm(params, api) {
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'} · ${(hit.href || '').slice(0, 60)}`, false)
-        if (!(await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid))) {
-          huntFails++
-          note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
-          if (huntFails >= 5) break
-          await sleep(between(rng, 1200, 2500), signal)
-          continue
+        const entry = await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid)
+        if (!entry.ok) {
+          skipPlace(hit.gdid, 'entry', entry.reason)
+          break
         }
-        note(`플레이스 URL 확인 · ${hit.gdid} · 로딩·집계 미확인 · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const home = page.url()
         await human.think(800, 1800)
         const taps = await mobilePlaceActions(human, page, rng, signal, note)
         actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
         note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
-        const alive = await recoverStuckPage(page, note, signal)
-        const tabsPresent = alive
-          ? await Promise.race([
-            page.$$eval('a[href*="/place/"]', (as, id) => {
-              const names = new Set()
-              for (const a of as) {
-                const m = a.href.match(new RegExp(`/place/${id}/([a-z]+)`))
-                if (m) names.add(m[1] === 'review' ? 'review' : m[1])
-              }
-              names.add('home')
-              return [...names]
-            }, hit.gdid),
-            sleep(6000, signal).then(() => null, () => null),
-          ])
-          : null
-        const visit = placeVisitList(rng, tabsPresent ?? ['home'])
+        const recovered = await mobileTabsAfterRecovery(page, hit.gdid, taps.alive)
+        if (!recovered.ok) {
+          skipPlace(hit.gdid, 'recovery', recovered.reason)
+          break
+        }
+        const tabsPresent = recovered.tabs
+        const visit = placeVisitList(rng, tabsPresent)
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
@@ -1265,10 +1335,10 @@ export async function warm(params, api) {
           tabsVisited.push(tab)
           await human.read(lo, hi)
         }
-        note(`플레이스 둘러보기 · ${tabsPresent ? tabsVisited.join(' · ') || '없음' : '탭 확인 불가'}`, false)
+        note(`플레이스 둘러보기 · ${tabsVisited.join(' · ') || '없음'}`, false)
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
-          entry: home, tabsPresent, tabsVisited: tabsPresent ? tabsVisited : [], tabsMissing,
+          entry: home, tabsPresent, tabsVisited, tabsMissing,
           call: taps.called, way: taps.way, query,
           rank: rankInfo.rank, listed: rankInfo.listed, page: rankInfo.page, pageSize: rankInfo.pageSize,
           ad: rankInfo.ad, adCount: rankInfo.adCount,
@@ -1338,14 +1408,11 @@ export async function warm(params, api) {
         if (hardStop - Date.now() < 90_000) hardStop = Date.now() + 120_000
         note(`목표 발견 · ${hit.gdid} · ${formatPlaceRankNote(rankInfo)} · ${query}`, false)
         note(`목록 클릭 시도 · ${hit.gdid} · ${hit.ad ? '광고카드' : '일반'}`, false)
-        if (!(await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid))) {
-          huntFails++
-          note(`목록 클릭 실패 누적 · ${huntFails}/5 · ${hit.gdid}`, true)
-          if (huntFails >= 5) break
-          await sleep(between(rng, 1200, 2500), signal)
-          continue
+        const entry = await clickPlaceFromList(human, page, hit.gdid, note, session.result?.pid)
+        if (!entry.ok) {
+          skipPlace(hit.gdid, 'entry', entry.reason)
+          break
         }
-        note(`플레이스 URL 확인 · ${hit.gdid} · 로딩·집계 미확인 · ${page.url().slice(0, 80)}`, false)
         await dismissPlacePopups(page)
         const entryUrl = page.url()
         await human.think(1200, 2800)
@@ -1395,12 +1462,6 @@ export async function warm(params, api) {
       }
     }
 
-    const ab = routes.aborted
-    note(
-      `차단 집계 · tracker ${ab.tracker}` +
-        (allowImages ? '' : ` · css ${ab.stylesheet} · img ${ab.image} · font ${ab.font} · media ${ab.media}`),
-      false,
-    )
     const cn = routes.cacheNote()
     trafficSnap = traffic.snapshot()
     note(
@@ -1426,6 +1487,12 @@ export async function warm(params, api) {
     if (weStarted) await api.stop({ profile }).catch(() => {})
     if (aborted) throw e
     throw e
+  } finally {
+    if (routeDebug) {
+      try {
+        writeFileSync(join(process.env.MMA_DATA_DIR, 'warm-routes.debug.json'), JSON.stringify(routeDebug))
+      } catch { /* 진단 파일 쓰기 실패는 실행 결과와 무관하다. */ }
+    }
   }
 
   if (weStarted) {

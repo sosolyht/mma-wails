@@ -25,14 +25,28 @@ function isHeavyType(t, url) {
   return t === 'script' || t === 'stylesheet' || t === 'font' || t === 'image' || t === 'media' || /\.wasm(?:\?|$)/i.test(url)
 }
 
-/** 마케팅 필수만 프록시. 나머지 GET → 캐시/직행(실패 시 heavy는 abort). */
-export async function installWarmRoutes(page, { allowImages, traffic }) {
-  const aborted = { image: 0, media: 0, font: 0, stylesheet: 0, tracker: 0 }
+const optionalTypes = ['image', 'media', 'font', 'stylesheet']
+
+export async function installWarmRoutes(page, { allowImages, traffic, blockedTypes, debug }) {
+  const selected = Array.isArray(blockedTypes) ? blockedTypes : allowImages ? [] : optionalTypes
+  const blocked = new Set(optionalTypes.filter((type) => selected.includes(type)))
+  const blocksType = (type) => blocked.has(type)
+  const aborted = new WeakSet()
   let cacheHits = 0
   let cachePeers = 0
   let cacheNetwork = 0
 
-  const fail = (route, heavy) => (heavy ? route.abort() : route.continue()).catch(() => {})
+  const abort = async (route, reason) => {
+    const req = route.request()
+    aborted.add(req)
+    await route.abort().catch(() => {})
+    if (debug) {
+      try {
+        debug({ type: req.resourceType(), origin: new URL(req.url()).origin, reason })
+      } catch { /* 진단 실패는 요청 처리 결과를 바꾸지 않는다. */ }
+    }
+  }
+  const fail = (route, heavy) => heavy ? abort(route, 'asset_error') : route.continue().catch(() => {})
   const fulfill = (route, url, body, contentType, tag, heavy) => {
     traffic?.markLocal?.(url)
     return route.fulfill({
@@ -51,17 +65,13 @@ export async function installWarmRoutes(page, { allowImages, traffic }) {
     const req = route.request()
     const t = req.resourceType()
     const url = req.url()
-    if (isTrackerUrl(url)) {
-      aborted.tracker++
-      return route.abort().catch(() => {})
-    }
-    if (!allowImages && (t === 'image' || t === 'media' || t === 'font' || t === 'stylesheet')) {
+    if (isTrackerUrl(url)) return abort(route, 'url_policy')
+    if (blocksType(t)) {
       // nlog/ntm/lcs/wcs 비콘(gif 등)은 유입 지표용 — 이미지 절약 대상에서 제외
       if ((t === 'image' || t === 'media') && mustProxyNaver(url, t)) {
         return route.continue().catch(() => {})
       }
-      aborted[t]++
-      return route.abort().catch(() => {})
+      return abort(route, 'resource_policy')
     }
     const method = req.method()
     if ((method !== 'GET' && method !== 'HEAD') || mustProxyNaver(url, t)) {
@@ -96,7 +106,8 @@ export async function installWarmRoutes(page, { allowImages, traffic }) {
   }).catch(() => {})
 
   return {
-    aborted,
+    blocksType,
+    wasBlocked: (req) => aborted.has(req),
     cacheNote: () => {
       const s = cacheStats()
       return { cacheHits, cachePeers, cacheNetwork, diskFiles: s.files, diskBytes: s.bytes, mem: s.mem }

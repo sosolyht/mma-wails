@@ -98,7 +98,8 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 
 ## 워밍 결과와 통계
 
-- `bridge/warm.js`의 URL 확인은 페이지 로딩이나 스마트플레이스 집계를 보증하지 않는다. 모바일에서 페이지가 응답하지 않거나 탭 조회가 시간 초과되면 `tabsPresent: null`, `tabsVisited: []`로 기록한다. 대체값 `home`은 방문 기록에 넣지 않는다.
+- `bridge/warm.js`는 상세 경로·문서 로딩·화면에 표시된 제목과 업체 정보를 모두 확인한다. 모바일은 복구 이후에도 동일한 상세 화면과 홈 탭을 재확인한다. 실패·시간 초과·미확인 시 `placeSkip`에 단계와 이유, `counted_as_visit: false`를 기록하고 대상 처리를 종료한다. 이때 `lastResult`는 `skipped`이며 해당 업체는 `targetsHit`에 추가하지 않는다. 이 검사는 스마트플레이스 집계를 보증하지 않는다.
+- `bridge/warm-routes.js`의 선택적 차단은 `warm.blockedTypes` 또는 브리지 환경 변수 `MMA_BLOCKED_TYPES`(쉼표로 구분한 `image,media,font,stylesheet`)로 제한한다. 미지정 시 기존 이미지 설정을 따른다. 별도 URL 정책은 그대로 적용한다. `bridge/net-diag.js`는 실제로 차단한 요청만 일반 오류 로그에서 제외한다. `MMA_DEBUG_ROUTES=1`이면 마지막 종료 세션의 차단 기록을 최대 200건까지 `%AppData%\mma\warm-routes.debug.json`에 덮어쓴다. 유형·출처·사유만 저장하며 경로·쿼리는 제외한다.
 - 프로필 설정과 `warm:progress`의 `actionCount`는 검색·실패·건너뛰기를 포함한 동작 수다. 이전 `visits` 값은 다음 결과 저장 때 제거한다. 기존 활동 로그는 소급 변경하지 않는다.
 - `warmup.go`는 `targetsHit`를 세션 보고서에 남은 대상 URL 기록으로만 표시한다. `WarmSheet`의 `완료`는 실행 종료를 뜻하며 완료 상태의 툴팁과 활동 로그에 같은 요약을 표시한다. 네이버 측 유입 수는 조회하지 않으므로 0이나 성공으로 추정하지 않는다.
 - `writeWarmLog`는 `place` 동작 사본에 `warmup_visit.go`의 로컬 판정을 기록한다. `EvaluateVisitAttempt`는 문서 상태와 오류를 `normal`, `blocked`, `timeout`, `redirect`, `failed`로 분류하며 `normal`만 `counted_as_visit=true`다. 기존 로그 형식에서는 시간 초과를 `failed`로 쓰고 `document_status`·`document_error`를 보존한다. 문서 정보가 없으면 `unknown`이며 방문으로 세지 않는다.
