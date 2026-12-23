@@ -32,14 +32,34 @@ test('상세 내용이 없거나 다른 경로에 ID만 있으면 미확인', as
   assert.equal((await warm.verifyPlaceEntry(pageStub(), '123')).ok, true)
 })
 
+test('모바일 상세는 헤더 업체명과 전화번호가 보이면 확인한다', async (t) => {
+  const box = () => ({ width: 40, height: 20 })
+  const heading = { innerText: '업체', getBoundingClientRect: box, closest: () => null }
+  const tel = { innerText: '전화', getBoundingClientRect: box, closest: () => null }
+  const main = { closest: () => null, querySelectorAll: () => [] }
+  globalThis.document = {
+    querySelectorAll: (selector) => {
+      if (selector.includes('main')) return [main]
+      if (selector.includes('tel:')) return [tel]
+      if (selector.includes('h1')) return [heading]
+      return []
+    },
+  }
+  globalThis.getComputedStyle = () => ({ visibility: 'visible' })
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.getComputedStyle
+  })
+  const page = pageStub({ evaluate: async (fn) => fn() })
+  assert.equal((await warm.verifyPlaceEntry(page, '123')).ok, true)
+})
+
 test('가려진 업체 정보와 빈 제목은 렌더 확인에서 제외한다', async (t) => {
-  const heading = { innerText: '테스트', getBoundingClientRect: () => ({ width: 40, height: 20 }) }
+  const heading = { innerText: '테스트', getBoundingClientRect: () => ({ width: 40, height: 20 }), closest: () => null }
   const address = { ...heading, innerText: '주소', visibility: 'hidden' }
-  const root = {
-    closest: () => null,
+  globalThis.document = {
     querySelectorAll: (selector) => selector.includes('address') ? [address] : [heading],
   }
-  globalThis.document = { querySelectorAll: () => [root] }
   globalThis.getComputedStyle = (el) => ({ visibility: el.visibility ?? 'visible' })
   t.after(() => {
     delete globalThis.document

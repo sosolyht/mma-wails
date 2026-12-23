@@ -351,15 +351,15 @@ async function verifyDetail(page, gdid) {
   if (!urlIsPlaceHome(page.url(), gdid)) return { ok: false, reason: 'wrong_page' }
   if (await pageLooksBlocked(page)) return { ok: false, reason: 'blocked' }
   const visible = await boundedCheck(page.evaluate(() => {
-    const hasText = (root, selector) => [...root.querySelectorAll(selector)].some((el) => {
+    const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => {
+      if (el.closest?.('[aria-busy="true"], [aria-hidden="true"]')) return false
       const rect = el.getBoundingClientRect()
       return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible' &&
         Boolean(el.innerText?.trim())
     })
-    return [...document.querySelectorAll('main, [role="main"], article')].some((root) =>
-      !root.closest('[aria-busy="true"], [aria-hidden="true"]') &&
-      hasText(root, 'h1, h2, [role="heading"], [itemprop="name"]') &&
-      hasText(root, 'address, [itemprop="address"], [itemprop="telephone"], a[href^="tel:"]'))
+    // 모바일 업체명 h1은 main 밖 헤더에 있다
+    return shown('h1, h2, [role="heading"], [itemprop="name"]') &&
+      shown('address, [itemprop="address"], [itemprop="telephone"], a[href^="tel:"]')
   }))
   return visible && urlIsPlaceHome(page.url(), gdid)
     ? { ok: true }
