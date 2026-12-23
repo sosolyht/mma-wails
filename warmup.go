@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -105,11 +106,13 @@ func (a *App) ClearTrafficLogs() error {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && first == nil {
-			first = err
-		} else {
-			n++
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
 		}
+		n++
 	}
 	if first != nil {
 		return first
@@ -201,15 +204,20 @@ func warmLogsDir() string {
 }
 
 func writeWarmLog(r WarmReport) error {
-	if err := os.MkdirAll(warmLogsDir(), 0o700); err != nil {
+	dir := warmLogsDir()
+	r.Actions = slices.Clone(r.Actions)
+	for i, action := range r.Actions {
+		r.Actions[i] = visitLogAction(action)
+	}
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return fmt.Errorf("워밍 로그 직렬화: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	name := fmt.Sprintf("%s-%s.json", time.Now().Format("20060102-150405"), sanitizeFile(r.Profile))
-	data, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(warmLogsDir(), name), data, 0o600)
+	return os.WriteFile(filepath.Join(dir, name), data, 0o600)
 }
 
 func sanitizeFile(s string) string {
