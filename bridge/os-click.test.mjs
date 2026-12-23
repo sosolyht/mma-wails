@@ -1,10 +1,15 @@
-import { windowClickPoint } from './os-click.js'
+import { viewClickPoint } from './os-click.js'
 
-const bounds = { width: 400, height: 800 }
-const vp = { width: 400, height: 740 }
-const box = { x: 20, y: 100, width: 200, height: 40 }
-const pt = windowClickPoint(bounds, vp, box, 0.5, 0.5)
-if (pt.x !== 120 || pt.y !== 180 || pt.w !== 400 || pt.h !== 800) {
-  throw new Error(`point ${JSON.stringify(pt)}`)
+const view = { left: 8, top: 87, width: 412, height: 892 }
+const near = viewClickPoint(view, 981, 2122, 130, 144)
+const far = viewClickPoint(view, 981, 2122, 490, 824)
+if (!near || Math.round(near.x) !== 63 || Math.round(near.y) !== 148) {
+  throw new Error(`near ${JSON.stringify(near)}`)
+}
+if (!far || Math.round(far.x) !== 214 || Math.round(far.y) !== 433) {
+  throw new Error(`far ${JSON.stringify(far)}`)
+}
+if (viewClickPoint(null, 981, 2122, 130, 144) !== null) {
+  throw new Error('missing view')
 }
 console.log('ok')

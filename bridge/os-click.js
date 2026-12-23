@@ -9,15 +9,12 @@ export function withOsClick(fn) {
   return run
 }
 
-/** 창 DIP 좌표. bounds·viewport·box는 같은 CSS/DIP 단위. */
-export function windowClickPoint(bounds, vp, box, fx = 0.5, fy = 0.5) {
-  const chromeTop = Math.max(0, (bounds.height || 0) - (vp.height || 0))
-  const chromeLeft = Math.max(0, ((bounds.width || 0) - (vp.width || 0)) / 2)
+/** CSS 좌표를 페이지가 실제로 그려진 화면 영역으로 옮긴다. */
+export function viewClickPoint(view, cssW, cssH, cssX, cssY) {
+  if (!view || !(cssW > 0) || !(cssH > 0) || !(view.width > 0) || !(view.height > 0)) return null
   return {
-    x: chromeLeft + box.x + box.width * fx,
-    y: chromeTop + box.y + box.height * fy,
-    w: bounds.width,
-    h: bounds.height,
+    x: view.left + cssX * view.width / cssW,
+    y: view.top + cssY * view.height / cssH,
   }
 }
 
@@ -76,6 +73,8 @@ public class OsClick {
     }
     return set;
   }
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lp);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder name, int max);
   static IntPtr Find(uint root) {
     var pids = Tree(root);
     IntPtr best = IntPtr.Zero;
@@ -92,6 +91,34 @@ public class OsClick {
     }, IntPtr.Zero);
     return best;
   }
+  static IntPtr FindView(IntPtr parent) {
+    IntPtr best = IntPtr.Zero;
+    int bestArea = 0;
+    EnumChildWindows(parent, (h, lp) => {
+      if (!IsWindowVisible(h)) return true;
+      var name = new System.Text.StringBuilder(128);
+      GetClassName(h, name, 128);
+      if (name.ToString() != "Chrome_RenderWidgetHostHWND") return true;
+      RECT r;
+      if (!GetWindowRect(h, out r)) return true;
+      int area = Math.Max(0, r.R - r.L) * Math.Max(0, r.B - r.T);
+      if (area > bestArea) { bestArea = area; best = h; }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+  public static string View(uint root) {
+    SetProcessDPIAware();
+    IntPtr h = Find(root);
+    if (h == IntPtr.Zero) return "no-window";
+    IntPtr view = FindView(h);
+    if (view == IntPtr.Zero) return "no-view";
+    RECT r;
+    if (!GetWindowRect(view, out r)) return "no-view";
+    int w = r.R - r.L, hgt = r.B - r.T;
+    if (w < 1 || hgt < 1) return "no-view";
+    return r.L + "," + r.T + "," + w + "," + hgt;
+  }
   static void Front(IntPtr h) {
     var fg = GetForegroundWindow();
     uint fgPid, targetPid;
@@ -106,7 +133,7 @@ public class OsClick {
     AttachThreadInput(self, fgTid, false);
     AttachThreadInput(self, targetTid, false);
   }
-  public static string Run(uint root, int dipX, int dipY, int dipW, int dipH, int click) {
+  public static string Run(uint root, int x, int y, int click) {
     SetProcessDPIAware();
     IntPtr h = Find(root);
     if (h == IntPtr.Zero) return "no-window";
@@ -118,12 +145,6 @@ public class OsClick {
     }
     if (click == 0) return GetForegroundWindow() == h ? "front" : "not-front";
     if (GetForegroundWindow() != h) return "not-front";
-    RECT wr;
-    GetWindowRect(h, out wr);
-    int pw = wr.R - wr.L, ph = wr.B - wr.T;
-    if (dipW < 1 || dipH < 1 || pw < 1 || ph < 1) return "bad-size";
-    int x = wr.L + (int)Math.Round(dipX * (double)pw / dipW);
-    int y = wr.T + (int)Math.Round(dipY * (double)ph / dipH);
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(50);
     mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
@@ -135,13 +156,11 @@ public class OsClick {
 "@
 `
 
-function runPs(pid, x, y, w, h, click) {
-  const n = (v) => Math.round(Number(v) || 0)
-  const cmd = `${PS}\n[OsClick]::Run(${n(pid)}, ${n(x)}, ${n(y)}, ${n(w)}, ${n(h)}, ${click ? 1 : 0})`
+function runPs(command) {
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-STA', '-Command', cmd],
+      ['-NoProfile', '-STA', '-Command', `${PS}\n${command}`],
       { windowsHide: true, timeout: 12000, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) reject(new Error(String(stderr || err.message || err).trim() || 'os-click'))
@@ -151,16 +170,16 @@ function runPs(pid, x, y, w, h, click) {
   })
 }
 
-async function windowBounds(page) {
-  const client = await page.context().newCDPSession(page)
-  try {
-    const { windowId } = await client.send('Browser.getWindowForTarget')
-    const { bounds } = await client.send('Browser.getWindowBounds', { windowId })
-    if (!bounds?.width || !bounds?.height) return null
-    return bounds
-  } finally {
-    await client.detach().catch(() => {})
-  }
+function runClick(pid, x, y, click) {
+  const n = (v) => Math.round(Number(v) || 0)
+  return runPs(`[OsClick]::Run(${n(pid)}, ${n(x)}, ${n(y)}, ${click ? 1 : 0})`)
+}
+
+async function pageView(pid) {
+  const raw = await runPs(`[OsClick]::View(${Math.round(Number(pid) || 0)})`).catch(() => '')
+  const parts = String(raw).split(',').map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null
+  return { left: parts[0], top: parts[1], width: parts[2], height: parts[3] }
 }
 
 /**
@@ -170,7 +189,7 @@ async function windowBounds(page) {
 export async function osClickSelector(page, selector, pid) {
   if (!pid || process.platform !== 'win32') return false
   return withOsClick(async () => {
-    const front = await runPs(pid, 0, 0, 1, 1, false).catch(() => '')
+    const front = await runClick(pid, 0, 0, false).catch(() => '')
     if (front !== 'front') return false
     await page.bringToFront().catch(() => {})
     const loc = page.locator(selector).first()
@@ -178,12 +197,13 @@ export async function osClickSelector(page, selector, pid) {
     const box = await loc.boundingBox().catch(() => null)
     if (!box || box.width < 2 || box.height < 2) return false
     const vp = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null)
-    const bounds = await windowBounds(page).catch(() => null)
-    if (!vp || !bounds) return false
+    const view = await pageView(pid)
+    if (!vp || !view) return false
     const fx = 0.32 + Math.random() * 0.36
     const fy = 0.32 + Math.random() * 0.36
-    const pt = windowClickPoint(bounds, vp, box, fx, fy)
-    const hit = await runPs(pid, pt.x, pt.y, pt.w, pt.h, true).catch(() => '')
+    const pt = viewClickPoint(view, vp.width, vp.height, box.x + box.width * fx, box.y + box.height * fy)
+    if (!pt || pt.x < view.left || pt.y < view.top || pt.x > view.left + view.width || pt.y > view.top + view.height) return false
+    const hit = await runClick(pid, pt.x, pt.y, true).catch(() => '')
     return hit === 'ok'
   })
 }
