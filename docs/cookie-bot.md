@@ -128,7 +128,7 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 | `minutesMin`, `minutesMax` | 한 세션 길이(분). 사이에서 무작위 | **4, 9** | 1~60 |
 | `wanderRatio` | 세션 중 둘러보기 비율(희망). **목표 gdid가 있으면** 헌트에 최소 ~2.5분·세션의 35%를 먼저 확보하고 나머지만 둘러보기. 목표 발견 후에는 진입 끝날 때까지 시계 연장 | 0.65 | 0.4~0.85 |
 | `stayMin`, `stayMax` | 글·업체 하나에 머무는 초 | 12, 55 | 5~300 |
-| `images` | 끄면 image/media/font/stylesheet 요청 abort(프록시 절약) | **끔** | |
+| `images` | 끄면 image/media/font abort. stylesheet는 허용 | **끔** | |
 | (내부) 프록시 | `mustProxyNaver`: HTML·ping·nlog/ntm/lcs/wcs·네이버 1st-party xhr/fetch. **캐시 안 함** | 항상 | |
 | (내부) 직행/캐시 | 그 외 GET은 Node 직행. 공개 CDN(pstatic/gstatic/wtm)만 디스크 캐시. 직행 실패 시 script 등은 **abort**(프록시 금지) | 항상 | |
 | (내부) abort | 광고·지도·에디터·쇼핑·페북/GTM·`help.pay.naver` | 항상 | |
@@ -328,9 +328,9 @@ AI 없음. 프로필마다 버릇(타자·스크롤·읽는 속도)을 한 번 �
 | 쓴 프록시 | `proxies.txt`에서 해당 줄을 **맨 아래**로 이동 (위에서부터 다시 소진) |
 | 프록시로 네이버조차 안 열림 | 시작 직후 probe 실패 → `프록시로 페이지를 열 수 없습니다` |
 | 전체실행/쿠키쌓기 시작 | 저장된 `proxies.txt`로 대상 프로필 프록시 강제 재배정·체크(모달: 프록시 갈아엎는중). 죽은 프록시는 최대 5회 교체 시도 |
-| Place 위치 권한 팝업 | `grantPermissions(geolocation)` + `setGeolocation`으로 자동 허용 (수동 클릭 불필요) |
-| 모바일 플레이스 home | **무조건** 전화 탭 → 8~13초 → 길찾기. `nmap`/`launchApp`/`tel`은 클릭만 하고 앱 실행·이동 차단(Chromium "앱 열기" 팝업 방지). Playwright 클릭이 끝나지 않아도 페이지가 그 요소의 click을 받았으면 성공. 이어서 홈을 읽고 사진 등 있는 탭을 연다 |
-| 휠이 끝나지 않음 | 2.5초 뒤 페이지 스크롤로 읽고 다음 탭으로 간다. 탭 클릭이 실패하면 링크를 직접 누른다 |
+| Place 위치 권한 팝업 | `grantPermissions(geolocation)` 자동 허용. 좌표는 프록시 geo 근처로 흩뿌림 |
+| 모바일 플레이스 home | **무조건** 전화 탭 → 8~13초 → 길찾기. `tel`/`nmap` href는 그대로 두고 preventDefault+route abort로 앱만 막음. Playwright 클릭이 끝나지 않아도 페이지가 그 요소의 click을 받았으면 성공. 이어서 홈을 읽고 사진 등 있는 탭을 연다 |
+| 휠이 끝나지 않음 | 2.5초 뒤 같은 제스처를 한 번 더 한다. 탭 클릭이 실패하면 터치/클릭으로 재시도 |
 | 세션 중지 | `쿠키 쌓기 중지`. 네트워크 기록 횟수를 연결 실패로 적지 않는다. 기한 초과는 Go가 `context deadline exceeded`로 남긴다 |
 | 캡차(검색) | 10분 쉬고 1회 재시도. 또 나오면 프로필 실패 |
 | 캡차·로그인(글/상세) | 그 페이지만 이탈 |

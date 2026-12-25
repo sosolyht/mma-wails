@@ -135,8 +135,31 @@ export function canDirectFetch(url) {
   return STATIC_PATH.test(p.path) || STATIC_DIR.test(p.path)
 }
 
+const PASS_HEADERS = [
+  'user-agent',
+  'accept',
+  'accept-language',
+  'sec-ch-ua',
+  'sec-ch-ua-mobile',
+  'sec-ch-ua-platform',
+  'sec-ch-ua-platform-version',
+]
+
+export function passthroughHeaders(headers = {}) {
+  const src = {}
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (v) src[String(k).toLowerCase()] = v
+  }
+  const out = {}
+  for (const k of PASS_HEADERS) {
+    if (src[k]) out[k] = src[k]
+  }
+  if (!out.accept) out.accept = '*/*'
+  return out
+}
+
 /** 브라우저 프록시 우회. 실패 시 null. */
-export async function fetchAssetDirect(url, timeoutMs = 45000) {
+export async function fetchAssetDirect(url, timeoutMs = 45000, headers = {}) {
   if (!canDirectFetch(url)) return null
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), timeoutMs)
@@ -145,11 +168,7 @@ export async function fetchAssetDirect(url, timeoutMs = 45000) {
       method: 'GET',
       redirect: 'follow',
       signal: ac.signal,
-      headers: {
-        accept: '*/*',
-        'user-agent':
-          'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-      },
+      headers: passthroughHeaders(headers),
     })
     if (!(res.status >= 200 && res.status < 400)) return null
     const buf = Buffer.from(await res.arrayBuffer())

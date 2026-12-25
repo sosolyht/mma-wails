@@ -4,13 +4,20 @@ import http from 'node:http'
 const ENDPOINTS = [
   {
     host: 'ip-api.com',
-    path: '/json/?fields=status,message,country,countryCode,city,timezone,query',
-    read: (j) => (j.status === 'success' ? { ip: j.query, countryCode: j.countryCode, country: j.country, city: j.city, timezone: j.timezone } : null),
+    path: '/json/?fields=status,message,country,countryCode,city,timezone,query,lat,lon',
+    read: (j) => (j.status === 'success' ? {
+      ip: j.query, countryCode: j.countryCode, country: j.country, city: j.city, timezone: j.timezone,
+      lat: Number(j.lat), lon: Number(j.lon),
+    } : null),
   },
   {
     host: 'ipinfo.io',
     path: '/json',
-    read: (j) => (j.ip ? { ip: j.ip, countryCode: j.country, country: j.country, city: j.city, timezone: j.timezone } : null),
+    read: (j) => {
+      if (!j.ip) return null
+      const [lat, lon] = String(j.loc || '').split(',').map(Number)
+      return { ip: j.ip, countryCode: j.country, country: j.country, city: j.city, timezone: j.timezone, lat, lon }
+    },
   },
 ]
 
@@ -50,6 +57,22 @@ export const canProbe = (proxyUrl) => {
     return new URL(proxyUrl).protocol === 'http:'
   } catch {
     return false
+  }
+}
+
+export function geoNear(geo, rng) {
+  const rawLat = geo?.lat ?? geo?.latitude
+  const rawLon = geo?.lon ?? geo?.lng ?? geo?.longitude
+  if (rawLat == null || rawLon == null || rawLat === '' || rawLon === '') return null
+  const lat = Number(rawLat)
+  const lon = Number(rawLon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  const roll = typeof rng === 'function' ? rng : Math.random
+  const jitter = (n) => n + (roll() - 0.5) * 0.04
+  return {
+    latitude: jitter(lat),
+    longitude: jitter(lon),
+    accuracy: 25 + roll() * 90,
   }
 }
 

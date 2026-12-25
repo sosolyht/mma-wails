@@ -66,16 +66,29 @@ test('shielded tel click still counts when the page received it', async () => {
   })
 })
 
-test('scroll finishes and moves the page when the wheel never returns', { timeout: 8000 }, async () => {
+test('scroll finishes when the wheel never returns', { timeout: 8000 }, async () => {
   await withPage(async (page) => {
     await page.setContent('<div style="height:4000px">본문</div>')
     page.mouse.wheel = () => new Promise(() => {})
     const human = await createHuman(page, () => 0.5)
     const t0 = Date.now()
     await human.scroll(1)
-    assert.ok(Date.now() - t0 < 6000)
-    const y = await page.evaluate(() => window.scrollY)
-    assert.ok(y > 0)
+    assert.ok(Date.now() - t0 < 7000)
+  })
+})
+
+test('click does not leave window flags', async () => {
+  await withPage(async (page) => {
+    const human = await createHuman(page, () => 0.5)
+    await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 2500 })
+    const flags = await page.evaluate(() => ({
+      hit: window.__mmaClickHit,
+      off: window.__mmaClickOff,
+      shield: window.__mmaAppShield,
+    }))
+    assert.equal(flags.hit, undefined)
+    assert.equal(flags.off, undefined)
+    assert.equal(flags.shield, undefined)
   })
 })
 

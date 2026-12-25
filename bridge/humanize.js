@@ -1,5 +1,6 @@
 // Persona-based human-like Playwright actions (ghost-cursor + timing/typos).
 import { createCursor } from 'ghost-cursor-playwright'
+import { touchSwipe, touchTap } from './touch.js'
 
 export function abortErr() {
   const e = new Error('중지됨')
@@ -24,6 +25,10 @@ export function sleep(ms, signal) {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+function isHandle(target) {
+  return !!(target && typeof target === 'object' && typeof target.evaluate === 'function' && typeof target.boundingBox === 'function')
 }
 
 export function mulberry32(a) {
@@ -217,7 +222,8 @@ export function rollPersona(rng) {
  * @param {() => number} rng
  * @param {AbortSignal} [signal]
  */
-export async function createHuman(page, rng, signal) {
+export async function createHuman(page, rng, signal, opts = {}) {
+  const mobile = !!opts.mobile
   const persona = rollPersona(rng)
   const cursor = await createCursor(page, {
     overshootSpread: persona.overshootSpread,
@@ -243,16 +249,23 @@ export async function createHuman(page, rng, signal) {
       if (style === 'flick') delta = up ? -between(rng, 120, 360) : between(rng, 180, 560)
       else if (style === 'skim') delta = up ? -between(rng, 60, 160) : between(rng, 280, 720)
       else delta = up ? -between(rng, 60, 180) : between(rng, 90, 320)
-      // Antibrow는 휠 Input 응답이 안 와서 mouse.wheel이 끝나지 않을 수 있다.
-      const wheeled = await Promise.race([
-        page.mouse.wheel(0, delta).then(() => true, () => false),
-        sleep(2500, signal).then(() => false),
-      ])
-      if (!wheeled) {
-        await Promise.race([
-          page.evaluate((dy) => { window.scrollBy(0, dy) }, delta).catch(() => {}),
-          sleep(2000, signal).then(() => {}),
+      if (mobile) {
+        const vp = page.viewportSize() || { width: 360, height: 640 }
+        const x = vp.width * (0.4 + rng() * 0.2)
+        const y = vp.height * 0.62
+        const ok = await touchSwipe(page, x, y, delta, signal)
+        if (!ok) await touchSwipe(page, x, y, delta, signal)
+      } else {
+        const wheeled = await Promise.race([
+          page.mouse.wheel(0, delta).then(() => true, () => false),
+          sleep(2500, signal).then(() => false),
         ])
+        if (!wheeled) {
+          await Promise.race([
+            page.mouse.wheel(0, delta).catch(() => {}),
+            sleep(2500, signal).then(() => {}),
+          ])
+        }
       }
       await sleep(between(rng, Math.round(200 * persona.paceMul), Math.round(950 * persona.paceMul)), signal)
       if (style === 'read' && rng() < 0.35) {
@@ -275,71 +288,74 @@ export async function createHuman(page, rng, signal) {
     await think()
   }
 
-  async function click(selector, opts = {}) {
+  async function click(target, opts = {}) {
     checkAbort(signal)
     const wait = opts.waitForSelector ?? 15000
     const noWaitAfter = opts.noWaitAfter === true
-    // Antibrow는 클릭이 페이지에 들어가도 Input 응답이 안 와서 Playwright가 끝나지 않는다.
-    await page.evaluate((sel) => {
-      window.__mmaClickHit = false
-      window.__mmaClickOff?.()
-      const on = (e) => {
-        const t = e.target
-        if (!(t instanceof Element)) return
-        try {
-          if (t.closest(sel)) window.__mmaClickHit = true
-        } catch {}
-      }
-      window.addEventListener('click', on, true)
-      window.__mmaClickOff = () => window.removeEventListener('click', on, true)
-    }, selector).catch(() => {})
+    const selector = typeof target === 'string' ? target : null
+    const loc = selector ? page.locator(selector).first() : null
+    const handle = isHandle(target)
+      ? target
+      : await loc?.elementHandle({ timeout: wait }).catch(() => null)
+    let saw = false
+    if (handle) {
+      handle.evaluate((el) => new Promise((resolve) => {
+        el.addEventListener('click', () => resolve(true), { capture: true, once: true })
+      })).then(() => { saw = true }, () => {})
+    }
     const before = page.url()
-    const landed = async () => {
-      if (page.url() !== before) return true
-      return Promise.race([
-        page.evaluate(() => window.__mmaClickHit === true).catch(() => false),
-        sleep(1200, signal).then(() => false),
-      ])
+    const landed = async () => page.url() !== before || saw
+    const tapBox = async () => {
+      const box = await handle?.boundingBox().catch(() => null)
+      if (!box || box.width < 2 || box.height < 2) return false
+      const x = box.x + box.width * (0.32 + rng() * 0.36)
+      const y = box.y + box.height * (0.32 + rng() * 0.36)
+      return touchTap(page, x, y, signal)
     }
     const run = async () => {
-      const loc = page.locator(selector).first()
-      // href="#" 펼침처럼 이동이 없는 클릭은 ghost의 page.click이 네비를 기다리다 멈춤
-      if (noWaitAfter) {
+      if (mobile) {
+        const ok = await tapBox()
+        if (ok) return true
+        if (!handle) return false
+        return handle.click({ timeout: wait, noWaitAfter: true }).then(() => true).catch(() => false)
+      }
+      if (selector && noWaitAfter) {
         try {
           await cursor.actions.move(selector, {
             paddingPercentage: between(rng, 10, 35),
             waitForSelector: wait,
             waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
           })
-        } catch {
-          /* 이동 실패해도 아래 클릭으로 시도 */
-        }
-        return loc
+        } catch { /* 이동 실패해도 아래 클릭으로 시도 */ }
+        return (loc || handle)
           .click({ timeout: wait, noWaitAfter: true })
           .then(() => true)
           .catch(() => false)
       }
-      try {
-        await cursor.actions.click(
-          {
-            target: selector,
-            waitBeforeClick: persona.clickHesitate,
-          },
-          {
-            paddingPercentage: between(rng, 10, 35),
-            waitForSelector: wait,
-            waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
-          },
-        )
-        return true
-      } catch {
-        return loc
-          .click({ timeout: wait, noWaitAfter })
-          .then(() => true)
-          .catch(() => false)
+      if (selector) {
+        try {
+          await cursor.actions.click(
+            {
+              target: selector,
+              waitBeforeClick: persona.clickHesitate,
+            },
+            {
+              paddingPercentage: between(rng, 10, 35),
+              waitForSelector: wait,
+              waitBeforeMove: [Math.round(80 * persona.paceMul), Math.round(500 * persona.paceMul)],
+            },
+          )
+          return true
+        } catch {
+          return loc
+            .click({ timeout: wait, noWaitAfter })
+            .then(() => true)
+            .catch(() => false)
+        }
       }
+      if (!handle) return false
+      return handle.click({ timeout: wait, noWaitAfter }).then(() => true).catch(() => false)
     }
-    // tel:/앱 스키마 클릭이 네비·OS 모달에 걸리면 무한대기 → 상한
     const cap = opts.timeoutMs ?? wait + 4000
     let ok = false
     let finished = false
@@ -363,13 +379,6 @@ export async function createHuman(page, rng, signal) {
       }
     }
     if (!ok && !finished) ok = await landed()
-    await Promise.race([
-      page.evaluate(() => {
-        window.__mmaClickOff?.()
-        window.__mmaClickOff = null
-      }).catch(() => {}),
-      sleep(2500, signal).then(() => {}),
-    ])
     if (ok) await think(120, 600)
     return ok
   }
@@ -378,7 +387,21 @@ export async function createHuman(page, rng, signal) {
     checkAbort(signal)
     await click(selector)
     const loc = page.locator(selector).first()
-    await loc.fill('').catch(() => {})
+    const current = await loc.inputValue().catch(() => '')
+    if (current) {
+      if (mobile) {
+        for (let i = 0; i < current.length + 1; i++) {
+          await page.keyboard.press('Backspace')
+          await sleep(between(rng, 40, 140), signal)
+        }
+      } else {
+        await page.keyboard.down('Control')
+        await page.keyboard.press('KeyA')
+        await page.keyboard.up('Control')
+        await sleep(between(rng, 40, 120), signal)
+        await page.keyboard.press('Backspace')
+      }
+    }
     await think(150, 500)
 
     const keyDelay = () => between(rng, persona.typeDelayMin, persona.typeDelayMax)
@@ -534,6 +557,7 @@ export async function createHuman(page, rng, signal) {
     persona,
     page,
     cursor,
+    mobile,
     think,
     scroll,
     arrive,

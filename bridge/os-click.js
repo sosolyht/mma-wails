@@ -35,7 +35,9 @@ public class OsClick {
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -133,7 +135,7 @@ public class OsClick {
     AttachThreadInput(self, fgTid, false);
     AttachThreadInput(self, targetTid, false);
   }
-  public static string Run(uint root, int x, int y, int click) {
+  public static string Run(uint root, int x, int y, int click, int holdMs, int steps) {
     SetProcessDPIAware();
     IntPtr h = Find(root);
     if (h == IntPtr.Zero) return "no-window";
@@ -145,10 +147,17 @@ public class OsClick {
     }
     if (click == 0) return GetForegroundWindow() == h ? "front" : "not-front";
     if (GetForegroundWindow() != h) return "not-front";
+    POINT cur;
+    if (!GetCursorPos(out cur)) { cur.X = x; cur.Y = y; }
+    int n = steps < 4 ? 8 : steps;
+    for (int i = 1; i <= n; i++) {
+      SetCursorPos(cur.X + (x - cur.X) * i / n, cur.Y + (y - cur.Y) * i / n);
+      System.Threading.Thread.Sleep(10 + (i % 8));
+    }
     SetCursorPos(x, y);
-    System.Threading.Thread.Sleep(50);
+    int hold = holdMs < 80 ? 80 : (holdMs > 180 ? 180 : holdMs);
     mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(45);
+    System.Threading.Thread.Sleep(hold);
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
     return "ok";
   }
@@ -170,9 +179,17 @@ function runPs(command) {
   })
 }
 
-function runClick(pid, x, y, click) {
+export function clickHoldMs(rng = Math.random) {
+  return 80 + Math.floor(rng() * 101)
+}
+
+export function clickPathSteps(rng = Math.random) {
+  return 8 + Math.floor(rng() * 9)
+}
+
+function runClick(pid, x, y, click, holdMs, steps) {
   const n = (v) => Math.round(Number(v) || 0)
-  return runPs(`[OsClick]::Run(${n(pid)}, ${n(x)}, ${n(y)}, ${click ? 1 : 0})`)
+  return runPs(`[OsClick]::Run(${n(pid)}, ${n(x)}, ${n(y)}, ${click ? 1 : 0}, ${n(holdMs || 120)}, ${n(steps || 10)})`)
 }
 
 async function pageView(pid) {
@@ -186,15 +203,14 @@ async function pageView(pid) {
  * 대상 창을 앞으로 가져온 뒤 요소를 실제 마우스로 한 번 누른다.
  * 헤드리스·창 없음·앞으로 못 가져오면 false.
  */
-export async function osClickSelector(page, selector, pid) {
-  if (!pid || process.platform !== 'win32') return false
+export async function osClickHandle(page, handle, pid) {
+  if (!pid || process.platform !== 'win32' || !handle) return false
   return withOsClick(async () => {
     const front = await runClick(pid, 0, 0, false).catch(() => '')
     if (front !== 'front') return false
     await page.bringToFront().catch(() => {})
-    const loc = page.locator(selector).first()
-    await loc.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {})
-    const box = await loc.boundingBox().catch(() => null)
+    await handle.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {})
+    const box = await handle.boundingBox().catch(() => null)
     if (!box || box.width < 2 || box.height < 2) return false
     const vp = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null)
     const view = await pageView(pid)
@@ -203,7 +219,19 @@ export async function osClickSelector(page, selector, pid) {
     const fy = 0.32 + Math.random() * 0.36
     const pt = viewClickPoint(view, vp.width, vp.height, box.x + box.width * fx, box.y + box.height * fy)
     if (!pt || pt.x < view.left || pt.y < view.top || pt.x > view.left + view.width || pt.y > view.top + view.height) return false
-    const hit = await runClick(pid, pt.x, pt.y, true).catch(() => '')
+    const hit = await runClick(pid, pt.x, pt.y, true, clickHoldMs(), clickPathSteps()).catch(() => '')
     return hit === 'ok'
   })
+}
+
+export async function osClickSelector(page, selector, pid) {
+  if (!pid || process.platform !== 'win32') return false
+  const loc = page.locator(selector).first()
+  const handle = await loc.elementHandle({ timeout: 5000 }).catch(() => null)
+  if (!handle) return false
+  try {
+    return await osClickHandle(page, handle, pid)
+  } finally {
+    await handle.dispose().catch(() => {})
+  }
 }

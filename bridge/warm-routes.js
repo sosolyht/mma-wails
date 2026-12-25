@@ -26,9 +26,10 @@ function isHeavyType(t, url) {
 }
 
 const optionalTypes = ['image', 'media', 'font', 'stylesheet']
+const defaultBlocked = ['image', 'media', 'font']
 
 export async function installWarmRoutes(page, { allowImages, traffic, blockedTypes, debug }) {
-  const selected = Array.isArray(blockedTypes) ? blockedTypes : allowImages ? [] : optionalTypes
+  const selected = Array.isArray(blockedTypes) ? blockedTypes : allowImages ? [] : defaultBlocked
   const blocked = new Set(optionalTypes.filter((type) => selected.includes(type)))
   const blocksType = (type) => blocked.has(type)
   const aborted = new WeakSet()
@@ -47,7 +48,7 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
     }
   }
   const fail = (route, heavy) => heavy ? abort(route, 'asset_error') : route.continue().catch(() => {})
-  const fulfill = (route, url, body, contentType, tag, heavy) => {
+  const fulfill = (route, url, body, contentType, heavy) => {
     traffic?.markLocal?.(url)
     return route.fulfill({
       status: 200,
@@ -56,7 +57,6 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
       headers: {
         'content-type': contentType,
         'cache-control': 'public, max-age=86400',
-        'x-mma-cache': tag,
       },
     }).catch(() => fail(route, heavy))
   }
@@ -73,6 +73,7 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
       }
       return abort(route, 'resource_policy')
     }
+    if (t === 'stylesheet') return route.continue().catch(() => {})
     const method = req.method()
     if ((method !== 'GET' && method !== 'HEAD') || mustProxyNaver(url, t)) {
       return route.continue().catch(() => {})
@@ -81,8 +82,9 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
     const heavy = isHeavyType(t, url)
     try {
       if (shouldCacheAsset(url, t)) {
+        const hdrs = req.headers()
         const got = await cacheGetOrLoad(url, async () => {
-          const direct = await fetchAssetDirect(url)
+          const direct = await fetchAssetDirect(url, 45000, hdrs)
           if (!direct?.body?.length) return null
           traffic?.addDirect?.(direct.body.length)
           return direct
@@ -92,14 +94,14 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
         else if (got.source === 'peer') cachePeers++
         else cacheNetwork++
         if (got.source === 'cache' || got.source === 'peer') traffic?.addCache?.(got.bytes)
-        return fulfill(route, url, got.body, got.contentType, got.source === 'network' ? 'MISS' : 'HIT', heavy)
+        return fulfill(route, url, got.body, got.contentType, heavy)
       }
 
-      const direct = await fetchAssetDirect(url)
+      const direct = await fetchAssetDirect(url, 45000, req.headers())
       if (!direct?.body?.length) return fail(route, heavy)
       traffic?.addDirect?.(direct.body.length)
       cacheNetwork++
-      return fulfill(route, url, direct.body, direct.contentType, 'DIRECT', heavy)
+      return fulfill(route, url, direct.body, direct.contentType, heavy)
     } catch {
       return fail(route, heavy)
     }

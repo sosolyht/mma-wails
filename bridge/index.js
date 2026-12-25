@@ -420,6 +420,8 @@ async function probe(url) {
     country: r.geo?.country ?? '',
     city: r.geo?.city ?? '',
     timezone: r.geo?.timezone ?? '',
+    lat: Number.isFinite(Number(r.geo?.lat)) ? Number(r.geo.lat) : undefined,
+    lon: Number.isFinite(Number(r.geo?.lon)) ? Number(r.geo.lon) : undefined,
     error: r.ok ? '' : r.error || '응답이 없습니다',
   }
 }
