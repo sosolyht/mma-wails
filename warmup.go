@@ -309,8 +309,8 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 }
 
 // defaultWarmLimit is how many browsers run at once. Antidetect's API does not
-// report its plan's limit, so .env's MMA_MAX_BROWSERS sets it.
-const defaultWarmLimit = 5
+// report its plan's limit. MMA_MAX_BROWSERS overrides this.
+const defaultWarmLimit = 1000
 
 func (a *App) warmLimit() (int, error) {
 	if v, err := strconv.Atoi(envValue(envDirs(), "MMA_MAX_BROWSERS")); err == nil && v >= 1 {

@@ -359,7 +359,7 @@ async function verifyDetail(page, gdid) {
     })
     // 모바일 업체명 h1은 main 밖 헤더에 있다
     return shown('h1, h2, [role="heading"], [itemprop="name"]') &&
-      shown('address, [itemprop="address"], [itemprop="telephone"], a[href^="tel:"]')
+      shown('address, [itemprop="address"], [itemprop="telephone"], a[href^="tel:"], a[data-mma-orig-href^="tel:"]')
   }))
   return visible && urlIsPlaceHome(page.url(), gdid)
     ? { ok: true }

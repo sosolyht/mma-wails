@@ -54,6 +54,26 @@ test('모바일 상세는 헤더 업체명과 전화번호가 보이면 확인�
   assert.equal((await warm.verifyPlaceEntry(page, '123')).ok, true)
 })
 
+test('방어막이 전화 주소를 바꿔도 원래 번호 링크가 보이면 상세로 확인한다', async (t) => {
+  const box = () => ({ width: 40, height: 20 })
+  const heading = { innerText: '업체', getBoundingClientRect: box, closest: () => null }
+  const tel = { innerText: '전화', getBoundingClientRect: box, closest: () => null }
+  globalThis.document = {
+    querySelectorAll: (selector) => {
+      if (selector.includes('h1')) return [heading]
+      if (selector.includes('data-mma-orig-href^="tel:"')) return [tel]
+      return []
+    },
+  }
+  globalThis.getComputedStyle = () => ({ visibility: 'visible' })
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.getComputedStyle
+  })
+  const page = pageStub({ evaluate: async (fn) => fn() })
+  assert.equal((await warm.verifyPlaceEntry(page, '123')).ok, true)
+})
+
 test('가려진 업체 정보와 빈 제목은 렌더 확인에서 제외한다', async (t) => {
   const heading = { innerText: '테스트', getBoundingClientRect: () => ({ width: 40, height: 20 }), closest: () => null }
   const address = { ...heading, innerText: '주소', visibility: 'hidden' }
