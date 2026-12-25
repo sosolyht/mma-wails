@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { touchSwipe, touchTap } from './touch.js'
 
-function fakePage(sent) {
+const require = createRequire(import.meta.url)
+const { chromium } = require('playwright-core')
+
+function fakePage(sent, viewport = { width: 360, height: 740 }) {
   return {
+    viewportSize: () => viewport,
     context: () => ({
       newCDPSession: async () => ({
         send: async (method, params) => {
@@ -12,6 +17,10 @@ function fakePage(sent) {
       }),
     }),
   }
+}
+
+function swipeYs(sent) {
+  return sent.flatMap((e) => (e.touchPoints || []).map((p) => p.y))
 }
 
 test('touchTap은 start 다음 end를 보낸다', async () => {
@@ -29,4 +38,88 @@ test('touchSwipe는 컨테이너를 스크롤하지 않고 터치 이동만 한�
   assert.equal(sent[0].type, 'touchStart')
   assert.ok(sent.some((e) => e.type === 'touchMove'))
   assert.equal(sent.at(-1).type, 'touchEnd')
+})
+
+test('touchSwipe 좌표는 화면 안에 머문다', async () => {
+  const sent = []
+  const vp = { width: 360, height: 740 }
+  assert.equal(await touchSwipe(fakePage(sent, vp), 180, 220, 1400, undefined, 2000), true)
+  const ys = swipeYs(sent)
+  assert.ok(ys.length >= 2)
+  assert.equal(ys.every((y) => y >= 1 && y <= vp.height - 1), true)
+})
+
+test('지도 위 목록보기를 누르면 목록이 열린다', async () => {
+  const { ensurePlaceListOpen } = await import('./warm.js')
+  const browser = await chromium.launch({
+    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true,
+  })
+  const ctx = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 740 },
+  })
+  const page = await ctx.newPage()
+  await page.setContent(`
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      #map { position: fixed; inset: 50px 0 80px; background: #cde; z-index: 2; }
+      #_list_scroll_container { height: 740px; overflow: auto; }
+      .pad { height: 2400px; padding-top: 680px; }
+      #open { position: fixed; left: 120px; top: 610px; width: 110px; height: 42px; z-index: 3; }
+    </style>
+    <div id="map"></div>
+    <a id="open" href="#">목록보기</a>
+    <div id="_list_scroll_container"><div class="pad">목록카드</div></div>
+    <script>
+      document.getElementById('open').addEventListener('click', (e) => {
+        e.preventDefault()
+        document.getElementById('map').remove()
+        document.getElementById('open').remove()
+      })
+    </script>
+  `)
+  try {
+    const covered = await page.evaluate(() => document.elementFromPoint(180, 360)?.id)
+    assert.equal(covered, 'map')
+    await ensurePlaceListOpen(page, undefined, true)
+    const open = await page.evaluate(() => ({
+      map: !!document.getElementById('map'),
+      hit: document.elementFromPoint(180, 360)?.closest('#_list_scroll_container') != null,
+    }))
+    assert.equal(open.map, false)
+    assert.equal(open.hit, true)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('모바일 목록 스와이프는 prevent_scroll 컨테이너를 내린다', async () => {
+  const browser = await chromium.launch({
+    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true,
+  })
+  const ctx = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 740 },
+  })
+  const page = await ctx.newPage()
+  await page.setContent(`
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      #_list_scroll_container { height: 740px; overflow: auto; }
+      .pad { height: 4000px; }
+    </style>
+    <div id="_list_scroll_container"><div class="pad">목록</div></div>
+  `)
+  try {
+    const before = await page.evaluate(() => document.querySelector('#_list_scroll_container').scrollTop)
+    assert.equal(await touchSwipe(page, 180, 220, 1400, undefined, 2500), true)
+    const after = await page.evaluate(() => document.querySelector('#_list_scroll_container').scrollTop)
+    assert.ok(after > before + 80, `scrollTop ${before} → ${after}`)
+  } finally {
+    await browser.close()
+  }
 })

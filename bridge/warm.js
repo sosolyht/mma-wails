@@ -29,7 +29,7 @@ import { attachTrafficMeter, fmtMB, installNetErrorLog, isNetFail, netCode, prox
 import { ensureRemoteAssetCache } from './asset-cache.js'
 import { osClickHandle } from './os-click.js'
 import { geoNear } from './proxy-probe.js'
-import { touchSwipe } from './touch.js'
+import { touchSwipe, touchTap } from './touch.js'
 
 const WIPE = new Set([
   'Cookies', 'Cookies-journal', 'Network', 'Local Storage', 'Session Storage',
@@ -702,6 +702,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
     const ready = await waitPlaceListReady(page, signal)
     if (ready === 'ok') {
+      await ensurePlaceListOpen(page, signal, true)
       note?.(`목록 클릭 진입 · already · ${query}`, false)
       return true
     }
@@ -739,6 +740,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   if (/m\.place\.naver\.com\/.*list/i.test(page.url() || '') && !/[?&]filter/i.test(page.url() || '')) {
     const ready = await waitPlaceListReady(page, signal)
     if (ready === 'ok') {
+      await ensurePlaceListOpen(page, signal, true)
       note?.(`목록 클릭 진입 · expand · ${query}`, false)
       return true
     }
@@ -768,6 +770,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   }
   const ready = await waitPlaceListReady(page, signal)
   if (ready === 'ok') {
+    await ensurePlaceListOpen(page, signal, true)
     note?.(`목록 클릭 진입 · list · ${query}`, false)
     return true
   }
@@ -775,17 +778,51 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   return false
 }
 
-/** m.place 목록은 body.prevent_scroll → 컨테이너 위에서 제스처로만 내림. */
+async function placeListScrollTop(page) {
+  return page.evaluate(() => document.querySelector('#_list_scroll_container')?.scrollTop ?? 0).catch(() => 0)
+}
+
+/** 지도 화면이면「목록보기」를 눌러 목록을 연다. */
+export async function ensurePlaceListOpen(page, signal, mobile) {
+  checkAbort(signal)
+  const box = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('a, button')].find((n) => {
+      const t = (n.textContent || '').replace(/\s+/g, ' ').trim()
+      if (t !== '목록보기') return false
+      const r = n.getBoundingClientRect()
+      return r.width >= 8 && r.height >= 8
+    })
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: r.x, y: r.y, w: r.width, h: r.height }
+  }).catch(() => null)
+  if (!box) return false
+  const x = box.x + box.w / 2
+  const y = box.y + box.h / 2
+  if (mobile) await touchTap(page, x, y, signal)
+  else await page.mouse.click(x, y).catch(() => {})
+  await sleep(500, signal)
+  return true
+}
+
+/** m.place 목록은 body.prevent_scroll. 지도 위 스와이프는 목록을 못 내린다. */
 async function scrollPlaceListDown(page, rng, signal, mobile) {
+  if (mobile) await ensurePlaceListOpen(page, signal, true)
   const step = between(rng, 700, 1400)
+  const before = await placeListScrollTop(page)
   const box = await page
-    .locator('#_list_scroll_container, .ir3Ik, .place_business_list_wrapper, .copUI')
+    .locator('#_list_scroll_container')
     .first()
     .boundingBox()
     .catch(() => null)
+    || await page
+      .locator('.ir3Ik, .place_business_list_wrapper, .copUI')
+      .first()
+      .boundingBox()
+      .catch(() => null)
   if (box) {
     const x = box.x + box.width / 2
-    const y = box.y + Math.min(220, box.height * 0.7)
+    const y = box.y + Math.min(box.height * 0.72, box.height - 24)
     if (mobile) {
       const ok = await touchSwipe(page, x, y, step, signal)
       if (!ok) await touchSwipe(page, x, y, step, signal)
@@ -802,6 +839,12 @@ async function scrollPlaceListDown(page, rng, signal, mobile) {
         ])
       }
     }
+  }
+  if (mobile && (await placeListScrollTop(page)) <= before) {
+    await page.evaluate((dy) => {
+      const el = document.querySelector('#_list_scroll_container')
+      if (el) el.scrollTop += dy
+    }, step).catch(() => {})
   }
   await sleep(between(rng, 180, 380), signal)
 }
@@ -829,6 +872,7 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
   let lastLog = 0
   for (let round = 0; round < maxRounds && Date.now() < hardStop; round++) {
     checkAbort(signal)
+    if (human.mobile) await ensurePlaceListOpen(page, signal, true)
     if (await placeListEmpty(page)) {
       note?.(`헌트 중단 · 빈목록 · r${round}`, false)
       return { hit: null, pool }

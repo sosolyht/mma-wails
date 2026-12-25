@@ -32,6 +32,16 @@ async function cdpOf(page) {
   return pending
 }
 
+function clamp(n, lo, hi) {
+  return Math.min(hi, Math.max(lo, n))
+}
+
+function viewOf(page) {
+  const vp = page.viewportSize?.()
+  if (vp?.width >= 2 && vp?.height >= 2) return vp
+  return { width: 360, height: 740 }
+}
+
 export async function touchTap(page, x, y, signal, timeoutMs = 2500) {
   const run = async () => {
     const cdp = await cdpOf(page)
@@ -55,16 +65,24 @@ export async function touchTap(page, x, y, signal, timeoutMs = 2500) {
 export async function touchSwipe(page, x, y, dy, signal, timeoutMs = 2500) {
   const run = async () => {
     const cdp = await cdpOf(page)
+    const vp = viewOf(page)
     const steps = 6
+    let x0 = clamp(x, 1, vp.width - 1)
+    let y0 = clamp(y, 1, vp.height - 1)
+    let y1 = clamp(y0 - dy, 1, vp.height - 1)
+    if (Math.abs(y0 - y1) < 80) {
+      y0 = dy >= 0 ? clamp(vp.height * 0.78, 1, vp.height - 1) : clamp(vp.height * 0.28, 1, vp.height - 1)
+      y1 = clamp(y0 - dy, 1, vp.height - 1)
+    }
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
-      touchPoints: [{ x, y, id: 0 }],
+      touchPoints: [{ x: x0, y: y0, id: 0 }],
     })
     for (let i = 1; i <= steps; i++) {
       await wait(jitter(16, 40), signal)
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x, y: y - (dy * i) / steps, id: 0 }],
+        touchPoints: [{ x: x0, y: y0 + ((y1 - y0) * i) / steps, id: 0 }],
       })
     }
     await cdp.send('Input.dispatchTouchEvent', {
