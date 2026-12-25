@@ -57,7 +57,7 @@ func writeFakeBridgeDeps(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 		ver := "0.0.1"
-		if name == "playwright-core" {
+		if name == "anti-detect-browser" {
 			ver = "3.4.0"
 		}
 		if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"version":"`+ver+`"}`), 0o600); err != nil {

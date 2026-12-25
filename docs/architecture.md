@@ -22,12 +22,12 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 |------|------|
 | `main.go` | 윈도우 옵션, 에셋 임베드, 앱 기동 |
 | `app.go` | Go ↔ frontend 바인딩 메서드 |
-| `antibrow.go` | Node 브리지 클라이언트 (목록·생성·수정·복제·내보내기·가져오기·프록시 확인·시작·정지·실시간 화면) |
+| `antibrow.go` | Node 브리지 클라이언트 (목록·생성·수정·복제·내보내기·가져오기·프록시 확인·시작·정지) |
 | `paid.go` / `bridge/paid.js` | 유료 기능: 요금제, Antibrow 프록시 |
 | `bridge/files.js` | 프로필 폴더의 기록(`profile.json`, `mma.json`) 읽고 쓰기 |
 | `profile_form.go` | 만들기·수정 폼 검사 (프록시 주소 해석) |
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
-| `credentials.go` | API 키 (.env 우선, 없으면 AppData) |
+| `credentials.go` | API 키 (`ANTIBROW_API_KEY`는 .env 우선, 없으면 서버 사본·AppData. 예전 `ANTIDETECT_API_KEY`는 다른 키가 없을 때만) |
 | `setup.go` | Node.js · Browser SDK(`npm`·ghost-cursor 포함) 설치. embed `package.json` 의존성 전부 있는지 검사 |
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |

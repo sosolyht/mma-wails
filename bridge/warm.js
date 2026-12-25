@@ -1,8 +1,14 @@
 // Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
-import { writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { recreateProfile } from './antidetect.js'
-import { proxyOf, readSettings, writeSettings } from './files.js'
+import {
+  defaultKernelVersion,
+  fetchRealDevice,
+  generatePersona,
+  readPersona,
+  writePersona,
+} from 'anti-detect-browser'
+import { dirOf, entryOf, proxyOf, readSettings, writeSettings } from './files.js'
 import {
   between,
   checkAbort,
@@ -30,6 +36,32 @@ const WIPE = new Set([
   'Web Data', 'Web Data-journal', 'Visited Links', 'Sessions', 'File System',
   'Service Worker', 'Site Characteristics Database', 'GCM Store',
 ])
+
+export function wipeBrowserData(profileDir) {
+  const def = join(profileDir, 'user-data', 'Default')
+  if (!existsSync(def)) return
+  for (const name of readdirSync(def)) {
+    if (WIPE.has(name)) {
+      rmSync(join(def, name), { recursive: true, force: true })
+    }
+  }
+}
+
+async function regenPersona(dir, key, settings) {
+  const old = readPersona(dir)
+  const android = old?.deviceType === 'android'
+  const kernel = String(old?.kernelVersion || defaultKernelVersion().version)
+  const real = !!settings.real || android
+  let init
+  if (real) {
+    if (!key) throw new Error('Antibrow API 키가 없어 지문을 다시 만들 수 없습니다')
+    const device = await fetchRealDevice({ os: android ? 'android' : 'windows', key })
+    init = { deviceType: android ? 'android' : 'desktop', device }
+  } else {
+    init = { deviceType: 'desktop', os: 'windows', hardware: 'generated' }
+  }
+  writePersona(dir, generatePersona(Number(kernel), kernel, init))
+}
 
 function regionKeywords(region) {
   return (region?.keywords || []).map(String).filter(Boolean)
@@ -1136,7 +1168,9 @@ export async function warm(params, api) {
   const wanderUntil = Date.now() + wanderMs
   let hardStop = Date.now() + totalMs
 
-  const device = readSettings(profile).device === 'android' ? 'android' : 'desktop'
+  const entry = entryOf(profile)
+  const persona = entry && readPersona(entry.dir)
+  const device = persona?.deviceType === 'android' ? 'android' : 'desktop'
   const ui = device === 'android' ? 'mobile' : 'pc'
 
   const startedAt = new Date().toISOString()
@@ -1151,7 +1185,7 @@ export async function warm(params, api) {
   }
   const session = api.sessions.get(profile)
   if (!session) throw new Error('프로필을 켤 수 없습니다')
-  const usingProxy = proxyHost(session.proxy || proxyOf(profile))
+  const usingProxy = proxyHost(session.proxy || proxyOf(entry))
   note(
     `쿠키 쌓기 시작 · 프록시 ${usingProxy} · ${ui}` +
       (targets.length
@@ -1502,15 +1536,16 @@ export async function warm(params, api) {
   // success only: wipe cookies/storage + new fingerprint
   if (lastResult === 'done') {
     try {
-      // 지문과 쿠키를 새로 시작하려면 같은 이름으로 프로필을 다시 만든다
-      await recreateProfile(key, profile)
-      const settings = readSettings(profile)
+      const dir = dirOf(profile)
+      wipeBrowserData(dir)
+      const settings = readSettings(dir)
+      await regenPersona(dir, key, settings)
       settings.warm = {
         ...(settings.warm || {}),
         resetAt: Math.floor(Date.now() / 1000),
-        reset: 'recreate',
+        reset: 'clean+persona+ip',
       }
-      writeSettings(profile, settings)
+      writeSettings(dir, settings)
       note('클린 + 지문 재생성 완료', false)
     } catch (e) {
       lastResult = 'resetFailed'
@@ -1523,7 +1558,8 @@ export async function warm(params, api) {
   const seconds = Math.max(1, Math.round((Date.now() - Date.parse(startedAt)) / 1000))
   const targetsMissed = targets.filter((t) => !targetsHit.includes(t))
   try {
-    const settings = readSettings(profile)
+    const dir = entry?.dir || dirOf(profile)
+    const settings = readSettings(dir)
     settings.warm = {
       ...(settings.warm || {}),
       seconds,
@@ -1533,7 +1569,7 @@ export async function warm(params, api) {
       lastResult,
     }
     delete settings.warm.visits
-    writeSettings(profile, settings)
+    writeSettings(dir, settings)
   } catch { /* best-effort */ }
 
   return {

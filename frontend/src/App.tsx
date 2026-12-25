@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Account, Activity, DeleteProfile, DuplicateProfile, Headless, PauseProfile, Profiles, ProxyLabels, Regions as ListRegions, ResumeProfile, SetHeadless, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
+import {Account, Activity, DeleteProfile, DuplicateProfile, ExportProfile, Headless, ImportProfile, PauseProfile, Profiles, ProxyLabels, Regions as ListRegions, ResumeProfile, SetHeadless, StartProfile, StopProfile, SystemUsage} from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {main} from '../wailsjs/go/models';
 import Card from './Card';
@@ -152,6 +152,27 @@ function App() {
         if (why) setError(names.length ? `${names.length}개를 만든 뒤 멈췄습니다: ${why}` : `빠른 생성 실패: ${why}`);
         else if (names.length === 1 && !dirty.current) show(names[0]);
         else if (names.length) setNotice(`${names.length}개를 만들었습니다`);
+    };
+    const exportProfile = (p: main.Profile) => run(p.uuid, '내보내기', async () => {
+        const path = await ExportProfile(p.uuid);
+        if (path) setNotice(`${p.name}을(를) 내보냈습니다: ${path}`);
+    });
+
+    const [importing, setImporting] = useState(false);
+    const importProfile = async () => {
+        clearMessages();
+        setImporting(true);
+        try {
+            const name = await ImportProfile();
+            if (name) {
+                setNotice(`${name}을(를) 가져왔습니다`);
+                await refreshProfiles();
+                go(name);
+            }
+        } catch (e) {
+            setError(`가져오기 실패: ${e}`);
+        }
+        setImporting(false);
     };
 
     // 삭제는 두 번 눌러야 지워진다
@@ -317,6 +338,8 @@ function App() {
                             <div className="pair-right">
                                 <QuickCreate profiles={profiles ?? []} proxies={proxies} disabled={!profiles}
                                              onStep={() => refreshProfiles().catch(() => {})} onDone={quickDone}/>
+                                <button className="square" disabled={importing || profiles === null} onClick={importProfile}
+                                        title=".fpprofile 파일 가져오기" aria-label="프로필 가져오기"><Icon name="import"/></button>
                             </div>
                         </div>
                         {!!shown.length && (
@@ -346,7 +369,7 @@ function App() {
                     </section>
 
                     <ProfileForm key={`${open}/${round}`} editing={open || undefined} profile={current} proxies={proxies}
-                                 paid={false} tab={tab} onTab={setTab}
+                                 paid={!!account && account.concurrency > 1} tab={tab} onTab={setTab}
                                  onDirty={(d) => {
                                      dirty.current = d;
                                  }}
@@ -366,6 +389,8 @@ function App() {
                                          )}
                                          <button className="act" disabled={busy[open]} onClick={() => duplicate(current)}
                                                  title="설정은 같고 지문과 브라우저 데이터는 새로 만듭니다">복제</button>
+                                         <button className="act" disabled={busy[open] || current.running} onClick={() => exportProfile(current)}
+                                                 title={current.running ? '정지한 뒤 내보낼 수 있습니다' : '쿠키·로그인·지문까지 파일 하나로 저장합니다'}>내보내기</button>
                                          <button className={confirming ? 'act warn' : 'act danger'} disabled={busy[open] || current.running}
                                                  title={current.running ? '정지한 뒤 삭제할 수 있습니다' : '쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다'}
                                                  onClick={() => remove(current)}>{confirming ? '삭제 확인' : '삭제'}</button>
@@ -377,7 +402,6 @@ function App() {
                 </div>
 
                 <WarmSheet target={warmTarget} profiles={profiles ?? []} regions={regionList}
-                           concurrencyLimit={account?.concurrency}
                            onClose={() => setWarmTarget(null)}
                            onBusy={setWarmBusy}
                            onRepeatActive={() => setWarmTarget((t) => t ?? {kind: 'all'})}

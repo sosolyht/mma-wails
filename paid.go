@@ -13,7 +13,7 @@ import (
 type Account struct {
 	Plan        string `json:"plan"`
 	ExpiresAt   string `json:"expiresAt"`
-	Concurrency int    `json:"concurrency"` // browsers at once; Antidetect does not say
+	Concurrency int    `json:"concurrency"` // browsers at once
 	Balance     *int   `json:"balance"`     // points left; nil until known
 }
 

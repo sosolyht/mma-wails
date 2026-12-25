@@ -114,14 +114,16 @@ export default function Settings({account, connection, headless, onMode}: {
             </div>
 
             <div className="setting">
-                <div><h2>Browser</h2><p className="hint">Antidetect 앱</p></div>
+                <div><h2>Browser</h2><p className="hint">Antibrow 계정</p></div>
                 <span className="state"><span className={`dot ${connection.dot}`}/>{connection.text}</span>
             </div>
             <dl className="facts">
-                <div><dt>포인트</dt><dd>{account?.balance != null ? `${account.balance.toLocaleString()}P` : '-'}</dd></div>
+                <div><dt>요금제</dt><dd>{account?.plan ? capitalize(account.plan) : '-'}</dd></div>
+                <div><dt>동시 실행</dt><dd>{account ? `${account.concurrency}개` : '-'}</dd></div>
+                <div><dt>만료일</dt><dd>{account?.expiresAt ? dateText(account.expiresAt) : '-'}</dd></div>
             </dl>
 
-            <KeyRow title="Antidetect API 키 (sk_…)" masked={key} onSave={async (k) => {
+            <KeyRow title="안티브라우저 API 키" masked={key} onSave={async (k) => {
                 try { await SetApiKey(k); } finally { ApiKeyMasked().then(setKey).catch(() => {}); }
             }}/>
             <KeyRow title="프록시 API 키" masked={proxyKey} onSave={async (k) => {

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "anti-detect-browser": "^3.4.0",
     "ghost-cursor-playwright": "^2.2.1",
     "playwright-core": "^1.60.0"
   }

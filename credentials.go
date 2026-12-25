@@ -7,27 +7,27 @@ import (
 	"strings"
 )
 
-// .env의 ANTIBROW_API_KEY를 먼저 보고, 없으면 AppData의 credentials.json을 읽는다.
+// .env의 ANTIBROW_API_KEY를 먼저 보고, 없으면 서버 사본, 그다음 AppData의 credentials.json을 읽는다.
 func loadAPIKey() string {
-	// 서버 사본에는 예전 Antibrow 키가 남아 있을 수 있어, .env 의 새 이름 키가 가장 먼저다.
 	if v := overrideKey(); v != "" {
 		return v
 	}
 	if v := loadCloud().Antibrow; v != "" {
 		return v
 	}
-	return loadLocalAPIKey()
+	if v := loadLocalAPIKey(); v != "" {
+		return v
+	}
+	return envValue(envDirs(), "ANTIDETECT_API_KEY")
 }
 
 // overrideKey 는 서버 사본보다 먼저 쓰는 키. 테스트는 작업 폴더의 .env 를 읽지 않게 바꿔 끼운다.
-var overrideKey = func() string { return envValue(envDirs(), "ANTIDETECT_API_KEY") }
+var overrideKey = func() string { return envValue(envDirs(), "ANTIBROW_API_KEY") }
 
 // loadLocalAPIKey 는 서버 사본을 빼고 이 PC에만 있는 키.
 func loadLocalAPIKey() string {
-	for _, name := range []string{"ANTIDETECT_API_KEY", "ANTIBROW_API_KEY"} {
-		if v := envValue(envDirs(), name); v != "" {
-			return v
-		}
+	if v := envValue(envDirs(), "ANTIBROW_API_KEY"); v != "" {
+		return v
 	}
 	return loadCredentialsFile(credentialsPath())
 }
