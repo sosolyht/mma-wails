@@ -21,6 +21,25 @@ async function withPage(fn) {
   }
 }
 
+async function withMobilePage(html, fn) {
+  const browser = await chromium.launch({
+    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true,
+  })
+  const ctx = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 740 },
+  })
+  const page = await ctx.newPage()
+  await page.setContent(html)
+  try {
+    await fn(page)
+  } finally {
+    await browser.close()
+  }
+}
+
 function hangClick(page, fireDomClick) {
   const wrap = (loc) => new Proxy(loc, {
     get(target, prop) {
@@ -98,5 +117,66 @@ test('click stays failed when Playwright hangs and the page got nothing', async 
     const human = await createHuman(page, () => 0.5)
     const ok = await human.click('#tap', { waitForSelector: 800, noWaitAfter: true, timeoutMs: 1200 })
     assert.equal(ok, false)
+  })
+})
+
+test('mobile click hits a still expand button', async () => {
+  await withMobilePage(`
+    <button id="tap" style="position:absolute;left:40px;top:200px;width:280px;height:40px">펼쳐서 더보기</button>
+    <script>
+      window.n = 0
+      document.getElementById('tap').addEventListener('click', () => { window.n++ })
+    </script>
+  `, async (page) => {
+    const human = await createHuman(page, () => 0.5, undefined, { mobile: true })
+    const ok = await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 2500 })
+    const n = await page.evaluate(() => window.n)
+    assert.equal(ok, true)
+    assert.equal(n, 1)
+  })
+})
+
+test('mobile click fails when the target never received the tap', async () => {
+  await withMobilePage(`
+    <button id="tap" style="position:absolute;left:40px;top:200px;width:280px;height:40px">펼쳐서 더보기</button>
+    <div id="cover" style="position:fixed;inset:0;z-index:9"></div>
+    <script>
+      window.n = 0
+      document.getElementById('tap').addEventListener('click', () => { window.n++ })
+    </script>
+  `, async (page) => {
+    const human = await createHuman(page, () => 0.5, undefined, { mobile: true })
+    const ok = await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 2500 })
+    const n = await page.evaluate(() => window.n)
+    assert.equal(n, 0)
+    assert.equal(ok, false)
+  })
+})
+
+test('mobile click waits until a moving expand button stops', async () => {
+  await withMobilePage(`
+    <button id="tap" style="position:absolute;left:40px;top:20px;width:280px;height:40px">펼쳐서 더보기</button>
+    <script>
+      window.n = 0
+      document.getElementById('tap').addEventListener('click', () => { window.n++ })
+    </script>
+  `, async (page) => {
+    const human = await createHuman(page, () => 0.5, undefined, { mobile: true })
+    await page.evaluate(() => {
+      const el = document.getElementById('tap')
+      const started = Date.now()
+      const id = setInterval(() => {
+        const shiftY = 20 + ((Date.now() - started) % 180)
+        el.style.top = shiftY + 'px'
+        if (Date.now() - started > 900) {
+          el.style.top = '212px'
+          clearInterval(id)
+        }
+      }, 16)
+    })
+    const ok = await human.click('#tap', { waitForSelector: 2000, noWaitAfter: true, timeoutMs: 4000 })
+    const n = await page.evaluate(() => window.n)
+    assert.equal(ok, true)
+    assert.equal(n, 1)
   })
 })

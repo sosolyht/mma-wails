@@ -711,8 +711,21 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   note?.(`펼침 후보 · ${(expanded?.cands || []).join(' | ') || '없음'}${expanded?.pick ? ` · 선택 ${expanded.pick}` : ''}`, false)
   if (expanded?.kind) {
     note?.(`펼쳐서 더보기 클릭 · ${query}`, false)
-    const ok = await clickMarkedList(human, page, note, signal, 'expand', expanded.pack)
+    let ok = await clickMarkedList(human, page, note, signal, 'expand', expanded.pack)
     await expanded.pack?.dispose?.().catch(() => {})
+    if (!ok) {
+      note?.(`펼쳐서 더보기 재시도 · ${query}`, false)
+      await sleep(400, signal)
+      if (await waitPlaceExpanded(page, signal, 1200)) {
+        ok = true
+      } else {
+        const again = await markPlaceListEntry(page, 'expand')
+        if (again?.kind) {
+          ok = await clickMarkedList(human, page, note, signal, 'expand', again.pack)
+        }
+        await again?.pack?.dispose?.().catch(() => {})
+      }
+    }
     if (!ok) {
       note?.(`펼쳐서 더보기 클릭 실패 · ${query} · ${(page.url() || '').slice(0, 70)}`, false)
       return false

@@ -299,25 +299,80 @@ export async function createHuman(page, rng, signal, opts = {}) {
       : await loc?.elementHandle({ timeout: wait }).catch(() => null)
     let saw = false
     if (handle) {
-      handle.evaluate((el) => new Promise((resolve) => {
-        el.addEventListener('click', () => resolve(true), { capture: true, once: true })
-      })).then(() => { saw = true }, () => {})
+      await handle.evaluate((el) => {
+        el.__mmaSawClick = new Promise((resolve) => {
+          el.addEventListener('click', () => resolve(true), { capture: true, once: true })
+        })
+      }).catch(() => {})
+      handle.evaluate((el) => el.__mmaSawClick).then(() => { saw = true }, () => {})
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw
+    const waitStableBox = async () => {
+      let prev = null
+      let same = 0
+      const end = Date.now() + Math.min(wait, 2500)
+      while (Date.now() < end) {
+        checkAbort(signal)
+        const box = await handle?.boundingBox().catch(() => null)
+        if (box && box.width >= 2 && box.height >= 2) {
+          if (
+            prev
+            && Math.abs(box.x - prev.x) < 1
+            && Math.abs(box.y - prev.y) < 1
+            && Math.abs(box.width - prev.width) < 1
+            && Math.abs(box.height - prev.height) < 1
+          ) {
+            same += 1
+            if (same >= 2) return box
+          } else {
+            same = 0
+          }
+          prev = box
+        }
+        await sleep(50, signal)
+      }
+      return prev
+    }
     const tapBox = async () => {
-      const box = await handle?.boundingBox().catch(() => null)
+      const box = await waitStableBox()
       if (!box || box.width < 2 || box.height < 2) return false
-      const x = box.x + box.width * (0.32 + rng() * 0.36)
-      const y = box.y + box.height * (0.32 + rng() * 0.36)
+      const vp = page.viewportSize()
+        || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => ({ width: 360, height: 640 }))
+      const left = Math.max(box.x, 1)
+      const top = Math.max(box.y, 1)
+      const right = Math.min(box.x + box.width, vp.width - 1)
+      const bottom = Math.min(box.y + box.height, vp.height - 1)
+      if (right - left < 2 || bottom - top < 2) return false
+      const x = left + (right - left) * (0.32 + rng() * 0.36)
+      const y = top + (bottom - top) * (0.32 + rng() * 0.36)
+      const hittable = await handle.evaluate((el, pt) => {
+        const n = document.elementFromPoint(pt.x, pt.y)
+        return !!(n && (n === el || el.contains(n)))
+      }, { x, y }).catch(() => false)
+      if (!hittable) {
+        await handle.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {})
+        return false
+      }
       return touchTap(page, x, y, signal)
     }
     const run = async () => {
       if (mobile) {
-        const ok = await tapBox()
-        if (ok) return true
         if (!handle) return false
-        return handle.click({ timeout: wait, noWaitAfter: true }).then(() => true).catch(() => false)
+        for (let i = 0; i < 3; i++) {
+          const tapped = await tapBox()
+          if (tapped || await landed()) {
+            const until = Date.now() + 700
+            while (Date.now() < until) {
+              if (await landed()) return true
+              await sleep(40, signal)
+            }
+          } else {
+            await sleep(80, signal)
+          }
+        }
+        await handle.click({ timeout: Math.min(wait, 4000), noWaitAfter: true }).catch(() => {})
+        return landed()
       }
       if (selector && noWaitAfter) {
         try {
