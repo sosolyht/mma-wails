@@ -73,7 +73,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - Antibrow 프로필 목록·생성·삭제는 SDK가 한다. LD 프로필은 `%AppData%\mma\ld-profiles.json`에 두고 같은 목록에 합친다. 목록은 3초마다 다시 읽는다. 병무청은 시작 방식·연결 방식·작업 방식을 `state.json`에 저장한다 (`antibrow.go`, `bridge/`, `store.go`, `ldprofiles.go`)
   - 생성: `getProfileDir` + `loadOrGeneratePersona` (폴더와 지문을 바로 만든다)
   - 삭제: 꺼진 프로필만. 폴더를 지우고, 클라우드 프로필이면 `deleteProfile`도 호출
-- 빠른 생성 (`quick.go`, `QuickCreate.tsx`): 윈도우·안드로이드·LDPlayer를 각각 20개까지 하나씩 만든다. 이름은 `윈도우 복제#1`, `안드로이드 복제#1`, `LD 복제#1`처럼 종류마다 비어 있는 첫 번호. Antibrow 지문은 실제 기기에서 무작위로 받는다. LD는 프록시 자동 배정을 쓰지 않고, 만들 때 인스턴스와 기종·MAC·IMEI·Android ID·해상도를 넣는다
+- 빠른 생성 (`quick.go`, `QuickCreate.tsx`): 윈도우·안드로이드·LDPlayer를 각각 20개까지 하나씩 만든다. 이름은 `윈도우 복제#1`, `안드로이드 복제#1`, `LD 복제#1`처럼 종류마다 비어 있는 첫 번호. Antibrow 지문은 실제 기기에서 무작위로 받는다. LD는 프록시 자동 배정을 쓰지 않고, 만들 때 인스턴스와 기종·MAC·IMEI·Android ID·해상도를 넣는다. `ldconsole add`는 인스턴스를 만들고도 0이 아닌 종료 코드를 줄 수 있어, 목록에 이름이 있으면 성공으로 본다
   - 프록시 자동 배정은 어떤 프로필도 쓰지 않는 것만 넣는다(켜져 있는 프로필은 지금 쓰는 것과 다음 시작에 쓸 것 모두). 모자라면 겹쳐 넣지 않고 만들지 않는다
   - 중간에 실패하거나 중지하면 만든 것은 남는다
 - 이름 변경: 꺼진 프로필만. SDK 프로필 기록(`profile.json`)의 이름을 바꾸고, 클라우드 프로필이면 `updateProfile`도 호출

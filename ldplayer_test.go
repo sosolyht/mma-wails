@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"math/rand"
 	"strings"
 	"testing"
@@ -66,6 +67,17 @@ func TestPickDeviceMostlySamsungWithRealSize(t *testing.T) {
 	}
 	if samsung < 140 || samsung > 180 {
 		t.Fatalf("samsung count %d/200", samsung)
+	}
+}
+
+func TestLdAddOKWhenConsoleReturnsNonZero(t *testing.T) {
+	list := []ldInstance{{Index: 2, Name: "MMA-LD-ASD"}}
+	got, err := ldAdded("MMA-LD-ASD", list, errors.New("exit status 2"))
+	if err != nil || got.Index != 2 {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+	if _, err := ldAdded("MMA-LD-ASD", nil, errors.New("exit status 2")); err == nil {
+		t.Fatal("missing instance accepted")
 	}
 }
 

@@ -339,21 +339,34 @@ func listLdInstances(ctx context.Context) ([]ldInstance, error) {
 	return parseLdList2(out), nil
 }
 
-func addLdNamed(ctx context.Context, profile string) (ldInstance, error) {
-	name := ldInstanceName(profile)
-	if _, err := ldRun(ctx, "add", "--name", name); err != nil {
-		return ldInstance{}, err
-	}
-	list, err := listLdInstances(ctx)
-	if err != nil {
-		return ldInstance{}, err
-	}
+func ldAdded(name string, list []ldInstance, runErr error) (ldInstance, error) {
 	for _, inst := range list {
 		if inst.Name == name {
 			return inst, nil
 		}
 	}
+	if runErr != nil {
+		return ldInstance{}, runErr
+	}
 	return ldInstance{}, errors.New("LD 인스턴스를 만들지 못했습니다")
+}
+
+func addLdNamed(ctx context.Context, profile string) (ldInstance, error) {
+	name := ldInstanceName(profile)
+	if list, err := listLdInstances(ctx); err == nil {
+		if inst, err := ldAdded(name, list, nil); err == nil {
+			return inst, nil
+		}
+	}
+	_, runErr := ldRun(ctx, "add", "--name", name)
+	list, err := listLdInstances(ctx)
+	if err != nil {
+		if runErr != nil {
+			return ldInstance{}, runErr
+		}
+		return ldInstance{}, err
+	}
+	return ldAdded(name, list, runErr)
 }
 
 func findLdNamed(ctx context.Context, profile string, index int) (ldInstance, error) {
@@ -390,7 +403,7 @@ func ensureLdCount(ctx context.Context, need int) ([]ldInstance, error) {
 	}
 	for len(list) < need {
 		name := fmt.Sprintf("MMA-LD-%d", len(list))
-		if _, err := ldRun(ctx, "add", "--name", name); err != nil {
+		if _, err := addLdNamed(ctx, strings.TrimPrefix(name, "MMA-LD-")); err != nil {
 			return list, err
 		}
 		list, err = listLdInstances(ctx)
