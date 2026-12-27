@@ -102,13 +102,13 @@ export function SetAutostart(arg1:boolean):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
 
-export function SetTetherMode(arg1:boolean):Promise<void>;
-
 export function SetProfileProxy(arg1:string,arg2:string):Promise<void>;
 
 export function SetProxyKey(arg1:string):Promise<void>;
 
 export function SetProxyText(arg1:string):Promise<main.ProxySave>;
+
+export function SetTetherMode(arg1:boolean):Promise<void>;
 
 export function SetWarmConcurrency(arg1:number):Promise<void>;
 

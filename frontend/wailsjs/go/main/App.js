@@ -202,10 +202,6 @@ export function SetHeadless(arg1) {
   return window['go']['main']['App']['SetHeadless'](arg1);
 }
 
-export function SetTetherMode(arg1) {
-  return window['go']['main']['App']['SetTetherMode'](arg1);
-}
-
 export function SetProfileProxy(arg1, arg2) {
   return window['go']['main']['App']['SetProfileProxy'](arg1, arg2);
 }
@@ -216,6 +212,10 @@ export function SetProxyKey(arg1) {
 
 export function SetProxyText(arg1) {
   return window['go']['main']['App']['SetProxyText'](arg1);
+}
+
+export function SetTetherMode(arg1) {
+  return window['go']['main']['App']['SetTetherMode'](arg1);
 }
 
 export function SetWarmConcurrency(arg1) {

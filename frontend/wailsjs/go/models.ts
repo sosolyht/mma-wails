@@ -658,6 +658,24 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class TetherPhone {
+	    serial: string;
+	    model: string;
+	    ip: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TetherPhone(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.serial = source["serial"];
+	        this.model = source["model"];
+	        this.ip = source["ip"];
+	        this.status = source["status"];
+	    }
+	}
 	export class WarmTrafficURL {
 	    url: string;
 	    bytes: number;
@@ -796,25 +814,6 @@ export namespace main {
 	        this.updatePending = source["updatePending"];
 	        this.updateVersion = source["updateVersion"];
 	        this.repeatError = source["repeatError"];
-	    }
-	}
-
-	export class TetherPhone {
-	    serial: string;
-	    model: string;
-	    ip: string;
-	    status: string;
-
-	    static createFrom(source: any = {}) {
-	        return new TetherPhone(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.serial = source["serial"];
-	        this.model = source["model"];
-	        this.ip = source["ip"];
-	        this.status = source["status"];
 	    }
 	}
 
