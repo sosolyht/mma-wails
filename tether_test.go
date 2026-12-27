@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -117,6 +119,71 @@ func TestLocalProxyConnectsHTTPSTarget(t *testing.T) {
 	n, _ := conn.Read(buf)
 	if got := string(buf[:n]); got[:12] != "HTTP/1.1 200" && got[:12] != "HTTP/1.0 200" {
 		t.Fatalf("connect reply %q", got)
+	}
+}
+
+func TestUsbTetherOnReadsSamsungRndis(t *testing.T) {
+	if !usbTetherOn("rndis") || !usbTetherOn("rndis,adb") || !usbTetherOn("ncm,adb") {
+		t.Fatal("rndis/ncm should count as USB tether")
+	}
+	if usbTetherOn("sec_charging,adb") || usbTetherOn("mtp,adb") || usbTetherOn("") {
+		t.Fatal("charging/mtp should not count as USB tether")
+	}
+}
+
+func TestParsePhoneTetherIPReadsUsb0(t *testing.T) {
+	out := "1: lo    inet 127.0.0.1/8 scope host lo\n" +
+		"97: v4-rmnet0    inet 192.0.0.4/32 brd 192.0.0.4 scope global v4-rmnet0\n" +
+		"101: usb0    inet 10.93.175.97/24 brd 10.93.175.255 scope global usb0\n"
+	ip, netw := parsePhoneTetherIP(out)
+	if ip == nil || ip.String() != "10.93.175.97" || netw == nil || netw.String() != "10.93.175.0/24" {
+		t.Fatalf("ip=%v net=%v", ip, netw)
+	}
+}
+
+func TestAdapterMatchesPhoneSubnet(t *testing.T) {
+	_, phoneNet, err := net.ParseCIDR("10.93.175.97/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !adapterMatchesPhone([]string{"10.93.175.180/24"}, phoneNet) {
+		t.Fatal("PC RNDIS address should match phone usb0 subnet")
+	}
+	if adapterMatchesPhone([]string{"172.30.1.30/24", "169.254.202.99/16"}, phoneNet) {
+		t.Fatal("Wi-Fi/APIPA must not match phone subnet")
+	}
+}
+
+func TestTetherPrepErrorKeepsPhoneStatus(t *testing.T) {
+	err := tetherPrepError([]*tetherPhone{
+		{Serial: "R3CX10SFGFX", Model: "SM_S926N", Status: "테더링 실패"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "SM_S926N") || !strings.Contains(err.Error(), "테더링 실패") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestLiveEnsureTether(t *testing.T) {
+	if os.Getenv("MMA_LIVE_TETHER") == "" {
+		t.Skip("set MMA_LIVE_TETHER=1")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h := newTetherHub(filepath.Join(t.TempDir(), "orig.json"))
+	if err := h.ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer h.shutdown()
+	if h.readyCount() < 1 {
+		t.Fatal("no ready phone")
+	}
+	p := h.phones[0]
+	if p.IP == "" || p.ProxyURL == "" || p.ifIndex <= 0 {
+		t.Fatalf("%+v", p)
+	}
+	ip, err := fetchExitIP(ctx, p.ProxyURL)
+	if err != nil || ip != p.IP {
+		t.Fatalf("exit ip %s stored %s err=%v", ip, p.IP, err)
 	}
 }
 

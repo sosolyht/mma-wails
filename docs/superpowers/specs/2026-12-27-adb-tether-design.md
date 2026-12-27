@@ -52,7 +52,8 @@ adb devices
 
 - `adb`: PATH, Android SDK platform-tools, 또는 앱이 둔 사본. 없으면 테더링 시작을 막고 알린다.
 - USB 디버깅이 꺼져 있거나 허용이 안 된 기기는 목록에서 빼고 이유를 남긴다.
-- 폰과 Windows 어댑터는 테더링을 한 대씩 켜며 새로 생긴 어댑터로 짝짓는다. 이미 켜져 있으면 폰 USB 주소와 PC 쪽 게이트웨이로 맞춘다.
+- USB 테더링은 AOSP면 `cmd connectivity start-tethering`, 삼성처럼 그 명령이 없으면 `svc usb setFunctions rndis`로 켠다. USB가 바뀌면 ADB 재연결을 기다린다. 끄기는 `svc usb setFunctions`다.
+- 폰과 Windows 어댑터는 폰 `usb0`(또는 rndis/ncm) 주소와 같은 대역의 PC 어댑터로 짝짓는다.
 - 로컬 프록시는 `127.0.0.1`에만 연다. 바깥 연결은 해당 폰 어댑터로만 나간다. 여러 폰의 USB 대역이 같아도 어댑터 단위로 고정한다.
 - 브라우저는 기존처럼 프로필 `proxy`만 본다. 테더링 중에는 그 값이 로컬 프록시다.
 - 원래 프로필 프록시는 테더링을 켜기 전에 이 PC에 적어 두고, 프록시 모드로 바꾸거나 앱이 테더링을 끝낼 때 되돌린다.

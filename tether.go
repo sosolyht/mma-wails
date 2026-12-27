@@ -164,21 +164,87 @@ func adbShell(ctx context.Context, serial string, args ...string) (string, error
 	return adbRun(ctx, all...)
 }
 
+func usbTetherOn(fn string) bool {
+	fn = strings.ToLower(fn)
+	return strings.Contains(fn, "rndis") || strings.Contains(fn, "ncm")
+}
+
+func usbState(ctx context.Context, serial string) string {
+	cfg, _ := adbShell(ctx, serial, "getprop", "sys.usb.config")
+	st, _ := adbShell(ctx, serial, "getprop", "sys.usb.state")
+	fn, _ := adbShell(ctx, serial, "svc", "usb", "getFunctions")
+	return strings.TrimSpace(cfg + " " + st + " " + fn)
+}
+
+func waitAdb(ctx context.Context, serial string, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		st, err := adbRun(ctx, "-s", serial, "get-state")
+		if err == nil && strings.TrimSpace(st) == "device" {
+			return nil
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return errors.New("폰 ADB가 다시 연결되지 않았습니다")
+}
+
+func waitUSBTether(ctx context.Context, serial string, on bool, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return false
+		}
+		if waitAdb(ctx, serial, 2*time.Second) == nil && usbTetherOn(usbState(ctx, serial)) == on {
+			return true
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
+}
+
 func enableUSBTether(ctx context.Context, serial string) error {
 	_, _ = adbShell(ctx, serial, "settings", "put", "global", "tether_dun_required", "0")
 	_, _ = adbShell(ctx, serial, "svc", "data", "enable")
-	if _, err := adbShell(ctx, serial, "cmd", "connectivity", "start-tethering", "1"); err == nil {
+	if err := waitAdb(ctx, serial, 15*time.Second); err != nil {
+		return err
+	}
+	if usbTetherOn(usbState(ctx, serial)) {
 		return nil
+	}
+	if _, err := adbShell(ctx, serial, "cmd", "connectivity", "start-tethering", "1"); err == nil {
+		if waitUSBTether(ctx, serial, true, 8*time.Second) {
+			return nil
+		}
 	}
 	if _, err := adbShell(ctx, serial, "cmd", "connectivity", "tether", "usb"); err == nil {
-		return nil
+		if waitUSBTether(ctx, serial, true, 8*time.Second) {
+			return nil
+		}
 	}
-	_, err := adbShell(ctx, serial, "svc", "usb", "setFunctions", "rndis,adb")
-	return err
+	for _, mode := range []string{"rndis", "ncm", "rndis,adb", "ncm,adb"} {
+		_, _ = adbShell(ctx, serial, "svc", "usb", "setFunctions", mode)
+		_ = waitAdb(ctx, serial, 15*time.Second)
+		if waitUSBTether(ctx, serial, true, 8*time.Second) {
+			return nil
+		}
+	}
+	return errors.New("USB 테더링을 켜지 못했습니다")
 }
 
 func disableUSBTether(ctx context.Context, serial string) {
 	_, _ = adbShell(ctx, serial, "cmd", "connectivity", "stop-tethering", "usb")
+	if waitAdb(ctx, serial, 8*time.Second) != nil {
+		return
+	}
+	if !usbTetherOn(usbState(ctx, serial)) {
+		return
+	}
+	_, _ = adbShell(ctx, serial, "svc", "usb", "setFunctions")
+	_ = waitAdb(ctx, serial, 15*time.Second)
+	_ = waitUSBTether(ctx, serial, false, 8*time.Second)
 }
 
 func setAirplane(ctx context.Context, serial string, on bool) error {
@@ -205,47 +271,108 @@ type liveAdapter struct {
 	Name  string
 }
 
-func liveAdapters() map[int]liveAdapter {
-	out := map[int]liveAdapter{}
+func parsePhoneTetherIP(out string) (net.IP, *net.IPNet) {
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		name := strings.ToLower(fields[1])
+		if !strings.Contains(name, "usb") && !strings.Contains(name, "rndis") && !strings.Contains(name, "ncm") {
+			continue
+		}
+		for i, f := range fields {
+			if f != "inet" || i+1 >= len(fields) {
+				continue
+			}
+			ip, ipnet, err := net.ParseCIDR(fields[i+1])
+			if err == nil && ip.To4() != nil {
+				return ip.To4(), ipnet
+			}
+		}
+	}
+	return nil, nil
+}
+
+func adapterMatchesPhone(cidrs []string, phoneNet *net.IPNet) bool {
+	if phoneNet == nil {
+		return false
+	}
+	for _, c := range cidrs {
+		ip, _, err := net.ParseCIDR(c)
+		if err != nil {
+			ip = net.ParseIP(strings.Split(c, "/")[0])
+		}
+		ip4 := ip.To4()
+		if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
+			continue
+		}
+		if phoneNet.Contains(ip4) {
+			return true
+		}
+	}
+	return false
+}
+
+func findPhoneAdapter(phoneNet *net.IPNet) (liveAdapter, bool) {
 	ifs, err := net.Interfaces()
 	if err != nil {
-		return out
+		return liveAdapter{}, false
 	}
 	for _, iface := range ifs {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		addrs, _ := iface.Addrs()
-		has4 := false
+		cidrs := make([]string, 0, len(addrs))
 		for _, a := range addrs {
-			ip, _, err := net.ParseCIDR(a.String())
-			if err == nil && ip.To4() != nil && !ip.IsLoopback() {
-				has4 = true
-				break
-			}
+			cidrs = append(cidrs, a.String())
 		}
-		if has4 {
-			out[iface.Index] = liveAdapter{Index: iface.Index, Name: iface.Name}
+		if adapterMatchesPhone(cidrs, phoneNet) {
+			return liveAdapter{Index: iface.Index, Name: iface.Name}, true
 		}
 	}
-	return out
+	return liveAdapter{}, false
 }
 
-func waitNewAdapter(ctx context.Context, before map[int]liveAdapter) (liveAdapter, error) {
-	deadline := time.Now().Add(25 * time.Second)
+func waitPhoneAdapter(ctx context.Context, serial string) (liveAdapter, error) {
+	deadline := time.Now().Add(40 * time.Second)
 	for time.Now().Before(deadline) {
 		if ctx.Err() != nil {
 			return liveAdapter{}, ctx.Err()
 		}
-		now := liveAdapters()
-		for idx, a := range now {
-			if _, ok := before[idx]; !ok {
-				return a, nil
+		if waitAdb(ctx, serial, 2*time.Second) == nil {
+			out, err := adbShell(ctx, serial, "ip", "-4", "-o", "addr")
+			if err == nil {
+				if _, phoneNet := parsePhoneTetherIP(out); phoneNet != nil {
+					if ad, ok := findPhoneAdapter(phoneNet); ok {
+						return ad, nil
+					}
+				}
 			}
 		}
 		time.Sleep(400 * time.Millisecond)
 	}
 	return liveAdapter{}, errors.New("USB 테더링 네트워크가 나타나지 않았습니다")
+}
+
+func tetherPrepError(phones []*tetherPhone) error {
+	if len(phones) == 0 {
+		return errors.New("테더링된 폰이 없습니다")
+	}
+	parts := make([]string, 0, len(phones))
+	for _, p := range phones {
+		name := p.Model
+		if name == "" {
+			name = p.Serial
+		}
+		st := p.Status
+		if st == "" {
+			st = "실패"
+		}
+		parts = append(parts, name+" "+st)
+	}
+	return fmt.Errorf("테더링된 폰이 없습니다 (%s)", strings.Join(parts, ", "))
 }
 
 func fetchExitIP(ctx context.Context, proxyURL string) (string, error) {
@@ -356,10 +483,8 @@ func (h *tetherHub) ensure(ctx context.Context) error {
 	for _, d := range devs {
 		disableUSBTether(ctx, d.Serial)
 	}
-	time.Sleep(800 * time.Millisecond)
 
 	var phones []*tetherPhone
-	seen := liveAdapters()
 	for _, d := range devs {
 		p := &tetherPhone{Serial: d.Serial, Model: d.Model, Status: "준비 중"}
 		if err := enableUSBTether(ctx, d.Serial); err != nil {
@@ -367,13 +492,12 @@ func (h *tetherHub) ensure(ctx context.Context) error {
 			phones = append(phones, p)
 			continue
 		}
-		ad, err := waitNewAdapter(ctx, seen)
+		ad, err := waitPhoneAdapter(ctx, d.Serial)
 		if err != nil {
 			p.Status = "네트워크 없음"
 			phones = append(phones, p)
 			continue
 		}
-		seen[ad.Index] = ad
 		proxy, err := startLocalProxy(ad.Index)
 		if err != nil {
 			p.Status = "로컬 프록시 실패"
@@ -402,7 +526,7 @@ func (h *tetherHub) ensure(ctx context.Context) error {
 	n := h.readyCountLocked()
 	h.mu.Unlock()
 	if n == 0 {
-		return errors.New("테더링된 폰이 없습니다")
+		return tetherPrepError(phones)
 	}
 	return nil
 }
@@ -511,19 +635,14 @@ func (h *tetherHub) cycleIP(ctx context.Context, p *tetherPhone) (string, error)
 		return "", err
 	}
 	time.Sleep(2 * time.Second)
-	before := liveAdapters()
-	delete(before, p.ifIndex)
 	if err := enableUSBTether(ctx, p.Serial); err != nil {
 		return "", err
 	}
-	if _, ok := liveAdapters()[p.ifIndex]; !ok {
-		ad, err := waitNewAdapter(ctx, liveAdaptersExcept(p.ifIndex))
-		if err != nil {
-			ad, err = waitNewAdapter(ctx, before)
-			if err != nil {
-				return "", err
-			}
-		}
+	ad, err := waitPhoneAdapter(ctx, p.Serial)
+	if err != nil {
+		return "", err
+	}
+	if p.proxy == nil || ad.Index != p.ifIndex {
 		if p.proxy != nil {
 			p.proxy.Close()
 		}
@@ -541,12 +660,6 @@ func (h *tetherHub) cycleIP(ctx context.Context, p *tetherPhone) (string, error)
 		return "", errors.New("로컬 프록시가 없습니다")
 	}
 	return fetchExitIP(ctx, p.ProxyURL)
-}
-
-func liveAdaptersExcept(keep int) map[int]liveAdapter {
-	now := liveAdapters()
-	delete(now, keep)
-	return now
 }
 
 func (h *tetherHub) snapshot() []TetherPhone {
