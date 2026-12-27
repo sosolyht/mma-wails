@@ -52,6 +52,7 @@ func (a *App) TetherPhones() []TetherPhone {
 	if err != nil {
 		return []TetherPhone{}
 	}
+	devs = realPhones(devs)
 	out := make([]TetherPhone, 0, len(devs))
 	for _, d := range devs {
 		out = append(out, TetherPhone{Serial: d.Serial, Model: d.Model, Status: "연결됨"})

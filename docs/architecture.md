@@ -29,6 +29,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
 | `credentials.go` | API 키 (`ANTIBROW_API_KEY`는 .env 우선, 없으면 서버 사본·AppData. 예전 `ANTIDETECT_API_KEY`는 다른 키가 없을 때만) |
 | `tether.go` / `tether_proxy.go` / `app_tether.go` | ADB USB 테더링, 폰마다 로컬 HTTP 프록시, 연결 방식 |
+| `ldplayer.go` / `ldnaver.go` | LDPlayer 인스턴스·브릿지·지문, 네이버 앱 쿠키 루틴 |
 | `setup.go` | Node.js · Browser SDK(`npm`·ghost-cursor 포함) 설치. embed `package.json` 의존성 전부 있는지 검사 |
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |
@@ -76,7 +77,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프록시 자동 배정은 어떤 프로필도 쓰지 않는 것만 넣는다(켜져 있는 프로필은 지금 쓰는 것과 다음 시작에 쓸 것 모두). 모자라면 겹쳐 넣지 않고 만들지 않는다
   - 중간에 실패하거나 중지하면 만든 것은 남는다
 - 이름 변경: 꺼진 프로필만. SDK 프로필 기록(`profile.json`)의 이름을 바꾸고, 클라우드 프로필이면 `updateProfile`도 호출
-- 테더링: 설정이 테더링이면 USB ADB 폰마다 USB 테더링을 켜고, 폰 어댑터에 묶인 `127.0.0.1` 로컬 프록시를 프로필에 붙인다. 삼성 등은 `cmd connectivity start-tethering`이 없어서 `svc usb setFunctions rndis`로 켠다. USB 모드가 바뀌면 ADB가 잠깐 끊기므로 다시 붙을 때까지 기다리고, 폰 `usb0` 주소와 같은 대역의 PC 어댑터를 짝짓는다. 끄기는 `svc usb setFunctions`(인자 없음)다. 프로필 하나에 폰 하나, 동시 실행은 준비된 폰 수. 세션이 끝나면 그 폰만 비행기 모드로 공인 IP를 바꾸고, 이전과 달라질 때까지 최대 8회 다시 한다. 원래 프로필 프록시는 `%AppData%\mma\tether-orig.json`에 적어 두고 프록시 모드로 돌아가면 되돌린다. 카드에는 `테더링 · IP` 또는 `테더링 · 대기`. 모드는 이 PC `state.json`에만 둔다. 테더링 세션은 정적 캐시·Node 직행·원격 캐시 시드를 쓰지 않고, 브라우저 요청을 전부 그 로컬 프록시(폰 데이터)로 보낸다. 준비에 실패하면 폰별 상태(`테더링 실패`·`네트워크 없음`·`인터넷 없음`)를 같이 남긴다.
+- 테더링: 설정이 테더링이면 USB ADB 폰마다 USB 테더링을 켜고, 폰 어댑터에 묶인 `127.0.0.1` 로컬 프록시를 프로필에 붙인다. 삼성 등은 `cmd connectivity start-tethering`이 없어서 `svc usb setFunctions rndis`로 켠다. USB 모드가 바뀌면 ADB가 잠깐 끊기므로 다시 붙을 때까지 기다리고, 폰 `usb0` 주소와 같은 대역의 PC 어댑터를 짝짓는다. 끄기는 `svc usb setFunctions`(인자 없음)다. 프로필 하나에 폰 하나, 동시 실행은 준비된 폰 수. 세션이 끝나면 그 폰만 비행기 모드로 공인 IP를 바꾸고, 이전과 달라질 때까지 최대 8회 다시 한다. 원래 프로필 프록시는 `%AppData%\mma\tether-orig.json`에 적어 두고 프록시 모드로 돌아가면 되돌린다. 카드에는 `테더링 · IP` 또는 `테더링 · 대기`. 모드는 이 PC `state.json`에만 둔다. 테더링 세션은 정적 캐시·Node 직행·원격 캐시 시드를 쓰지 않고, 브라우저 요청을 전부 그 로컬 프록시(폰 데이터)로 보낸다. 준비에 실패하면 폰별 상태(`테더링 실패`·`네트워크 없음`·`인터넷 없음`)를 같이 남긴다. ADB의 `emulator-`·`127.0.0.1:` 는 LDPlayer로 보고 테더링하지 않는다. 실폰이 2대 이상이면 시리얼 순으로 Antibrow와 LD에 번갈아 배정한다. LD는 해당 폰 RNDIS에 브릿지하고 네이버 앱으로 같은 쿠키 루틴을 돈 뒤, 앱 데이터 삭제·삼성 80% 지문 재생성·그 폰 IP 교체를 한다.
 - 프록시: 목록은 `%AppData%\mma\proxies.txt` (`proxy.go`). 프로필별 배정은 SDK 프로필 기록의 `proxy` (`{kind:'url'}`, Antibrow 데스크톱 앱과 같은 자리)에 두고, 시작할 때 `launch({proxy})`로 넘긴다. 자동 배정은 프록시 없는 프로필에 가장 적게 쓰인 것을 준다. 화면에는 주소:포트만 보낸다. 전체삭제는 목록을 비우고 저장한다
 - 일시정지: SDK에 없어서 각 탭에 CDP `Debugger.pause`. 스크립트·타이머가 멈추고 창은 열려 있다. `계속`으로 `Debugger.resume`
 - 시작은 SDK `launch({restoreTabs:false})`. SDK의 라이브뷰(Antibrow 웹페이지)는 켜지 않는다. **헤드(창 보임) 모드**면 `bridge/window-tile.js`: **창 크기(지문)는 유지**하고 위치만 선반(테트리스) 패킹. 작업 영역에 안 들어가는 창은 최소화 없이 뒤 캐스케이드. CDP `setWindowBounds`는 left/top만. headless·창 없으면 스킵. 창 열림/닫힘 때 재배치.

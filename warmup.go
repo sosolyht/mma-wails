@@ -492,7 +492,7 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 			res.prepErr = fmt.Errorf("테더링 준비 실패: %w", err)
 			return res
 		}
-		if n := a.tether.readyCount(); n > 0 {
+		if n := a.tether.antiCount(); n > 0 {
 			concurrency = n
 		}
 		if ctx.Err() != nil {
@@ -517,6 +517,10 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 		emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
 	}
 	sem := make(chan slot, concurrency)
+	var ldWG sync.WaitGroup
+	if a.tetherOn() {
+		a.startLdWarms(ctx, tasks, &ldWG)
+	}
 
 loop:
 	for i, task := range tasks {
@@ -622,6 +626,7 @@ loop:
 		}()
 	}
 	wg.Wait()
+	ldWG.Wait()
 	return res
 }
 
