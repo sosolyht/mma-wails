@@ -52,6 +52,10 @@ export namespace main {
 	    model: string;
 	    androidVersion: number;
 	    real: boolean;
+	    manufacturer?: string;
+	    imei?: string;
+	    mac?: string;
+	    androidId?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Identity(source);
@@ -74,6 +78,10 @@ export namespace main {
 	        this.model = source["model"];
 	        this.androidVersion = source["androidVersion"];
 	        this.real = source["real"];
+	        this.manufacturer = source["manufacturer"];
+	        this.imei = source["imei"];
+	        this.mac = source["mac"];
+	        this.androidId = source["androidId"];
 	    }
 	}
 	export class Draft {
@@ -549,6 +557,7 @@ export namespace main {
 	export class QuickPlan {
 	    windows: number;
 	    android: number;
+	    ld: number;
 	    proxy: boolean;
 	    region: string;
 	
@@ -560,6 +569,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.windows = source["windows"];
 	        this.android = source["android"];
+	        this.ld = source["ld"];
 	        this.proxy = source["proxy"];
 	        this.region = source["region"];
 	    }

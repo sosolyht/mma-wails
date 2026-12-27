@@ -101,11 +101,27 @@ func ldDevices(devs []adbDevice) []adbDevice {
 	return out
 }
 
-func splitPhones(serials []string, ldOK bool) (anti, ld []string) {
+func normWorkMode(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case "antibrow", "ld", "mix":
+		return strings.TrimSpace(mode)
+	default:
+		return "mix"
+	}
+}
+
+func splitPhones(serials []string, ldOK bool, mode string) (anti, ld []string) {
 	sorted := append([]string{}, serials...)
 	sort.Strings(sorted)
-	if !ldOK || len(sorted) < 2 {
+	mode = normWorkMode(mode)
+	if mode == "antibrow" || (!ldOK && mode != "ld") {
 		return sorted, nil
+	}
+	if mode == "ld" || !ldOK {
+		return nil, sorted
+	}
+	if len(sorted) == 1 {
+		return nil, sorted
 	}
 	for i, s := range sorted {
 		if i%2 == 0 {
@@ -323,6 +339,50 @@ func listLdInstances(ctx context.Context) ([]ldInstance, error) {
 	return parseLdList2(out), nil
 }
 
+func addLdNamed(ctx context.Context, profile string) (ldInstance, error) {
+	name := ldInstanceName(profile)
+	if _, err := ldRun(ctx, "add", "--name", name); err != nil {
+		return ldInstance{}, err
+	}
+	list, err := listLdInstances(ctx)
+	if err != nil {
+		return ldInstance{}, err
+	}
+	for _, inst := range list {
+		if inst.Name == name {
+			return inst, nil
+		}
+	}
+	return ldInstance{}, errors.New("LD 인스턴스를 만들지 못했습니다")
+}
+
+func findLdNamed(ctx context.Context, profile string, index int) (ldInstance, error) {
+	list, err := listLdInstances(ctx)
+	if err != nil {
+		return ldInstance{}, err
+	}
+	want := ldInstanceName(profile)
+	for _, inst := range list {
+		if inst.Name == want {
+			return inst, nil
+		}
+	}
+	for _, inst := range list {
+		if inst.Index == index && isMMALdName(inst.Name) {
+			return inst, nil
+		}
+	}
+	return ldInstance{}, errors.New("LD 인스턴스가 없습니다")
+}
+
+func removeLdNamed(ctx context.Context, inst ldInstance) {
+	if !isMMALdName(inst.Name) {
+		return
+	}
+	quitLd(ctx, inst.Index)
+	_, _ = ldRun(ctx, "remove", "--index", strconv.Itoa(inst.Index))
+}
+
 func ensureLdCount(ctx context.Context, need int) ([]ldInstance, error) {
 	list, err := listLdInstances(ctx)
 	if err != nil {
@@ -457,6 +517,21 @@ func hasPackage(ctx context.Context, serial, pkg string) bool {
 	return err == nil && strings.Contains(out, "package:")
 }
 
+func prepareLdNAT(ctx context.Context, inst ldInstance, fp ldFingerprint) (string, error) {
+	quitLd(ctx, inst.Index)
+	time.Sleep(1500 * time.Millisecond)
+	if err := applyLdFingerprint(ctx, inst.Index, fp); err != nil {
+		return "", err
+	}
+	if err := setLdBridge(inst.Index, "", false); err != nil {
+		return "", err
+	}
+	if err := launchLd(ctx, inst.Index); err != nil {
+		return "", err
+	}
+	return waitLdAdb(ctx, inst.Index, 30*time.Second)
+}
+
 func prepareLd(ctx context.Context, inst ldInstance, phone *tetherPhone, fp ldFingerprint) (string, error) {
 	quitLd(ctx, inst.Index)
 	time.Sleep(1500 * time.Millisecond)
@@ -477,8 +552,8 @@ func prepareLd(ctx context.Context, inst ldInstance, phone *tetherPhone, fp ldFi
 	if err != nil {
 		return "", err
 	}
-	if !hasPackage(ctx, serial, naverPkg) {
-		return serial, errors.New("네이버 앱이 없습니다")
+	if !hasPackage(ctx, serial, chromePkg) {
+		return serial, errors.New("크롬이 없습니다")
 	}
 	var last string
 	for i := 0; i < 3; i++ {
@@ -497,12 +572,14 @@ func prepareLd(ctx context.Context, inst ldInstance, phone *tetherPhone, fp ldFi
 	return serial, errors.New(last)
 }
 
-func finishLd(ctx context.Context, inst ldInstance, serial string, r *rand.Rand) {
+func finishLd(ctx context.Context, inst ldInstance, serial string, r *rand.Rand) ldFingerprint {
 	if serial != "" {
 		wipeLdApps(ctx, serial)
 	}
 	quitLd(ctx, inst.Index)
 	time.Sleep(time.Second)
-	_ = applyLdFingerprint(ctx, inst.Index, newFingerprint(r))
+	fp := newFingerprint(r)
+	_ = applyLdFingerprint(ctx, inst.Index, fp)
 	_ = setLdBridge(inst.Index, "", false)
+	return fp
 }

@@ -1,5 +1,5 @@
 import {ReactNode, useEffect, useState} from 'react';
-import {CheckProfileProxy, CheckProxy, CreateProfile, DraftIdentity, Kernels, ManagedProxies, ProfileDetail, Regions, UpdateProfile} from '../wailsjs/go/main/App';
+import {CheckProfileProxy, CheckProxy, CreateProfile, DraftIdentity, Kernels, ManagedProxies, ProfileDetail, Regions, RerollLdProfile, UpdateProfile} from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import Flag from './Flag';
 import Icon from './Icon';
@@ -10,7 +10,7 @@ const TABS: [FormTab, 'fingerprint' | 'proxy' | 'note', string][] = [
     ['identity', 'fingerprint', '지문'], ['proxy', 'proxy', '프록시'], ['note', 'note', '메모'],
 ];
 
-type Device = 'desktop' | 'android';
+type Device = 'desktop' | 'android' | 'ld';
 type Hardware = 'host' | 'real'; // real: a machine from Antibrow's library
 
 // One state of the proxy check shown on the identity card.
@@ -43,7 +43,13 @@ function Info({identity, check, proxy, onReroll, rerolling, actions}: {
     const shown = proxyName(proxy);
     const r = check.state === 'done' ? check.result : undefined;
     const host = identity?.hardware === 'host';
-    const rows: [string, string][] = identity ? [
+    const rows: [string, string][] = identity ? (identity.device === 'ld' ? [
+        ['기기', [identity.manufacturer, identity.model].filter(Boolean).join(' · ') || 'LDPlayer'],
+        ['MAC', identity.mac ?? ''],
+        ['IMEI', identity.imei ?? ''],
+        ['Android ID', identity.androidId ?? ''],
+        ['화면', identity.screen],
+    ] : [
         ...(identity.real ? [['지문', '실제 기기에서 가져옴'] as [string, string]] : []),
         ['크롬', identity.kernel],
         ['기기', identity.device === 'android'
@@ -52,18 +58,19 @@ function Info({identity, check, proxy, onReroll, rerolling, actions}: {
         ['화면', identity.hostScreen ? '이 PC 화면 그대로' : `${identity.screen}${identity.dpr ? ` · ${Math.round(identity.dpr * 100)}%` : ''}`],
         ['GPU', host ? '이 PC 그대로' : identity.gpu.replace(/^ANGLE \(|\)$/g, '').replace(/ Direct3D.*$/, '')],
         ['CPU · RAM', host ? '이 PC 그대로' : `${identity.cores}코어 · ${identity.memory}GB`],
-        ['언어', identity.languages.length ? identity.languages.join(', ') : '첫 시작 때 프록시 나라에 맞춤'],
-    ].filter(([, v]) => v.trim() !== '' && v !== '0코어 · 0GB') as [string, string][] : [];
+        ['언어', identity.languages?.length ? identity.languages.join(', ') : '첫 시작 때 프록시 나라에 맞춤'],
+    ]).filter(([, v]) => v.trim() !== '' && v !== '0코어 · 0GB') as [string, string][] : [];
     return (
         <aside className="info" aria-labelledby="info-title">
             <header><h1 id="info-title">프로필 정보</h1></header>
             <div className="exit" aria-live="polite">
-                {!proxy && <p className="exit-ip dim">직접 연결</p>}
-                {proxy && check.state === 'idle' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub">확인 전</p></>}
-                {proxy && check.state === 'busy' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub">확인하는 중…</p></>}
-                {proxy && check.state === 'error' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub bad">{check.message}</p></>}
-                {proxy && r && !r.ok && <><p className="exit-ip dim">{shown}</p><p className="exit-sub bad">연결 안 됨 · {r.error}</p></>}
-                {proxy && r?.ok && (
+                {identity?.device === 'ld' && <p className="exit-ip dim">테더링</p>}
+                {identity?.device !== 'ld' && !proxy && <p className="exit-ip dim">직접 연결</p>}
+                {identity?.device !== 'ld' && proxy && check.state === 'idle' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub">확인 전</p></>}
+                {identity?.device !== 'ld' && proxy && check.state === 'busy' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub">확인하는 중…</p></>}
+                {identity?.device !== 'ld' && proxy && check.state === 'error' && <><p className="exit-ip dim">{shown}</p><p className="exit-sub bad">{check.message}</p></>}
+                {identity?.device !== 'ld' && proxy && r && !r.ok && <><p className="exit-ip dim">{shown}</p><p className="exit-sub bad">연결 안 됨 · {r.error}</p></>}
+                {identity?.device !== 'ld' && proxy && r?.ok && (
                     <>
                         <p className="exit-ip"><Flag code={r.countryCode} title={r.country}/>{r.ip}</p>
                         <p className="exit-sub ok">{[r.city, r.country].filter(Boolean).join(', ')} · {r.latencyMs}ms</p>
@@ -76,7 +83,7 @@ function Info({identity, check, proxy, onReroll, rerolling, actions}: {
                     {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd title={v}>{v}</dd></div>)}
                 </dl>
             ) : <p className="exit-sub">지문을 만드는 중…</p>}
-            {identity?.ua && <div className="ua"><span>User-Agent</span><p>{identity.ua}</p></div>}
+            {identity?.device !== 'ld' && identity?.ua && <div className="ua"><span>User-Agent</span><p>{identity.ua}</p></div>}
             {onReroll && (
                 <button type="button" className="act reroll" disabled={rerolling} onClick={onReroll}>
                     <Icon name="dice"/>{rerolling ? '만드는 중' : '지문 다시 뽑기'}
@@ -128,6 +135,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
     const [savedKernel, setSavedKernel] = useState('');
     const [draft, setDraft] = useState<main.Draft>();
     const [identity, setIdentity] = useState<main.Identity>();
+    const ld = device === 'ld' || profile?.device === 'ld' || identity?.device === 'ld';
     const [drafting, setDrafting] = useState(false);
     const [check, setCheck] = useState<Check>({state: 'idle'});
 
@@ -151,6 +159,9 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
             setCanvasNoise(d.canvasNoise);
             setFollowLang(d.followExitLanguage);
             setIdentity(d.identity);
+            if (d.identity?.device === 'ld' || d.identity?.device === 'android' || d.identity?.device === 'desktop') {
+                setDevice(d.identity.device);
+            }
             setKernel(d.identity?.kernel ?? '');
             setSavedKernel(d.identity?.kernel ?? '');
             setLoaded(true);
@@ -164,22 +175,28 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
 
     // the create form shows the identity it will save, made again on each choice
     const reroll = async () => {
-        if (!creating) return;
         setDrafting(true);
         try {
-            const d = await DraftIdentity(main.Fingerprint.createFrom({device, hardware, kernel, real}));
-            setDraft(d);
-            setIdentity(d.identity);
-            setError('');
+            if (!creating && editing && (profile?.device === 'ld' || identity?.device === 'ld')) {
+                setIdentity(await RerollLdProfile(editing));
+                setError('');
+            } else if (creating) {
+                const d = await DraftIdentity(main.Fingerprint.createFrom({device, hardware, kernel, real: device === 'ld' ? false : real}));
+                setDraft(d);
+                setIdentity(d.identity);
+                setError('');
+            }
         } catch (e) {
-            setDraft(undefined);
-            setIdentity(undefined);
+            if (creating) {
+                setDraft(undefined);
+                setIdentity(undefined);
+            }
             setError(String(e));
         }
         setDrafting(false);
     };
     useEffect(() => {
-        reroll();
+        if (creating) reroll();
     }, [device, hardware, kernel]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const androidKernels = kernels.filter((k) => k.android);
@@ -236,7 +253,11 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
         set(v);
         touch();
     };
+    useEffect(() => {
+        if (ld && tab === 'proxy') onTab('identity');
+    }, [ld, tab]); // eslint-disable-line react-hooks/exhaustive-deps
     const blocked = saving || !loaded || (creating && !draft);
+    const tabs = ld ? TABS.filter(([id]) => id !== 'proxy') : TABS;
 
     return (
         <>
@@ -252,8 +273,8 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                 <div className="form-scroll">
                     <div className="field">
                         <label htmlFor="sheet-name">이름</label>
-                        <input id="sheet-name" autoFocus={creating} value={name} disabled={running} autoComplete="off" spellCheck={false}
-                               title={running ? '켜져 있는 프로필은 이름을 바꿀 수 없습니다' : undefined}
+                        <input id="sheet-name" autoFocus={creating} value={name} disabled={running || (!creating && ld)} autoComplete="off" spellCheck={false}
+                               title={running ? '켜져 있는 프로필은 이름을 바꿀 수 없습니다' : (!creating && ld) ? 'LD 프로필 이름은 바꿀 수 없습니다' : undefined}
                                onChange={(e) => setName(e.target.value)}/>
                     </div>
                     <div className="field">
@@ -267,7 +288,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                         <p className="field-hint">그룹 화면에서 만든 이름과 같아야 봇 시작 대상이 됩니다.</p>
                     </div>
                     <div className="tabs" role="tablist" aria-label="설정">
-                        {TABS.map(([id, icon, label]) => (
+                        {tabs.map(([id, icon, label]) => (
                             <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="tab-panel"
                                     onClick={() => onTab(id)}><Icon name={icon} size={20}/>{label}</button>
                         ))}
@@ -278,19 +299,22 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                             {creating ? (
                                 <>
                                     <Segmented label="기기" value={device} onChange={pick(setDevice)}
-                                               options={[['desktop', 'Windows 데스크톱'], ['android', '안드로이드 폰']]}/>
+                                               options={[['desktop', 'Windows 데스크톱'], ['android', '안드로이드 폰'], ['ld', 'LDPlayer']]}/>
                                     {device === 'desktop' && (
                                         <Segmented label="하드웨어" value={hardware} onChange={pick(setHardware)}
                                                    options={[['host', '이 PC 그대로'], ['real', '실제 기기']]}/>
                                     )}
-                                    {real && (
+                                    {real && device !== 'ld' && (
                                         <p className="field-hint">실제 기기 지문 하나를 통째로 씁니다. 유료 요금제 기능이며, 오른쪽 "지문 다시 뽑기"로 다른 기기를 받습니다.</p>
+                                    )}
+                                    {device === 'ld' && (
+                                        <p className="field-hint">만들면 LDPlayer 인스턴스가 생기고, 오른쪽에서 기종·MAC·IMEI를 다시 뽑을 수 있습니다.</p>
                                     )}
                                 </>
                             ) : (
                                 <p className="field-hint">기기·하드웨어·화면은 만들 때 정해지고 바꿀 수 없습니다. 바꾸면 사이트에는 같은 쿠키를 가진 다른 기기로 보입니다.</p>
                             )}
-                            <div className="field">
+                            {!ld && <div className="field">
                                 <label htmlFor="sheet-kernel">크롬 버전</label>
                                 <select id="sheet-kernel" value={kernel} disabled={running} onChange={(e) => setKernel(e.target.value)}>
                                     {kernel && !kernelChoices.some((k) => k.version === kernel) && <option value={kernel}>{kernel}</option>}
@@ -300,16 +324,16 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
                                         </option>
                                     ))}
                                 </select>
-                            </div>
-                            {moving && <p className="field-hint warn">크롬 버전을 바꾸면 사이트에는 같은 기기가 브라우저를 업데이트한 것으로 보입니다.</p>}
-                            <label className="check">
+                            </div>}
+                            {!ld && moving && <p className="field-hint warn">크롬 버전을 바꾸면 사이트에는 같은 기기가 브라우저를 업데이트한 것으로 보입니다.</p>}
+                            {!ld && <label className="check">
                                 <input type="checkbox" checked={canvasNoise} onChange={(e) => setCanvasNoise(e.target.checked)}/>
                                 <span>캔버스·WebGL 노이즈<small>끄면 이 PC 그래픽 결과가 그대로 나갑니다</small></span>
-                            </label>
-                            <label className="check">
+                            </label>}
+                            {!ld && <label className="check">
                                 <input type="checkbox" checked={followLang} onChange={(e) => setFollowLang(e.target.checked)}/>
                                 <span>시작할 때마다 언어를 프록시 나라에 맞춤<small>끄면 첫 시작 때 정한 언어를 계속 씁니다</small></span>
-                            </label>
+                            </label>}
                             </>
                         )}
                         {tab === 'proxy' && (
@@ -355,7 +379,7 @@ export default function ProfileForm({editing, profile, proxies, paid, tab, onTab
             </form>
 
             <Info identity={identity} check={seen} proxy={proxyShown} actions={actions}
-                  onReroll={creating && (device === 'android' || hardware !== 'host') ? reroll : undefined} rerolling={drafting}/>
+                  onReroll={(creating && (device === 'ld' || device === 'android' || hardware !== 'host')) || (!creating && ld && !running) ? reroll : undefined} rerolling={drafting}/>
         </>
     );
 }

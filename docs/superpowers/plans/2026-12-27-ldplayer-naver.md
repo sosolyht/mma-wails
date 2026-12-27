@@ -2,9 +2,9 @@
 
 > **For agentic workers:** Implement task-by-task. Steps use checkbox syntax.
 
-**Goal:** 테더링 모드에서 실폰을 Antibrow와 LDPlayer에 나눠 동시에 돌리고, LD는 네이버 앱 쿠키 루틴을 탄다.
+**Goal:** 테더링 모드에서 실폰을 Antibrow와 LDPlayer에 나눠 동시에 돌리고, LD는 크롬 쿠키 루틴을 탄다.
 
-**Architecture:** ADB 목록에서 실폰과 emulator를 가른다. 실폰만 USB 테더링한다. 폰 2대 이상이면 시리얼 순으로 Antibrow/LD를 번갈아 배정한다. LD는 해당 폰 RNDIS에 브릿지한 뒤 네이버 앱을 ADB로 조작한다.
+**Architecture:** ADB 목록에서 실폰과 emulator를 가른다. 실폰만 USB 테더링한다. 실폰 1대는 LD, 2대 이상이면 시리얼 순으로 Antibrow/LD를 번갈아 배정한다. LD는 해당 폰 RNDIS에 브릿지한 뒤 크롬을 ADB로 조작한다.
 
 **Tech Stack:** Go, ADB, ldconsole, Wails
 
@@ -39,7 +39,7 @@
 
 ### Task 4: 네이버 루틴 + 워밍
 
-- [ ] 검색·플레이스 URL을 네이버 앱으로 열고 스크롤
+- [ ] 검색·플레이스 URL을 크롬으로 열고 스크롤
 - [ ] `warmup.go`에서 Antibrow/LD 동시 실행
 - [ ] LD 실패는 그 작업만, 폰 IP 교체
 

@@ -13,10 +13,11 @@ type store struct {
 
 	mu    sync.Mutex
 	state struct {
-		Headless        bool `json:"headless"`
-		WarmConcurrency int  `json:"warmConcurrency"`
-		AutostartOff    bool `json:"autostartOff"` // 기본 켜짐: 끈 사람만 true
-		Tether          bool `json:"tether"`       // 기본 프록시. 이 PC에만 둔다
+		Headless        bool   `json:"headless"`
+		WarmConcurrency int    `json:"warmConcurrency"`
+		AutostartOff    bool   `json:"autostartOff"` // 기본 켜짐: 끈 사람만 true
+		Tether          bool   `json:"tether"`       // 기본 프록시. 이 PC에만 둔다
+		WorkMode        string `json:"workMode"`     // antibrow | ld | mix. 기본 mix
 	}
 }
 
@@ -102,5 +103,18 @@ func (s *store) setTether(v bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Tether = v
+	return s.save()
+}
+
+func (s *store) workMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return normWorkMode(s.state.WorkMode)
+}
+
+func (s *store) setWorkMode(mode string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.WorkMode = normWorkMode(mode)
 	return s.save()
 }

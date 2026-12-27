@@ -9,7 +9,7 @@ import (
 
 // Fingerprint is what the create form chooses for a new profile's identity.
 type Fingerprint struct {
-	Device      string `json:"device"`      // desktop | android
+	Device      string `json:"device"`      // desktop | android | ld
 	Hardware    string `json:"hardware"`    // host | generated
 	ScreenScale string `json:"screenScale"` // host | 100 | 125 | 150, generated hardware only
 	Kernel      string `json:"kernel"`      // Chrome major, "" for the newest
@@ -49,7 +49,11 @@ type Identity struct {
 	// AndroidVersion is the Android major an Android identity claims.
 	AndroidVersion int `json:"androidVersion"`
 	// Real is set when the identity was taken from a real machine.
-	Real bool `json:"real"`
+	Real         bool   `json:"real"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	IMEI         string `json:"imei,omitempty"`
+	MAC          string `json:"mac,omitempty"`
+	AndroidID    string `json:"androidId,omitempty"`
 }
 
 // Draft is a new identity the create form shows before it is saved.

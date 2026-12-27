@@ -18,16 +18,24 @@ func TestRealPhonesSkipEmulators(t *testing.T) {
 	}
 }
 
-func TestSplitPhonesOnePhoneIsAntibrowOnly(t *testing.T) {
-	anti, ld := splitPhones([]string{"B", "A"}, true)
+func TestSplitPhonesByWorkMode(t *testing.T) {
+	anti, ld := splitPhones([]string{"B", "A"}, true, "mix")
 	if len(anti) != 1 || anti[0] != "A" || len(ld) != 1 || ld[0] != "B" {
-		t.Fatalf("anti=%v ld=%v", anti, ld)
+		t.Fatalf("mix anti=%v ld=%v", anti, ld)
 	}
-	anti, ld = splitPhones([]string{"ONLY"}, true)
-	if len(anti) != 1 || anti[0] != "ONLY" || len(ld) != 0 {
-		t.Fatalf("one phone anti=%v ld=%v", anti, ld)
+	anti, ld = splitPhones([]string{"ONLY"}, true, "mix")
+	if len(anti) != 0 || len(ld) != 1 || ld[0] != "ONLY" {
+		t.Fatalf("mix one anti=%v ld=%v", anti, ld)
 	}
-	anti, ld = splitPhones([]string{"A", "B"}, false)
+	anti, ld = splitPhones([]string{"A", "B"}, true, "antibrow")
+	if len(anti) != 2 || len(ld) != 0 {
+		t.Fatalf("antibrow anti=%v ld=%v", anti, ld)
+	}
+	anti, ld = splitPhones([]string{"A", "B"}, true, "ld")
+	if len(anti) != 0 || len(ld) != 2 {
+		t.Fatalf("ld anti=%v ld=%v", anti, ld)
+	}
+	anti, ld = splitPhones([]string{"A", "B"}, false, "mix")
 	if len(anti) != 2 || len(ld) != 0 {
 		t.Fatalf("no ld anti=%v ld=%v", anti, ld)
 	}
@@ -74,5 +82,16 @@ func TestNaverAppURLs(t *testing.T) {
 	}
 	if got := naverPlaceURL("12345"); got != "https://m.place.naver.com/place/12345" {
 		t.Fatalf("%s", got)
+	}
+}
+
+func TestUiFindTapChromeDismiss(t *testing.T) {
+	xml := `<node text="계정 없이 사용" resource-id="com.android.chrome:id/signin_fre_dismiss_button" clickable="true" bounds="[36,749][504,821]" />`
+	x, y, ok := uiFindTap(xml, "계정 없이 사용")
+	if !ok || x != 270 || y != 785 {
+		t.Fatalf("tap %d,%d ok=%v", x, y, ok)
+	}
+	if _, _, ok := uiFindTap(xml, "기기에 계정 추가"); ok {
+		t.Fatal("should not match missing label")
 	}
 }

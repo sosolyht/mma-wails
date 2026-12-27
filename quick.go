@@ -14,6 +14,7 @@ const quickLimit = 20
 type QuickPlan struct {
 	Windows int    `json:"windows"`
 	Android int    `json:"android"`
+	LD      int    `json:"ld"`
 	Proxy   bool   `json:"proxy"`  // give each a saved proxy no profile has
 	Region  string `json:"region"` // 지역 이름: 만든 프로필의 그룹(지역)으로 넣는다. 비면 없음
 }
@@ -30,10 +31,10 @@ type QuickResult struct {
 }
 
 func (p QuickPlan) check() error {
-	if p.Windows < 0 || p.Android < 0 || p.Windows+p.Android == 0 {
+	if p.Windows < 0 || p.Android < 0 || p.LD < 0 || p.Windows+p.Android+p.LD == 0 {
 		return errors.New("몇 개 만들지 정해 주세요")
 	}
-	if p.Windows > quickLimit || p.Android > quickLimit {
+	if p.Windows > quickLimit || p.Android > quickLimit || p.LD > quickLimit {
 		return fmt.Errorf("한 번에 종류마다 %d개까지 만들 수 있습니다", quickLimit)
 	}
 	return nil
@@ -48,6 +49,9 @@ func quickName(list []Profile, device string) string {
 	kind := "윈도우"
 	if device == "android" {
 		kind = "안드로이드"
+	}
+	if device == "ld" {
+		kind = "LD"
 	}
 	for n := 1; ; n++ {
 		if name := fmt.Sprintf("%s 복제#%d", kind, n); !taken[name] {
@@ -91,6 +95,9 @@ func (c *antibrowClient) QuickCreate(ctx context.Context, plan QuickPlan, pool [
 		return fail(err)
 	}
 	total := plan.Windows + plan.Android
+	if total == 0 {
+		return out
+	}
 	for i := 0; i < total && !stopped(); i++ {
 		// read again each time: names and proxies may have been taken meanwhile
 		list, err := c.ActiveProfiles(ctx)

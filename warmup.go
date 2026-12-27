@@ -281,11 +281,17 @@ func (a *App) StartWarmup(regionID string, names []string) error {
 	a.warm.active = map[string]struct{}{}
 	a.warm.mu.Unlock()
 
+	if a.tetherOn() && a.workMode() == "ld" && findLdConsole() == "" {
+		a.endWarm()
+		return errors.New("LDPlayer가 없습니다")
+	}
 	tasks, label, err := a.warmTasks(regionID, names)
 	if err != nil {
 		a.endWarm()
 		return err
 	}
+	anti, ld := splitWarmTasks(tasks, a.isLd, a.workMode(), a.tetherOn())
+	tasks = append(anti, ld...)
 	if len(tasks) == 0 {
 		a.endWarm()
 		return errors.New("대상 프로필이 없습니다. 프로필 그룹을 맞춰 주세요")
@@ -321,8 +327,12 @@ func (a *App) warmLimit() (int, error) {
 func (a *App) warmTasks(regionID string, names []string) ([]warmTask, string, error) {
 	listed, err := a.ab.ActiveProfiles(a.ctx)
 	if err != nil {
-		return nil, "", err
+		if a.workMode() != "ld" || len(a.lds.all()) == 0 {
+			return nil, "", err
+		}
+		listed = nil
 	}
+	listed = append(listed, a.ldListed()...)
 	byGroup := map[string][]string{}
 	for _, p := range listed {
 		if p.Group == "" {
@@ -432,8 +442,13 @@ func (a *App) stopWarm() {
 		stopCtx = context.WithoutCancel(a.ctx)
 	}
 	for _, name := range names {
+		if a.isLd(name) {
+			_ = a.stopLd(name)
+			continue
+		}
 		_ = a.ab.Stop(stopCtx, name)
 	}
+	a.stopAllLd()
 	if a.tetherOn() && a.tether != nil {
 		a.tether.releaseAll(stopCtx)
 	}
@@ -494,6 +509,8 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 		}
 		if n := a.tether.antiCount(); n > 0 {
 			concurrency = n
+		} else {
+			concurrency = 1
 		}
 		if ctx.Err() != nil {
 			return res
@@ -516,12 +533,22 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 		}
 		emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
 	}
+	antiTasks, ldTasks := splitWarmTasks(tasks, a.isLd, a.workMode(), a.tetherOn())
 	sem := make(chan slot, concurrency)
 	var ldWG sync.WaitGroup
 	if a.tetherOn() {
-		a.startLdWarms(ctx, tasks, &ldWG)
+		a.startLdWarms(ctx, ldTasks, &ldWG)
 	}
 
+	if a.tetherOn() && (a.workMode() == "ld" || (a.tether != nil && a.tether.antiCount() == 0) || len(antiTasks) == 0) {
+		if len(antiTasks) == 0 || a.tether.antiCount() == 0 {
+			a.log.add("", "Antibrow 배정 폰이 없어 LD만 실행")
+		}
+		ldWG.Wait()
+		return res
+	}
+
+	tasks = antiTasks
 loop:
 	for i, task := range tasks {
 		if ctx.Err() != nil {

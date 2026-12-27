@@ -51,8 +51,8 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
                        aria-label={`${p.name} 선택`}
                        onChange={(e) => onSelect(e.target.checked)}/>
             </label>
-            <span className="card-device" title={p.device === 'android' ? '안드로이드' : 'Windows'}>
-                <Icon name={p.device === 'android' ? 'phone' : 'desktop'}/>
+            <span className="card-device" title={p.device === 'ld' ? 'LDPlayer' : p.device === 'android' ? '안드로이드' : 'Windows'}>
+                <Icon name={p.device === 'ld' ? 'tablet' : p.device === 'android' ? 'phone' : 'desktop'}/>
             </span>
             <span className="card-body">
                 <span className="card-title">

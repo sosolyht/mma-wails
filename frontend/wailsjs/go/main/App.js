@@ -166,6 +166,10 @@ export function Regions() {
   return window['go']['main']['App']['Regions']();
 }
 
+export function RerollLdProfile(arg1) {
+  return window['go']['main']['App']['RerollLdProfile'](arg1);
+}
+
 export function ReleaseProxy(arg1) {
   return window['go']['main']['App']['ReleaseProxy'](arg1);
 }
@@ -216,6 +220,10 @@ export function SetProxyText(arg1) {
 
 export function SetTetherMode(arg1) {
   return window['go']['main']['App']['SetTetherMode'](arg1);
+}
+
+export function SetWorkMode(arg1) {
+  return window['go']['main']['App']['SetWorkMode'](arg1);
 }
 
 export function SetWarmConcurrency(arg1) {
@@ -296,4 +304,8 @@ export function WarmConcurrency() {
 
 export function WarmRandomKeywords() {
   return window['go']['main']['App']['WarmRandomKeywords']();
+}
+
+export function WorkMode() {
+  return window['go']['main']['App']['WorkMode']();
 }

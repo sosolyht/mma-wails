@@ -32,7 +32,7 @@ wails build
 - `main.go` / `app.go` — Go 백엔드
 - `antibrow.go` / `bridge/` — Antibrow Node 브리지
 - `tether.go` / `tether_proxy.go` — ADB USB 테더링. 설정에서 프록시(기본)/테더링. 폰마다 로컬 프록시. 삼성은 `svc usb setFunctions rndis`로 켜고, 폰 usb0 대역으로 PC 어댑터를 맞춘다
-- `ldplayer.go` / `ldnaver.go` — 테더링 모드에서 실폰이 2대 이상이면 LDPlayer를 같이 돌린다. LD는 실폰 RNDIS에 브릿지하고 네이버 앱으로 쿠키를 쌓는다
+- `ldplayer.go` / `ldnaver.go` / `ldprofiles.go` — 테더링에서 LDPlayer 프로필을 돌린다. 설정 작업 방식은 Antibrow만 / LD만 / 섞어서(기본). LD 프로필은 `%AppData%\mma\ld-profiles.json`에 두고 만들 때 `MMA-LD-<이름>` 인스턴스를 만든다. LD는 실폰 RNDIS에 브릿지하고 크롬으로 쿠키를 쌓는다
 - `credentials.go` — API 키 로드·저장
 - `frontend/` — React + Vite (TS)
 - `wails.json` — 앱 이름·빌드 설정

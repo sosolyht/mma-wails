@@ -24,6 +24,9 @@ type App struct {
 	warm    warmJob
 	rep     repeatJob
 	tether  *tetherHub
+	lds     *ldStore
+	ldMu    sync.Mutex
+	ldDraft *ldFingerprint
 
 	listMu  sync.Mutex
 	listErr string // 마지막 목록 오류. 같은 오류를 반복해서 남기지 않으려고 둔다
@@ -67,6 +70,7 @@ func NewApp() *App {
 		sp:      newSmartProxy(),
 		upd:     newUpdater(),
 		tether:  newTetherHub(filepath.Join(root, "tether-orig.json")),
+		lds:     openLdStore(filepath.Join(root, "ld-profiles.json")),
 	}
 	a.auto = newAutostart(func(m string) { a.log.add("", m) })
 	a.ab = newAntibrowClient(root, loadAPIKey)

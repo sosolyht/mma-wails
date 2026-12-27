@@ -58,6 +58,7 @@ type tetherHub struct {
 	orig     map[string]string
 	list     func(context.Context) ([]adbDevice, error)
 	ready    bool
+	workMode string
 }
 
 func newTetherHub(origPath string) *tetherHub {
@@ -533,7 +534,7 @@ func (h *tetherHub) ensure(ctx context.Context) error {
 	h.ready = h.readyCountLocked() > 0
 	n := h.readyCountLocked()
 	h.mu.Unlock()
-	h.assignRoles(findLdConsole() != "")
+	h.assignRoles(findLdConsole() != "", h.currentWorkMode())
 	if n == 0 {
 		return tetherPrepError(phones)
 	}
@@ -550,7 +551,19 @@ func (h *tetherHub) readyCountLocked() int {
 	return n
 }
 
-func (h *tetherHub) assignRoles(ldOK bool) {
+func (h *tetherHub) currentWorkMode() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return normWorkMode(h.workMode)
+}
+
+func (h *tetherHub) setWorkMode(mode string) {
+	h.mu.Lock()
+	h.workMode = normWorkMode(mode)
+	h.mu.Unlock()
+}
+
+func (h *tetherHub) assignRoles(ldOK bool, mode string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var serials []string
@@ -560,7 +573,7 @@ func (h *tetherHub) assignRoles(ldOK bool) {
 			serials = append(serials, p.Serial)
 		}
 	}
-	anti, ld := splitPhones(serials, ldOK)
+	anti, ld := splitPhones(serials, ldOK, mode)
 	h.anti = map[string]bool{}
 	for _, s := range anti {
 		h.anti[s] = true

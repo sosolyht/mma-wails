@@ -71,15 +71,14 @@ func (a *App) busyLink() bool {
 		return false
 	}
 	listed, err := a.ab.ActiveProfiles(a.ctx)
-	if err != nil {
-		return false
-	}
-	for _, p := range listed {
-		if p.Running {
-			return true
+	if err == nil {
+		for _, p := range listed {
+			if p.Running {
+				return true
+			}
 		}
 	}
-	return false
+	return a.anyLdRunning()
 }
 
 func (a *App) prepareTether(ctx context.Context) error {
@@ -89,7 +88,45 @@ func (a *App) prepareTether(ctx context.Context) error {
 	if findAdb() == "" && a.tether.list == nil {
 		return errors.New("adb가 없습니다. Android platform-tools를 설치해 주세요")
 	}
+	a.tether.setWorkMode(a.workMode())
 	return a.tether.ensure(ctx)
+}
+
+func (a *App) workMode() string {
+	if a.store == nil {
+		return "mix"
+	}
+	return a.store.workMode()
+}
+
+func (a *App) WorkMode() string {
+	return a.workMode()
+}
+
+func (a *App) SetWorkMode(mode string) error {
+	if a.busyLink() {
+		return a.log.failed("", "작업 방식 저장", errors.New("작업이 끝난 뒤에 작업 방식을 바꿔 주세요"))
+	}
+	mode = normWorkMode(mode)
+	if err := a.store.setWorkMode(mode); err != nil {
+		return a.log.failed("", "작업 방식 저장", err)
+	}
+	if a.tether != nil {
+		a.tether.setWorkMode(mode)
+	}
+	a.log.add("", "작업 방식: "+workModeLabel(mode))
+	return nil
+}
+
+func workModeLabel(mode string) string {
+	switch normWorkMode(mode) {
+	case "antibrow":
+		return "Antibrow만"
+	case "ld":
+		return "LD만"
+	default:
+		return "섞어서"
+	}
 }
 
 func (a *App) bindTether(ctx context.Context, profile string) error {
@@ -131,7 +168,7 @@ func (a *App) waitTether(ctx context.Context, profile string) error {
 	for {
 		if err := a.bindTether(ctx, profile); err == nil {
 			return nil
-		} else if a.tether.readyCount() == 0 {
+		} else if a.tether.readyCount() == 0 || a.tether.antiCount() == 0 {
 			return err
 		}
 		if sleep(ctx, 500*time.Millisecond) != nil {
