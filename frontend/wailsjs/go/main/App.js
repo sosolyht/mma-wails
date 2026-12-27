@@ -166,16 +166,16 @@ export function Regions() {
   return window['go']['main']['App']['Regions']();
 }
 
-export function RerollLdProfile(arg1) {
-  return window['go']['main']['App']['RerollLdProfile'](arg1);
-}
-
 export function ReleaseProxy(arg1) {
   return window['go']['main']['App']['ReleaseProxy'](arg1);
 }
 
 export function RepeatState() {
   return window['go']['main']['App']['RepeatState']();
+}
+
+export function RerollLdProfile(arg1) {
+  return window['go']['main']['App']['RerollLdProfile'](arg1);
 }
 
 export function ResumeProfile(arg1) {
@@ -222,12 +222,12 @@ export function SetTetherMode(arg1) {
   return window['go']['main']['App']['SetTetherMode'](arg1);
 }
 
-export function SetWorkMode(arg1) {
-  return window['go']['main']['App']['SetWorkMode'](arg1);
-}
-
 export function SetWarmConcurrency(arg1) {
   return window['go']['main']['App']['SetWarmConcurrency'](arg1);
+}
+
+export function SetWorkMode(arg1) {
+  return window['go']['main']['App']['SetWorkMode'](arg1);
 }
 
 export function StartAll(arg1) {

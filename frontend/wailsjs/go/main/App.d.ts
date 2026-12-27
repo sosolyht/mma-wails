@@ -84,11 +84,11 @@ export function QuickCreate(arg1:main.QuickPlan):Promise<main.QuickResult>;
 
 export function Regions():Promise<Array<main.Region>>;
 
-export function RerollLdProfile(arg1:string):Promise<main.Identity>;
-
 export function ReleaseProxy(arg1:string):Promise<void>;
 
 export function RepeatState():Promise<main.workStatus>;
+
+export function RerollLdProfile(arg1:string):Promise<main.Identity>;
 
 export function ResumeProfile(arg1:string):Promise<void>;
 
@@ -112,9 +112,9 @@ export function SetProxyText(arg1:string):Promise<main.ProxySave>;
 
 export function SetTetherMode(arg1:boolean):Promise<void>;
 
-export function SetWorkMode(arg1:string):Promise<void>;
-
 export function SetWarmConcurrency(arg1:number):Promise<void>;
+
+export function SetWorkMode(arg1:string):Promise<void>;
 
 export function StartAll(arg1:Array<string>):Promise<Array<main.StartFailure>>;
 
