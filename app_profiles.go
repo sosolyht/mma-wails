@@ -36,6 +36,8 @@ func (a *App) Profiles() ([]Profile, error) {
 	for _, p := range listed {
 		a.names.Store(p.UUID, p.Name)
 	}
+	a.paintTether(listed)
+	go a.reapTether(listed)
 	return listed, nil
 }
 
@@ -44,7 +46,21 @@ func (a *App) StartProfile(uuid string) error {
 	if a.updatingNow() {
 		return errUpdating
 	}
-	return a.ab.Start(a.ctx, uuid, a.store.headless())
+	if a.tetherOn() {
+		if err := a.prepareTether(a.ctx); err != nil {
+			return a.log.failed(uuid, "시작", err)
+		}
+		if err := a.waitTether(a.ctx, uuid); err != nil {
+			return a.log.failed(uuid, "시작", err)
+		}
+	}
+	if err := a.ab.Start(a.ctx, uuid, a.store.headless()); err != nil {
+		if a.tetherOn() {
+			a.releaseTether(uuid)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
@@ -72,6 +88,28 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.tetherOn() {
+		if err := a.prepareTether(ctx); err != nil {
+			return nil, a.log.failed("", "전체 시작", err)
+		}
+		if n := a.tether.readyCount(); n < parallel {
+			parallel = n
+		}
+		prev := a.ab.startFn
+		a.ab.startFn = func(ctx context.Context, name string, headless bool) error {
+			if err := a.waitTether(ctx, name); err != nil {
+				return err
+			}
+			startCtx, cancel := context.WithTimeout(ctx, startTimeout)
+			defer cancel()
+			_, err := a.ab.call(startCtx, "start", map[string]any{"profile": name, "headless": headless, "key": a.ab.key()})
+			if err != nil {
+				a.releaseTether(name)
+			}
+			return err
+		}
+		defer func() { a.ab.startFn = prev }()
+	}
 	failed := a.ab.StartAll(ctx, uuids, a.store.headless(), parallel, func(p StartProgress) {
 		if p.Wait > 0 && !waiting {
 			a.log.add("", fmt.Sprintf("동시 실행 한도, %d초 기다림 (%d/%d)", p.Wait, p.Done, p.Total))
@@ -96,7 +134,11 @@ func (a *App) CancelStartAll() {
 }
 
 func (a *App) StopProfile(uuid string) error {
-	return a.ab.Stop(a.ctx, uuid)
+	err := a.ab.Stop(a.ctx, uuid)
+	if a.tetherOn() {
+		go a.releaseTether(uuid)
+	}
+	return err
 }
 
 // Kernels는 고를 수 있는 Chrome 버전 목록이다.

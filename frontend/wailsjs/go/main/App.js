@@ -202,6 +202,10 @@ export function SetHeadless(arg1) {
   return window['go']['main']['App']['SetHeadless'](arg1);
 }
 
+export function SetTetherMode(arg1) {
+  return window['go']['main']['App']['SetTetherMode'](arg1);
+}
+
 export function SetProfileProxy(arg1, arg2) {
   return window['go']['main']['App']['SetProfileProxy'](arg1, arg2);
 }
@@ -260,6 +264,14 @@ export function SwapProxy(arg1) {
 
 export function SystemUsage() {
   return window['go']['main']['App']['SystemUsage']();
+}
+
+export function TetherMode() {
+  return window['go']['main']['App']['TetherMode']();
+}
+
+export function TetherPhones() {
+  return window['go']['main']['App']['TetherPhones']();
 }
 
 export function TrafficLogs() {

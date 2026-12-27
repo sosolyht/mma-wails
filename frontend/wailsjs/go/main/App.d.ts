@@ -102,6 +102,8 @@ export function SetAutostart(arg1:boolean):Promise<void>;
 
 export function SetHeadless(arg1:boolean):Promise<void>;
 
+export function SetTetherMode(arg1:boolean):Promise<void>;
+
 export function SetProfileProxy(arg1:string,arg2:string):Promise<void>;
 
 export function SetProxyKey(arg1:string):Promise<void>;
@@ -131,6 +133,10 @@ export function StopWarmup():Promise<void>;
 export function SwapProxy(arg1:string):Promise<void>;
 
 export function SystemUsage():Promise<main.Usage>;
+
+export function TetherMode():Promise<boolean>;
+
+export function TetherPhones():Promise<Array<main.TetherPhone>>;
 
 export function TrafficLogs():Promise<Array<main.TrafficLog>>;
 

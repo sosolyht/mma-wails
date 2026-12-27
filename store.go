@@ -16,6 +16,7 @@ type store struct {
 		Headless        bool `json:"headless"`
 		WarmConcurrency int  `json:"warmConcurrency"`
 		AutostartOff    bool `json:"autostartOff"` // 기본 켜짐: 끈 사람만 true
+		Tether          bool `json:"tether"`       // 기본 프록시. 이 PC에만 둔다
 	}
 }
 
@@ -88,5 +89,18 @@ func (s *store) setAutostart(on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.AutostartOff = !on
+	return s.save()
+}
+
+func (s *store) tether() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.Tether
+}
+
+func (s *store) setTether(v bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Tether = v
 	return s.save()
 }

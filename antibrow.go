@@ -40,12 +40,13 @@ type Profile struct {
 	Proxy     string `json:"proxy"`     // host:port only; the bridge's URL may carry a password
 	NextProxy string `json:"nextProxy"` // the one set for the next start; differs while a running profile was changed
 
-	Group  string      `json:"group"`
-	Tags   []string    `json:"tags"`
-	Note   string      `json:"note"`
-	Kernel string      `json:"kernel"` // Chrome major the profile runs on
-	Device string      `json:"device"` // desktop | android
-	Check  *ProxyCheck `json:"check"`  // the last check of the profile's current proxy
+	Group    string      `json:"group"`
+	Tags     []string    `json:"tags"`
+	Note     string      `json:"note"`
+	Kernel   string      `json:"kernel"`   // Chrome major the profile runs on
+	Device   string      `json:"device"`   // desktop | android
+	Check    *ProxyCheck `json:"check"`    // the last check of the profile's current proxy
+	LinkMode string      `json:"linkMode"` // proxy | tether
 }
 
 // bridgeEvent is a line the bridge sends on its own, such as a note or a proxy check.
@@ -376,8 +377,8 @@ func (c *antibrowClient) Warm(ctx context.Context, name string, region Region, h
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		raw, err := c.call(ctx, "warm", map[string]any{
-			"profile": name,
-			"key":     c.key(),
+			"profile":  name,
+			"key":      c.key(),
 			"headless": headless,
 			"region": map[string]any{
 				"name":        region.Name,
@@ -452,6 +453,14 @@ func (c *antibrowClient) Resume(ctx context.Context, name string) error {
 // SetProxy binds a proxy URL ("" for none) to a profile, used from its next start.
 func (c *antibrowClient) SetProxy(ctx context.Context, name, proxyURL string) error {
 	return c.failed(name, "프록시 배정", c.send(ctx, "setProxy", map[string]any{"profile": name, "proxy": proxyURL, "key": c.key()}))
+}
+
+func (c *antibrowClient) proxyURL(ctx context.Context, name string) (string, error) {
+	var out struct {
+		URL string `json:"url"`
+	}
+	err := c.ask(ctx, bridgeCallTimeout, "proxyURL", map[string]any{"profile": name}, &out)
+	return out.URL, err
 }
 
 // ask calls the bridge and reads its answer into out.

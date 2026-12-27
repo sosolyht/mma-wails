@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {
     ApiKeyMasked, GetAutostart, Version, ProxyKeyMasked, SaveRandomKeywords, SetApiKey, SetAutostart,
-    SetProxyKey, WarmRandomKeywords,
+    SetProxyKey, SetTetherMode, TetherMode, TetherPhones, WarmRandomKeywords,
 } from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {capitalize, dateText} from './format';
@@ -50,13 +50,32 @@ export default function Settings({account, connection, headless, onMode}: {
     const [kwBusy, setKwBusy] = useState(false);
     const [autostart, setAutostart] = useState(true);
     const [autostartError, setAutostartError] = useState('');
+    const [tether, setTether] = useState(false);
+    const [tetherError, setTetherError] = useState('');
+    const [phones, setPhones] = useState<main.TetherPhone[]>([]);
 
     useEffect(() => {
         ApiKeyMasked().then(setKey).catch(() => {});
         ProxyKeyMasked().then(setProxyKey).catch(() => {});
         WarmRandomKeywords().then((list) => { setKeywords(list ?? []); setKwText((list ?? []).join('\n')); }).catch(() => {});
         GetAutostart().then(setAutostart).catch(() => {});
+        TetherMode().then(setTether).catch(() => {});
     }, []);
+
+    useEffect(() => {
+        if (!tether) {
+            setPhones([]);
+            return;
+        }
+        let stopped = false;
+        const load = () => TetherPhones().then((list) => { if (!stopped) setPhones(list ?? []); }).catch(() => {});
+        load();
+        const timer = window.setInterval(load, 3000);
+        return () => {
+            stopped = true;
+            window.clearInterval(timer);
+        };
+    }, [tether]);
 
     const [appVersion, setAppVersion] = useState('');
     useEffect(() => {
@@ -85,6 +104,11 @@ export default function Settings({account, connection, headless, onMode}: {
         SetAutostart(on).then(() => setAutostart(on)).catch((e) => setAutostartError(`${e}`));
     };
 
+    const chooseLink = (on: boolean) => {
+        setTetherError('');
+        SetTetherMode(on).then(() => setTether(on)).catch((e) => setTetherError(`${e}`));
+    };
+
     return (
         <section className="sheet settings-sheet">
             <header><h1>설정</h1></header>
@@ -101,6 +125,28 @@ export default function Settings({account, connection, headless, onMode}: {
                     <button aria-pressed={headless} onClick={() => onMode(true)}>창 없이</button>
                 </span>
             </div>
+
+            <div className="setting">
+                <div>
+                    <h2>연결 방식</h2>
+                    <p className="hint">{tetherError || '다음에 시작하는 작업부터 적용됩니다'}</p>
+                </div>
+                <span className="segmented" role="group" aria-label="연결 방식">
+                    <button aria-pressed={!tether} onClick={() => chooseLink(false)}>프록시</button>
+                    <button aria-pressed={tether} onClick={() => chooseLink(true)}>테더링</button>
+                </span>
+            </div>
+            {tether && (
+                <dl className="facts">
+                    {phones.length === 0 && <div><dt>폰</dt><dd>연결된 폰이 없습니다</dd></div>}
+                    {phones.map((ph) => (
+                        <div key={ph.serial}>
+                            <dt>{ph.model || ph.serial}</dt>
+                            <dd>{[ph.ip, ph.status].filter(Boolean).join(' · ') || ph.serial}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
 
             <div className="setting">
                 <div>

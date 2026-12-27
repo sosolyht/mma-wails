@@ -1250,11 +1250,12 @@ export async function warm(params, api) {
   await allowLocation(context, settings.geo, rng)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
-  await ensureRemoteAssetCache(note)
+  const tether = /^https?:\/\/127\.0\.0\.1:/.test(session.proxy || proxyOf(entry) || '')
+  if (!tether) await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
   const routeDebug = process.env.MMA_DEBUG_ROUTES === '1' && process.env.MMA_DATA_DIR ? [] : null
   const routes = await installWarmRoutes(page, {
-    allowImages, traffic,
+    allowImages, traffic, viaProxy: tether,
     blockedTypes: warm.blockedTypes ?? process.env.MMA_BLOCKED_TYPES?.split(',').map((t) => t.trim()),
     debug: routeDebug ? (event) => {
       if (routeDebug.length < 200) routeDebug.push(event)
@@ -1263,7 +1264,7 @@ export async function warm(params, api) {
   await blockAppLaunches(page)
   await installAppShield(page)
   installNetErrorLog(page, note, routes)
-  note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
+  if (!tether) note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile' })
   note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)

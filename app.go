@@ -23,6 +23,7 @@ type App struct {
 	sp      *smartProxy
 	warm    warmJob
 	rep     repeatJob
+	tether  *tetherHub
 
 	listMu  sync.Mutex
 	listErr string // 마지막 목록 오류. 같은 오류를 반복해서 남기지 않으려고 둔다
@@ -65,6 +66,7 @@ func NewApp() *App {
 		places:  openPlaces(placesPath()),
 		sp:      newSmartProxy(),
 		upd:     newUpdater(),
+		tether:  newTetherHub(filepath.Join(root, "tether-orig.json")),
 	}
 	a.auto = newAutostart(func(m string) { a.log.add("", m) })
 	a.ab = newAntibrowClient(root, loadAPIKey)
@@ -147,6 +149,10 @@ func keepOpen(ask func() (string, error)) bool {
 func (a *App) shutdown(ctx context.Context) {
 	if a.au.cancel != nil {
 		a.au.cancel()
+	}
+	if a.tether != nil {
+		_ = a.restoreTetherProxies()
+		a.tether.shutdown()
 	}
 	a.ab.Close()
 }

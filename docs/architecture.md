@@ -28,6 +28,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `profile_form.go` | 만들기·수정 폼 검사 (프록시 주소 해석) |
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
 | `credentials.go` | API 키 (`ANTIBROW_API_KEY`는 .env 우선, 없으면 서버 사본·AppData. 예전 `ANTIDETECT_API_KEY`는 다른 키가 없을 때만) |
+| `tether.go` / `tether_proxy.go` / `app_tether.go` | ADB USB 테더링, 폰마다 로컬 HTTP 프록시, 연결 방식 |
 | `setup.go` | Node.js · Browser SDK(`npm`·ghost-cursor 포함) 설치. embed `package.json` 의존성 전부 있는지 검사 |
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |
@@ -41,7 +42,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 
 ## 화면
 
-- 왼쪽 메뉴: 프로필, 그룹(`Regions.tsx`), 프록시(`Proxies.tsx`), 사용량(`Traffic.tsx`), 로그(`Log.tsx`), 설정(`Settings.tsx`). 사용량은 `warm-logs`의 세션별 proxy/cache 바이트·유형·상위 URL을 보여 준다(`TrafficLogs`, 초기화=`ClearTrafficLogs`). 프록시는 마케팅 필수만(`mustProxyNaver`: 네이버 HTML·쿠키 xhr/fetch·nlog/ntm/lcs/wcs, 캐시 금지). 그 외·구글·`wtm`·`*.pstatic`는 Node 직행(+공개 정적 24h 캐시). 광고·지도·에디터·쇼핑·페북/GTM·`help.pay.naver` abort. 카페/블로그/플레이스 탐색 유지. 둘러보기 구글~40%(디시·펨코·유튜브 클릭). 동시 세션은 같은 URL을 `inflight`로 한 번만 받고 나머지는 peer hit. 디스크 용량 상한 없음(원자적 rename 저장). 빈 캐시면 `https://delivision.co.kr/mma/releases/asset-cache.tgz` 시드 수신(`ensureRemoteAssetCache`). 시드 업로드: `.\pack-asset-cache.ps1`. 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
+- 왼쪽 메뉴: 프로필, 그룹(`Regions.tsx`), 프록시(`Proxies.tsx`), 사용량(`Traffic.tsx`), 로그(`Log.tsx`), 설정(`Settings.tsx`). 설정 **연결 방식**은 프록시(기본) / 테더링. 테더링이면 연결된 폰·IP·상태를 보여 준다. 사용량은 `warm-logs`의 세션별 proxy/cache 바이트·유형·상위 URL을 보여 준다(`TrafficLogs`, 초기화=`ClearTrafficLogs`). 프록시는 마케팅 필수만(`mustProxyNaver`: 네이버 HTML·쿠키 xhr/fetch·nlog/ntm/lcs/wcs, 캐시 금지). 그 외·구글·`wtm`·`*.pstatic`는 Node 직행(+공개 정적 24h 캐시). 광고·지도·에디터·쇼핑·페북/GTM·`help.pay.naver` abort. 카페/블로그/플레이스 탐색 유지. 둘러보기 구글~40%(디시·펨코·유튜브 클릭). 동시 세션은 같은 URL을 `inflight`로 한 번만 받고 나머지는 peer hit. 디스크 용량 상한 없음(원자적 rename 저장). 빈 캐시면 `https://delivision.co.kr/mma/releases/asset-cache.tgz` 시드 수신(`ensureRemoteAssetCache`). 시드 업로드: `.\pack-asset-cache.ps1`. 로고의 점은 Antibrow 연결 상태, 아래에는 요금제. 프록시 화면은 Lightning 목록만 다룬다(Antibrow 프록시 탭 없음).
 - **작업대는 프로필**: 메인 CTA가 `전체 봇 시작`/`봇 시작`(`WarmSheet.tsx`). 카드 ▶는 팝오버로 **브라우저 열기** / **봇 시작**. 실행 중 모달은 **숨기기** 가능 — 우하단 독. UI 표기는 Antibrow→Browser, Lightning→프록시. 설정에 프록시 잔여 GB(`ProxyBandwidth`). 그룹 화면은 세 칸이다. 왼쪽 그룹, 가운데 가져온 플레이스(JSON·직접 입력·찾기), 오른쪽 고른 그룹의 키워드·소속 플레이스·세션 설정. JSON은 창고에만 들어가고, 버튼이나 끌어다 놓기로 그룹에 옮긴다. 한 플레이스는 그룹 하나에만 들어간다. JSON의 `smartplaceBusiness.id`가 gdid이고, `placeStatusCode`가 APPROVED가 아니거나 검수가 SUSPEND·숨김이면 건너뛴다. 창고는 서버 `places`와 맞추고, 하트비트 `placesRev`가 바뀌면 다시 받는다(`places:changed`). 프로필/그룹/프록시/설정 비주얼은 Superdesign 초안 톤(둥근 카드 리스트·시트·레일 chosen 상태).
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보.
 - 프로필 폼의 **그룹**은 SDK `group`과 같다. 그룹 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
@@ -75,6 +76,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 프록시 자동 배정은 어떤 프로필도 쓰지 않는 것만 넣는다(켜져 있는 프로필은 지금 쓰는 것과 다음 시작에 쓸 것 모두). 모자라면 겹쳐 넣지 않고 만들지 않는다
   - 중간에 실패하거나 중지하면 만든 것은 남는다
 - 이름 변경: 꺼진 프로필만. SDK 프로필 기록(`profile.json`)의 이름을 바꾸고, 클라우드 프로필이면 `updateProfile`도 호출
+- 테더링: 설정이 테더링이면 USB ADB 폰마다 USB 테더링을 켜고, 폰 어댑터에 묶인 `127.0.0.1` 로컬 프록시를 프로필에 붙인다. 프로필 하나에 폰 하나, 동시 실행은 준비된 폰 수. 세션이 끝나면 그 폰만 비행기 모드로 공인 IP를 바꾸고, 이전과 달라질 때까지 최대 8회 다시 한다. 원래 프로필 프록시는 `%AppData%\mma\tether-orig.json`에 적어 두고 프록시 모드로 돌아가면 되돌린다. 카드에는 `테더링 · IP` 또는 `테더링 · 대기`. 모드는 이 PC `state.json`에만 둔다. 테더링 세션은 정적 캐시·Node 직행·원격 캐시 시드를 쓰지 않고, 브라우저 요청을 전부 그 로컬 프록시(폰 데이터)로 보낸다.
 - 프록시: 목록은 `%AppData%\mma\proxies.txt` (`proxy.go`). 프로필별 배정은 SDK 프로필 기록의 `proxy` (`{kind:'url'}`, Antibrow 데스크톱 앱과 같은 자리)에 두고, 시작할 때 `launch({proxy})`로 넘긴다. 자동 배정은 프록시 없는 프로필에 가장 적게 쓰인 것을 준다. 화면에는 주소:포트만 보낸다. 전체삭제는 목록을 비우고 저장한다
 - 일시정지: SDK에 없어서 각 탭에 CDP `Debugger.pause`. 스크립트·타이머가 멈추고 창은 열려 있다. `계속`으로 `Debugger.resume`
 - 시작은 SDK `launch({restoreTabs:false})`. SDK의 라이브뷰(Antibrow 웹페이지)는 켜지 않는다. **헤드(창 보임) 모드**면 `bridge/window-tile.js`: **창 크기(지문)는 유지**하고 위치만 선반(테트리스) 패킹. 작업 영역에 안 들어가는 창은 최소화 없이 뒤 캐스케이드. CDP `setWindowBounds`는 left/top만. headless·창 없으면 스킵. 창 열림/닫힘 때 재배치.

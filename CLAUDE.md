@@ -31,6 +31,7 @@ wails build
 
 - `main.go` / `app.go` — Go 백엔드
 - `antibrow.go` / `bridge/` — Antibrow Node 브리지
+- `tether.go` / `tether_proxy.go` — ADB USB 테더링. 설정에서 프록시(기본)/테더링. 폰마다 로컬 프록시
 - `credentials.go` — API 키 로드·저장
 - `frontend/` — React + Vite (TS)
 - `wails.json` — 앱 이름·빌드 설정

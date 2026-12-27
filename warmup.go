@@ -434,6 +434,9 @@ func (a *App) stopWarm() {
 	for _, name := range names {
 		_ = a.ab.Stop(stopCtx, name)
 	}
+	if a.tetherOn() && a.tether != nil {
+		a.tether.releaseAll(stopCtx)
+	}
 }
 
 func (a *App) emitWarm(p WarmProgress) {
@@ -473,7 +476,6 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 		concurrency = 1
 	}
 	type slot struct{}
-	sem := make(chan slot, concurrency)
 	var wg sync.WaitGroup
 	var resMu sync.Mutex
 	var res cycleResult
@@ -481,21 +483,40 @@ func (a *App) runCycle(ctx context.Context, tasks []warmTask, h cycleHooks) cycl
 	emit := a.emitWarm
 
 	a.proxyAlerted.Store(false)
-	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
-	if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
-		if ctx.Err() == nil {
-			a.proxyDown(err.Error())
+	if a.tetherOn() {
+		concurrency = 1
+		emit(WarmProgress{Total: total, Phase: "proxy", Message: "테더링 준비중"})
+		if err := a.prepareTether(ctx); err != nil {
+			a.log.fail("", "테더링 준비 실패: "+err.Error())
+			emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
+			res.prepErr = fmt.Errorf("테더링 준비 실패: %w", err)
+			return res
 		}
-		// 텔레그램은 proxyDown이 한 번만 보낸다.
-		a.log.add("", "프록시 준비 실패: "+err.Error())
-		emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
-		res.prepErr = fmt.Errorf("프록시 준비 실패: %w", err)
-		return res
+		if n := a.tether.readyCount(); n > 0 {
+			concurrency = n
+		}
+		if ctx.Err() != nil {
+			return res
+		}
+		emit(WarmProgress{Total: total, Phase: "proxy", Message: "테더링 준비 완료 · 실행 시작"})
+	} else {
+		emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 갈아엎는중"})
+		if err := a.prepWarmProxies(ctx, tasks, emit); err != nil {
+			if ctx.Err() == nil {
+				a.proxyDown(err.Error())
+			}
+			// 텔레그램은 proxyDown이 한 번만 보낸다.
+			a.log.add("", "프록시 준비 실패: "+err.Error())
+			emit(WarmProgress{Total: total, Phase: "failed", Message: err.Error()})
+			res.prepErr = fmt.Errorf("프록시 준비 실패: %w", err)
+			return res
+		}
+		if ctx.Err() != nil {
+			return res
+		}
+		emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
 	}
-	if ctx.Err() != nil {
-		return res
-	}
-	emit(WarmProgress{Total: total, Phase: "proxy", Message: "프록시 준비 완료 · 실행 시작"})
+	sem := make(chan slot, concurrency)
 
 loop:
 	for i, task := range tasks {
@@ -525,6 +546,30 @@ loop:
 			emit(WarmProgress{
 				Index: index, Total: total, Profile: t.profile, Region: t.region.Name, Phase: "running",
 			})
+			if a.tetherOn() {
+				if err := a.waitTether(ctx, t.profile); err != nil {
+					resMu.Lock()
+					res.failed++
+					resMu.Unlock()
+					phase := "failed"
+					if ctx.Err() != nil {
+						phase = "stopped"
+					}
+					emit(WarmProgress{
+						Index: index, Total: total, Profile: t.profile, Region: t.region.Name,
+						Phase: phase, Message: err.Error(),
+					})
+					if ctx.Err() == nil {
+						resMu.Lock()
+						res.finished = append(res.finished, t.profile)
+						resMu.Unlock()
+						if h.onDone != nil {
+							h.onDone(t.profile)
+						}
+					}
+					return
+				}
+			}
 			report, err := a.ab.Warm(ctx, t.profile, t.region, a.store.headless())
 			ended := func() {
 				if ctx.Err() != nil {
@@ -538,7 +583,7 @@ loop:
 				}
 			}
 			if err != nil {
-				if proxyUnusable(err.Error()) {
+				if !a.tetherOn() && proxyUnusable(err.Error()) {
 					a.proxyDown("프록시로 페이지를 열 수 없습니다")
 				}
 				resMu.Lock()
@@ -553,6 +598,9 @@ loop:
 					Index: index, Total: total, Profile: t.profile, Region: t.region.Name,
 					Phase: phase, Message: err.Error(),
 				})
+				if a.tetherOn() {
+					a.releaseTether(t.profile)
+				}
 				ended()
 				return
 			}
@@ -560,8 +608,11 @@ loop:
 			if err := writeWarmLog(report); err != nil {
 				progress.Message += " · 상세 로그 저장 실패: " + err.Error()
 			}
-			if report.LastResult == "done" {
+			if report.LastResult == "done" && !a.tetherOn() {
 				a.resetWarmProxy(ctx, t.profile)
+			}
+			if a.tetherOn() {
+				a.releaseTether(t.profile)
 			}
 			progress.Index, progress.Total = index, total
 			progress.Profile, progress.Region = t.profile, t.region.Name

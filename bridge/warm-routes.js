@@ -28,7 +28,7 @@ function isHeavyType(t, url) {
 const optionalTypes = ['image', 'media', 'font', 'stylesheet']
 const defaultBlocked = ['image', 'media', 'font']
 
-export async function installWarmRoutes(page, { allowImages, traffic, blockedTypes, debug }) {
+export async function installWarmRoutes(page, { allowImages, traffic, blockedTypes, debug, viaProxy }) {
   const selected = Array.isArray(blockedTypes) ? blockedTypes : allowImages ? [] : defaultBlocked
   const blocked = new Set(optionalTypes.filter((type) => selected.includes(type)))
   const blocksType = (type) => blocked.has(type)
@@ -75,7 +75,7 @@ export async function installWarmRoutes(page, { allowImages, traffic, blockedTyp
     }
     if (t === 'stylesheet') return route.continue().catch(() => {})
     const method = req.method()
-    if ((method !== 'GET' && method !== 'HEAD') || mustProxyNaver(url, t)) {
+    if (viaProxy || (method !== 'GET' && method !== 'HEAD') || mustProxyNaver(url, t)) {
       return route.continue().catch(() => {})
     }
 

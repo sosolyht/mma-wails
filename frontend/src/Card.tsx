@@ -6,6 +6,10 @@ import {clockTime} from './format';
 import {proxyName} from './managed';
 
 function Exit({p}: {p: main.Profile}) {
+    if (p.linkMode === 'tether') {
+        const ip = p.check?.ip;
+        return <span className="exit-line">{ip ? <>테더링 · <span className="mono">{ip}</span></> : '테더링 · 대기'}</span>;
+    }
     if (!p.proxy) return <span className="exit-line">직접 연결</span>;
     const c = p.check;
     const via = proxyName(p.proxy);

@@ -378,6 +378,7 @@ export namespace main {
 	    kernel: string;
 	    device: string;
 	    check?: ProxyCheck;
+	    linkMode: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -400,6 +401,7 @@ export namespace main {
 	        this.kernel = source["kernel"];
 	        this.device = source["device"];
 	        this.check = this.convertValues(source["check"], ProxyCheck);
+	        this.linkMode = source["linkMode"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -794,6 +796,25 @@ export namespace main {
 	        this.updatePending = source["updatePending"];
 	        this.updateVersion = source["updateVersion"];
 	        this.repeatError = source["repeatError"];
+	    }
+	}
+
+	export class TetherPhone {
+	    serial: string;
+	    model: string;
+	    ip: string;
+	    status: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TetherPhone(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.serial = source["serial"];
+	        this.model = source["model"];
+	        this.ip = source["ip"];
+	        this.status = source["status"];
 	    }
 	}
 

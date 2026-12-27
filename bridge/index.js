@@ -258,6 +258,10 @@ function setProxy({ profile, proxy }) {
   return {}
 }
 
+function proxyURL({ profile }) {
+  return { url: proxyOf(entryOf(profile)) }
+}
+
 async function stop({ profile }) {
   warmAborts.get(profile)?.abort()
   const s = sessions.get(profile)
@@ -584,6 +588,7 @@ const methods = {
   pause,
   resume,
   setProxy,
+  proxyURL,
   kernels,
   draft,
   info,
