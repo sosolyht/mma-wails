@@ -238,7 +238,7 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 
 기록과 같은 **결**. 안드로이드 프로필은 모바일 URL·뷰포트를 쓴다.
 
-사람 행동은 `bridge/humanize.js` (세션별 persona + `ghost-cursor-playwright`). 검색은 홈 → 체류 → 검색창 타이핑이 기본. 홈·검색 주소는 주소창에 실제 키로 입력해 연다.
+사람 행동은 `bridge/humanize.js` (세션별 persona + `ghost-cursor-playwright`). 검색은 홈 → 체류 → 검색창 타이핑이 기본. 홈·검색 주소는 주소창에 실제 키로 입력해 연다. 이미 홈이면 바로 검색창에 입력한다.
 
 | 행동 | PC | 모바일 (예) |
 |---|---|---|

@@ -227,7 +227,6 @@ export function rollPersona(rng) {
  */
 export async function createHuman(page, rng, signal, opts = {}) {
   const mobile = !!opts.mobile
-  const pid = opts.pid
   const persona = rollPersona(rng)
   const cursor = await createCursor(page, {
     overshootSpread: persona.overshootSpread,
@@ -304,21 +303,30 @@ export async function createHuman(page, rng, signal, opts = {}) {
     let saw = false
     if (handle) {
       await revealHandle(page, handle, mobile, signal)
-      await readPage(page, () => {
-        globalThis.__mmaClickWait = new Promise((resolve) => {
-          const done = () => {
-            document.removeEventListener('click', done, true)
-            resolve(true)
+      const at = await handle.boundingBox().catch(() => null)
+      if (at) {
+        await readPage(page, (b) => {
+          const same = (el) => {
+            const r = el.getBoundingClientRect()
+            return Math.abs(r.x - b.x) < 2 && Math.abs(r.y - b.y) < 2
+              && Math.abs(r.width - b.width) < 2 && Math.abs(r.height - b.height) < 2
           }
-          document.addEventListener('click', done, true)
-          setTimeout(() => {
-            document.removeEventListener('click', done, true)
-            resolve(false)
-          }, 15000)
-        })
-        return true
-      }).catch(() => {})
-      readPage(page, () => globalThis.__mmaClickWait).then((v) => { saw = v === true }, () => {})
+          let target = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
+          while (target && !same(target)) target = target.parentElement
+          target ||= [...document.querySelectorAll('a, button, input, textarea, [role="button"], [role="tab"]')].find(same)
+          globalThis.__mmaClickWait = new Promise((resolve) => {
+            if (!target) return resolve(false)
+            const done = () => resolve(true)
+            target.addEventListener('click', done, { capture: true, once: true })
+            setTimeout(() => {
+              target.removeEventListener('click', done, true)
+              resolve(false)
+            }, 15000)
+          })
+          return true
+        }, at).catch(() => {})
+        readPage(page, () => globalThis.__mmaClickWait).then((v) => { saw = v === true }, () => {})
+      }
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw
@@ -469,6 +477,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
     const loc = page.locator(selector).first()
     const current = await loc.inputValue().catch(() => '')
     if (current) {
+      await page.keyboard.press('End')
       for (let i = 0; i < current.length + 1; i++) {
         await page.keyboard.press('Backspace')
         await sleep(between(rng, 40, 140), signal)
@@ -539,7 +548,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
   async function safeGoto(url, timeout = 30000, note) {
     if (isJunkHref(url) || isAdHref(url)) return false
     try {
-      await openUrl(page, url, timeout, pid)
+      await openUrl(page, url, timeout)
       if (/google\./i.test(page.url())) await dismissGoogleConsent(page)
       if (isBadPage(page.url())) {
         note?.(`연결 실패: junk · ${page.url().slice(0, 64)}`)
@@ -548,6 +557,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       return true
     } catch (e) {
       if (e?.name === 'AbortError') throw e
+      note?.(`연결 실패: ${String(e?.message || e).slice(0, 80)}`)
       return false
     }
   }
@@ -588,7 +598,12 @@ export async function createHuman(page, rng, signal, opts = {}) {
       box = '#query'
     }
 
-    if (!(await safeGoto(home, 30000, note))) return false
+    let here = ''
+    try {
+      const u = new URL(page.url())
+      if (u.pathname === '/' || u.pathname === '') here = u.hostname
+    } catch { /* */ }
+    if (here !== new URL(home).hostname && !(await safeGoto(home, 30000, note))) return false
     if (engine === 'google') await dismissGoogleConsent(page)
     if (await bailIfJunk()) return false
     await arrive()

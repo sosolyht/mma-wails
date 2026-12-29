@@ -4,7 +4,7 @@ const worlds = new WeakMap()
 const CSS_PATH = `function cssPath(el) {
   const parts = []
   let node = el
-  while (node && node.nodeType === 1 && parts.length < 16) {
+  while (node && node.nodeType === 1) {
     let i = 1
     let sib = node.previousElementSibling
     while (sib) { i += 1; sib = sib.previousElementSibling }

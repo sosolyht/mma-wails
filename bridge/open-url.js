@@ -1,32 +1,80 @@
-import { osTypeAddress } from './os-click.js'
+import { browserPid, osTypeAddress } from './os-click.js'
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function hostOf(url) {
+function siteOf(url) {
   try {
-    return new URL(url).hostname
+    const parts = new URL(url).hostname.split('.')
+    const tail = parts.slice(-2).join('.')
+    if (parts.length > 2 && /^(co|or|go|ne|ac|com)\.[a-z]{2}$/.test(tail)) return parts.slice(-3).join('.')
+    return tail
   } catch {
     return ''
   }
 }
 
+const pids = new WeakMap()
+
+async function pidOf(page, pid) {
+  if (pid) return pid
+  const context = page.context()
+  if (!pids.has(context)) {
+    const found = await browserPid(context)
+    if (!found) return 0
+    pids.set(context, found)
+  }
+  return pids.get(context)
+}
+
 /** 주소창에 실제 키로 입력해 연다. Playwright page.goto는 쓰지 않는다. */
 export async function openUrl(page, url, timeout = 30000, pid) {
-  const want = hostOf(url)
-  const end = Date.now() + timeout
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (!(await osTypeAddress(pid, url))) throw new Error(`주소 입력 실패: ${url}`)
-    while (Date.now() < end) {
-      const landed = page.url() || ''
-      if (want && hostOf(landed) === want) {
-        await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1000, end - Date.now()) }).catch(() => {})
-        return
+  const want = siteOf(url)
+  const target = await pidOf(page, pid)
+  const typed = String(url).replace(/^https:\/\//i, '')
+  let reason = 'timeout'
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let started = false
+    let committed = false
+    const onRequest = (req) => {
+      try {
+        if (req.isNavigationRequest() && req.frame() === page.mainFrame()) started = true
+      } catch { /* */ }
+    }
+    const onNav = (frame) => {
+      if (started && frame === page.mainFrame()) committed = true
+    }
+    page.on('request', onRequest)
+    page.on('framenavigated', onNav)
+    try {
+      await page.bringToFront().catch(() => {})
+      const sent = await osTypeAddress(target, typed)
+      if (sent !== 'ok') {
+        reason = sent || 'unknown'
+        if (reason === 'no-pid' || reason === 'unsupported') break
+        await sleep(400)
+        continue
       }
-      if (landed && !landed.startsWith('about:') && hostOf(landed) && hostOf(landed) !== want && Date.now() + 800 < end) break
-      await sleep(150)
+      const begin = Date.now()
+      const end = begin + timeout
+      while (!committed && Date.now() < end) {
+        if (!started && Date.now() - begin > 4000) break
+        await sleep(100)
+      }
+      if (!committed) {
+        reason = started ? 'load-timeout' : 'no-navigation'
+        if (started) break
+        continue
+      }
+      await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1000, end - Date.now()) }).catch(() => {})
+      const landed = page.url() || ''
+      if (/^chrome-error:/i.test(landed) || siteOf(landed) === want) return
+      reason = `wrong-page ${landed.slice(0, 60)}`
+    } finally {
+      page.off('request', onRequest)
+      page.off('framenavigated', onNav)
     }
   }
-  throw new Error(`주소 이동 실패: ${url}`)
+  throw new Error(`주소 이동 실패 (${reason}): ${url}`)
 }

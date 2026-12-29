@@ -179,31 +179,40 @@ public class OsClick {
     down.flags = 4;
     var up = down;
     up.flags = 6;
-    SendInput(1, new INPUT[] { down }, Marshal.SizeOf(typeof(INPUT)));
-    System.Threading.Thread.Sleep(8 + (ch % 7));
-    SendInput(1, new INPUT[] { up }, Marshal.SizeOf(typeof(INPUT)));
+    SendInput(2, new INPUT[] { down, up }, Marshal.SizeOf(typeof(INPUT)));
+    System.Threading.Thread.Sleep(15);
+  }
+  static void Key(byte vk) {
+    keybd_event(vk, 0, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(20);
+    keybd_event(vk, 0, 2, UIntPtr.Zero);
   }
   public static string TypeAddress(uint root, string url) {
     SetProcessDPIAware();
     IntPtr h = Find(root);
     if (h == IntPtr.Zero) return "no-window";
-    Front(h);
-    System.Threading.Thread.Sleep(90);
-    if (GetForegroundWindow() != h) {
+    for (int i = 0; i < 5 && GetForegroundWindow() != h; i++) {
+      if (i > 0) Key(0x12);
       Front(h);
-      System.Threading.Thread.Sleep(90);
+      System.Threading.Thread.Sleep(120);
     }
     if (GetForegroundWindow() != h) return "not-front";
-    System.Threading.Thread.Sleep(160);
+    System.Threading.Thread.Sleep(200);
     keybd_event(0x11, 0, 0, UIntPtr.Zero);
-    keybd_event(0x4C, 0, 0, UIntPtr.Zero);
-    keybd_event(0x4C, 0, 2, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(20);
+    Key(0x4C);
+    System.Threading.Thread.Sleep(20);
     keybd_event(0x11, 0, 2, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(80);
-    foreach (char ch in url ?? "") Uni(ch);
+    System.Threading.Thread.Sleep(200);
+    foreach (char ch in url ?? "") {
+      if (GetForegroundWindow() != h) return "lost-front";
+      Uni(ch);
+    }
+    System.Threading.Thread.Sleep(150);
+    if (GetForegroundWindow() != h) return "lost-front";
+    Key(0x2E);
     System.Threading.Thread.Sleep(60);
-    keybd_event(0x0D, 0, 0, UIntPtr.Zero);
-    keybd_event(0x0D, 0, 2, UIntPtr.Zero);
+    Key(0x0D);
     return "ok";
   }
 }
@@ -269,12 +278,31 @@ export async function osClickHandle(page, handle, pid) {
   })
 }
 
+/** Antibrow launch 결과에는 pid가 없어 브라우저 CDP에서 얻는다. */
+export async function browserPid(context) {
+  const browser = context?.browser?.()
+  if (!browser) return 0
+  let cdp
+  try {
+    cdp = await browser.newBrowserCDPSession()
+    const info = await cdp.send('SystemInfo.getProcessInfo')
+    return Number(info.processInfo?.find((p) => p.type === 'browser')?.id) || 0
+  } catch {
+    return 0
+  } finally {
+    await cdp?.detach().catch(() => {})
+  }
+}
+
+/** 'ok' 또는 실패 이유. */
 export async function osTypeAddress(pid, url) {
-  if (!pid || process.platform !== 'win32' || !url) return false
+  if (!pid) return 'no-pid'
+  if (process.platform !== 'win32') return 'unsupported'
+  if (!url) return 'no-url'
   return withOsClick(async () => {
     const safe = String(url).replace(/'/g, "''")
-    const hit = await runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}')`).catch(() => '')
-    return hit === 'ok'
+    return runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}')`)
+      .catch((e) => `ps-error ${String(e?.message || e).slice(0, 80)}`)
   })
 }
 

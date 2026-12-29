@@ -90,11 +90,11 @@ function samePlacePath(want, got) {
   }
 }
 
-async function gotoSafe(page, url, timeout = 30000, note, pid) {
+async function gotoSafe(page, url, timeout = 30000, note) {
   if (isJunkHref(url) || isAdHref(url)) return false
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      await openUrl(page, url, timeout, pid)
+      await openUrl(page, url, timeout)
       const landed = page.url()
       const blocked = await pageLooksBlocked(page)
       if (isBadPage(landed) || blocked) {
@@ -118,6 +118,10 @@ async function gotoSafe(page, url, timeout = 30000, note, pid) {
       }
       if (isNetFail(e)) {
         note?.(`연결 실패: ${siteOf(url)} · ${netCode(e)}`)
+        return false
+      }
+      if (msg.startsWith('주소 이동 실패')) {
+        note?.(`연결 실패: ${siteOf(url)} · ${msg.slice(0, 80)}`)
         return false
       }
       throw e
@@ -530,7 +534,7 @@ async function markPlaceListEntry(page, mode) {
     const cssPath = (el) => {
       const parts = []
       let node = el
-      while (node && node.nodeType === 1 && parts.length < 16) {
+      while (node && node.nodeType === 1) {
         let i = 1
         let sib = node.previousElementSibling
         while (sib) { i += 1; sib = sib.previousElementSibling }
@@ -1167,7 +1171,7 @@ export async function warm(params, api) {
   const traffic = await attachTrafficMeter(page)
   installNetErrorLog(page, note, { wasBlocked: () => false })
   // createCursor는 첫 goto 전에
-  const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile', pid: session.result?.pid })
+  const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile' })
   note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
 
   let lastResult = 'done'
@@ -1191,7 +1195,7 @@ export async function warm(params, api) {
     }
   }
   try {
-    if (!(await gotoSafe(page, 'https://www.naver.com/', 25000, noteNet, session.result?.pid))) {
+    if (!(await gotoSafe(page, ui === 'mobile' ? 'https://m.naver.com/' : 'https://www.naver.com/', 25000, noteNet))) {
       throw new Error(`프록시로 페이지를 열 수 없습니다 (${usingProxy})`)
     }
     if (await human.bailIfJunk()) {
