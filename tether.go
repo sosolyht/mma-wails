@@ -348,6 +348,7 @@ func waitPhoneAdapter(ctx context.Context, serial string) (liveAdapter, error) {
 			if err == nil {
 				if _, phoneNet := parsePhoneTetherIP(out); phoneNet != nil {
 					if ad, ok := findPhoneAdapter(phoneNet); ok {
+						demoteAdapter(ctx, ad.Index)
 						return ad, nil
 					}
 				}

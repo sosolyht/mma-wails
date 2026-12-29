@@ -3,10 +3,24 @@
 package main
 
 import (
+	"context"
+	"os/exec"
+	"strconv"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
+
+// PC 기본 인터넷이 폰 회선으로 넘어가지 않게 테더링 어댑터 우선순위를 낮춘다.
+func demoteAdapter(ctx context.Context, ifIndex int) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	idx := "interface=" + strconv.Itoa(ifIndex)
+	for _, family := range []string{"ipv4", "ipv6"} {
+		_ = hidden(exec.CommandContext(ctx, "netsh", "interface", family, "set", "interface", idx, "metric=9000")).Run()
+	}
+}
 
 const (
 	ipUnicastIf   = 31

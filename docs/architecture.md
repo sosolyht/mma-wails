@@ -28,7 +28,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `profile_form.go` | 만들기·수정 폼 검사 (프록시 주소 해석) |
 | `bridge/` | 상주 Node 헬퍼 (`anti-detect-browser` SDK) |
 | `credentials.go` | API 키 (`ANTIBROW_API_KEY`는 .env 우선, 없으면 서버 사본·AppData. 예전 `ANTIDETECT_API_KEY`는 다른 키가 없을 때만) |
-| `tether.go` / `tether_proxy.go` / `app_tether.go` | ADB USB 테더링, 폰마다 로컬 HTTP 프록시, 연결 방식 |
+| `tether.go` / `tether_proxy.go` / `app_tether.go` | ADB USB 테더링, 폰마다 로컬 HTTP 프록시, 연결 방식. 테더링 어댑터를 찾을 때마다 메트릭을 9000으로 올려 PC 기본 인터넷이 폰 회선으로 넘어가지 않게 한다 |
 | `setup.go` | Node.js · Browser SDK(`npm`·ghost-cursor 포함) 설치. embed `package.json` 의존성 전부 있는지 검사 |
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |
