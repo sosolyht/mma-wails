@@ -299,12 +299,9 @@ export async function createHuman(page, rng, signal, opts = {}) {
       : await loc?.elementHandle({ timeout: wait }).catch(() => null)
     let saw = false
     if (handle) {
-      await handle.evaluate((el) => {
-        el.__mmaSawClick = new Promise((resolve) => {
-          el.addEventListener('click', () => resolve(true), { capture: true, once: true })
-        })
-      }).catch(() => {})
-      handle.evaluate((el) => el.__mmaSawClick).then(() => { saw = true }, () => {})
+      handle.evaluate((el) => new Promise((resolve) => {
+        el.addEventListener('click', () => resolve(true), { capture: true, once: true })
+      })).then(() => { saw = true }, () => {})
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw

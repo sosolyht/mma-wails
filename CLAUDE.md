@@ -32,7 +32,6 @@ wails build
 - `main.go` / `app.go` — Go 백엔드
 - `antibrow.go` / `bridge/` — Antibrow Node 브리지
 - `tether.go` / `tether_proxy.go` — ADB USB 테더링. 설정에서 프록시(기본)/테더링. 폰마다 로컬 프록시. 삼성은 `svc usb setFunctions rndis`로 켜고, 폰 usb0 대역으로 PC 어댑터를 맞춘다
-- `ldplayer.go` / `ldnaver.go` / `ldprofiles.go` — 테더링에서 LDPlayer 프로필을 돌린다. 설정 작업 방식은 Antibrow만 / LD만 / 섞어서(기본). LD 프로필은 `%AppData%\mma\ld-profiles.json`에 두고 만들 때 `MMA-LD-<이름>` 인스턴스를 만든다. LD는 실폰 RNDIS에 브릿지하고 크롬으로 쿠키를 쌓는다
 - `credentials.go` — API 키 로드·저장
 - `frontend/` — React + Vite (TS)
 - `wails.json` — 앱 이름·빌드 설정
@@ -57,8 +56,6 @@ wails build
 `.\release.ps1 1.0.1` (PowerShell 7, NSIS 필요: `winget install NSIS.NSIS`): 서버 버전보다 높은 x.y.z 만 받는다. 처음 설치용 설치 파일도 같이 올린다 → 새 PC는 `https://delivision.co.kr/mma/releases/mma-setup.exe` 를 받아 설치. `wails.json` 의 productVersion 을 바꾸고, `-ldflags "-X main.version=<버전>"` 로 `build/bin/mma-release.exe` 를 빌드해 mma-server(`~/mma-server/releases`)에 올린다. `wails.json` 변경은 따로 커밋.
 
 PC의 병무청은 스플래시에서 `https://delivision.co.kr/mma/releases/latest.json` 을 읽고, 더 새 버전이면 exe 를 받아 sha256 확인 → 실행 중인 exe 를 `병무청.old.exe` 로 이름 바꾸고 새 exe 를 넣은 뒤 다시 켠다 (`update.go`, `app_update.go`). 버전이 없는 빌드(`wails dev`, 그냥 `wails build`)는 `dev` 라서 확인하지 않는다.
-
-정적 CDN 캐시 시드: 워밍을 돌린 PC에서 `.\pack-asset-cache.ps1` → `asset-cache.tgz` 를 releases 에 올린다. 캐시가 거의 비어 있는 PC는 워밍 시작 때 이 시드를 받아 `%AppData%\mma\asset-cache` 를 채운다.
 
 ## 반복 사이클·원격 제어·자동 실행 (1.1.0~)
 

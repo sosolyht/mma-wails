@@ -7,16 +7,16 @@ import Icon from './Icon';
 const LIMIT = 20; // of one kind at once, as in quick.go
 const KEY = 'quick-create';
 
-type Plan = {windows: number, android: number, ld: number, proxy: boolean, region: string};
+type Plan = {windows: number, android: number, proxy: boolean, region: string};
 const clamp = (n: unknown) => Math.min(LIMIT, Math.max(0, Math.floor(Number(n)) || 0));
 
 // the last plan used, offered again
 function lastPlan(): Plan {
     try {
         const p = JSON.parse(localStorage.getItem(KEY) ?? '');
-        return {windows: clamp(p.windows), android: clamp(p.android), ld: clamp(p.ld), proxy: p.proxy === true, region: typeof p.region === 'string' ? p.region : ''};
+        return {windows: clamp(p.windows), android: clamp(p.android), proxy: p.proxy === true, region: typeof p.region === 'string' ? p.region : ''};
     } catch {
-        return {windows: 1, android: 0, ld: 0, proxy: false, region: ''};
+        return {windows: 1, android: 0, proxy: false, region: ''};
     }
 }
 
@@ -78,10 +78,9 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
         if (n > 0) used.set(p, n - 1);
         return n === 0;
     }).length;
-    const anti = plan.windows + plan.android;
-    const total = anti + plan.ld;
+    const total = plan.windows + plan.android;
     const withProxy = plan.proxy && proxies.length > 0;
-    const short = withProxy ? Math.max(0, anti - free) : 0;
+    const short = withProxy ? Math.max(0, total - free) : 0;
 
     const create = async () => {
         if (!total || short) return;
@@ -124,7 +123,6 @@ export default function QuickCreate({profiles, proxies, disabled, onStep, onDone
                 }}>
                     <Stepper icon="desktop" label="윈도우" value={plan.windows} onChange={(windows) => setPlan({...plan, windows})}/>
                     <Stepper icon="phone" label="안드로이드" value={plan.android} onChange={(android) => setPlan({...plan, android})}/>
-                    <Stepper icon="tablet" label="LDPlayer" value={plan.ld} onChange={(ld) => setPlan({...plan, ld})}/>
                     <label className="quick-region">
                         <span>그룹</span>
                         <select value={plan.region} onChange={(e) => setPlan({...plan, region: e.target.value})}>

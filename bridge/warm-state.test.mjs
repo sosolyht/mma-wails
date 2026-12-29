@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as warm from './warm.js'
-import { installWarmRoutes } from './warm-routes.js'
-import { installNetErrorLog } from './net-diag.js'
 
 function pageStub(overrides = {}) {
   return {
@@ -102,37 +100,3 @@ test('복구 실패와 탭 미확인은 홈 방문으로 대체하지 않는다'
   assert.equal((await warm.mobileTabsAfterRecovery(page, '123', true)).ok, false)
 })
 
-test('선택적 리소스 정책과 디버그 출력은 문서 상태와 분리된다', async () => {
-  const debug = []
-  let handle
-  const page = { route: async (_, fn) => { handle = fn } }
-  const routes = await installWarmRoutes(page, {
-    allowImages: false,
-    blockedTypes: ['font', 'document', 'fetch'],
-    debug: (event) => debug.push(event),
-  })
-  assert.equal(routes.blocksType('document'), false)
-  assert.equal(routes.blocksType('fetch'), false)
-  assert.equal(routes.blocksType('stylesheet'), false)
-  assert.equal(routes.blocksType('font'), true)
-  let aborted = false
-  const req = {
-    url: () => 'https://example.org/test.woff?secret=private',
-    resourceType: () => 'font',
-    failure: () => ({ errorText: 'net::ERR_FAILED' }),
-  }
-  const notes = []
-  const listeners = {}
-  installNetErrorLog({ on: (name, fn) => { listeners[name] = fn } }, (msg) => notes.push(msg), routes)
-  await handle({
-    request: () => req,
-    abort: async () => { aborted = true; listeners.requestfailed(req) },
-  })
-  assert.equal(aborted, true)
-  assert.deepEqual(notes, [])
-  listeners.requestfailed({ ...req })
-  assert.equal(notes.length, 1)
-  assert.equal(debug.length, 1)
-  assert.equal(debug[0].reason, 'resource_policy')
-  assert.equal(JSON.stringify(debug).includes('private'), false)
-})

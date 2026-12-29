@@ -44,7 +44,7 @@ type Profile struct {
 	Tags     []string    `json:"tags"`
 	Note     string      `json:"note"`
 	Kernel   string      `json:"kernel"`   // Chrome major the profile runs on
-	Device   string      `json:"device"`   // desktop | android | ld
+	Device   string      `json:"device"`   // desktop | android
 	Check    *ProxyCheck `json:"check"`    // the last check of the profile's current proxy
 	LinkMode string      `json:"linkMode"` // proxy | tether
 }

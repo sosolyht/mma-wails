@@ -1,5 +1,5 @@
 // Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   defaultKernelVersion,
@@ -23,10 +23,7 @@ import {
   sleep,
 } from './humanize.js'
 import { randomKeywords } from './keywords.js'
-import { blockAppLaunches, disarmAllAppHrefs, installAppShield, placeTapHandle } from './app-shield.js'
-import { installWarmRoutes } from './warm-routes.js'
 import { attachTrafficMeter, fmtMB, installNetErrorLog, isNetFail, netCode, proxyHost, siteOf } from './net-diag.js'
-import { ensureRemoteAssetCache } from './asset-cache.js'
 import { osClickHandle } from './os-click.js'
 import { geoNear } from './proxy-probe.js'
 import { touchSwipe, touchTap } from './touch.js'
@@ -144,36 +141,41 @@ async function allowLocation(context, geo, rng) {
   }
 }
 
-/** 상세에서 전화·길찾기 실클릭. 앱 모달/네비 대기 없이 nlog 클릭만. */
+async function placeTapHandle(page, kind) {
+  const handle = await page.evaluateHandle((k) => {
+    const waySels = [
+      'a[data-nlog-area="map_btp.way"]',
+      'a[data-nlog-area*="route"]',
+      'a[data-nlog-area*="way"]',
+      'a[href*="launchApp/route"]',
+      'a[href*="nmap.place.naver.com"]',
+    ]
+    if (k !== 'way') return null
+    for (const sel of waySels) {
+      const el = document.querySelector(sel)
+      if (!el) continue
+      const hit = el.closest?.('a') || el
+      hit.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return hit
+    }
+    return null
+  }, kind).catch(() => null)
+  const el = handle?.asElement?.()
+  if (!el) {
+    await handle?.dispose?.().catch(() => {})
+    return null
+  }
+  return el
+}
+
+/** 상세에서 길찾기만 누른다. 전화는 누르지 않는다. */
 async function mobilePlaceActions(human, page, rng, signal, note) {
   checkAbort(signal)
-  await blockAppLaunches(page)
-  await disarmAllAppHrefs(page)
-  const before = page.url()
   const tapOpts = { waitForSelector: 4000, noWaitAfter: true, timeoutMs: 8000 }
 
-  let called = false
-  const callEl = await placeTapHandle(page, 'call')
-  if (callEl) {
-    await disarmAllAppHrefs(page)
-    note?.('전화 탭 시도', false)
-    called = await human.click(callEl, tapOpts)
-    await callEl.dispose().catch(() => {})
-  }
-  // 의도적 체류(통화 UI 흉내). 앱 모달에 걸린 게 아님.
-  note?.(`전화 후 대기 · ${called ? 'OK' : '없음'}`, false)
-  await sleep(between(rng, 8000, 13000), signal)
-  if (await escapeAderOrError(page, note)) {
-    /* 복귀 */
-  } else if (!samePlacePath(before, page.url()) && !/\/place\/\d+/i.test(page.url())) {
-    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
-  }
-
-  await disarmAllAppHrefs(page)
   let way = false
   const wayEl = await placeTapHandle(page, 'way')
   if (wayEl) {
-    await disarmAllAppHrefs(page)
     note?.('길찾기 탭 시도', false)
     way = await human.click(wayEl, tapOpts)
     await wayEl.dispose().catch(() => {})
@@ -186,7 +188,7 @@ async function mobilePlaceActions(human, page, rng, signal, note) {
     await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
   }
   const alive = await recoverStuckPage(page, note, signal)
-  return { called, way, alive }
+  return { way, alive }
 }
 
 async function pageResponds(page, signal, ms = 4000) {
@@ -1202,7 +1204,6 @@ export async function warm(params, api) {
   const wanderRatio = warm.wanderRatio || 0.45
   const stayMin = warm.stayMin || 12
   const stayMax = warm.stayMax || 55
-  const allowImages = warm.images === true
   const targets = (region.targetGdids || []).map(String)
 
   const seed = (Date.now() ^ (profile.length * 2654435761)) >>> 0
@@ -1250,21 +1251,8 @@ export async function warm(params, api) {
   await allowLocation(context, settings.geo, rng)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
-  const tether = /^https?:\/\/127\.0\.0\.1:/.test(session.proxy || proxyOf(entry) || '')
-  if (!tether) await ensureRemoteAssetCache(note)
   const traffic = await attachTrafficMeter(page)
-  const routeDebug = process.env.MMA_DEBUG_ROUTES === '1' && process.env.MMA_DATA_DIR ? [] : null
-  const routes = await installWarmRoutes(page, {
-    allowImages, traffic, viaProxy: tether,
-    blockedTypes: warm.blockedTypes ?? process.env.MMA_BLOCKED_TYPES?.split(',').map((t) => t.trim()),
-    debug: routeDebug ? (event) => {
-      if (routeDebug.length < 200) routeDebug.push(event)
-    } : undefined,
-  })
-  await blockAppLaunches(page)
-  await installAppShield(page)
-  installNetErrorLog(page, note, routes)
-  if (!tether) note('정적 캐시 · 메모리공유·동시 fetch합치기', false)
+  installNetErrorLog(page, note, { wasBlocked: () => false })
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile' })
   note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
@@ -1389,8 +1377,8 @@ export async function warm(params, api) {
         const home = page.url()
         await human.think(800, 1800)
         const taps = await mobilePlaceActions(human, page, rng, signal, note)
-        actions.push({ do: 'placeTap', gdid: hit.gdid, call: taps.called, way: taps.way })
-        note(`플레이스 탭: 전화 ${taps.called ? 'OK' : '없음'} · 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
+        actions.push({ do: 'placeTap', gdid: hit.gdid, way: taps.way })
+        note(`플레이스 탭: 길찾기 ${taps.way ? 'OK' : '없음'}`, false)
         const recovered = await mobileTabsAfterRecovery(page, hit.gdid, taps.alive)
         if (!recovered.ok) {
           skipPlace(hit.gdid, 'recovery', recovered.reason)
@@ -1549,10 +1537,9 @@ export async function warm(params, api) {
       }
     }
 
-    const cn = routes.cacheNote()
     trafficSnap = traffic.snapshot()
     note(
-      `트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · direct ${fmtMB(trafficSnap.directBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)} (hit ${cn.cacheHits}/peer ${cn.cachePeers}/net ${cn.cacheNetwork}) · mem ${cn.mem} · disk ${cn.diskFiles}`,
+      `트래픽 · proxy ${fmtMB(trafficSnap.proxyBytes)} · direct ${fmtMB(trafficSnap.directBytes)} · cache ${fmtMB(trafficSnap.cacheBytes)}`,
       false,
     )
     await traffic.detach()
@@ -1574,12 +1561,6 @@ export async function warm(params, api) {
     if (weStarted) await api.stop({ profile }).catch(() => {})
     if (aborted) throw e
     throw e
-  } finally {
-    if (routeDebug) {
-      try {
-        writeFileSync(join(process.env.MMA_DATA_DIR, 'warm-routes.debug.json'), JSON.stringify(routeDebug))
-      } catch { /* 진단 파일 쓰기 실패는 실행 결과와 무관하다. */ }
-    }
   }
 
   if (weStarted) {

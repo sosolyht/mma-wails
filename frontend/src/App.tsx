@@ -383,16 +383,14 @@ function App() {
                                  )}
                                  actions={current && (
                                      <div className="info-actions">
-                                         {current.running && current.device !== 'ld' && (
+                                         {current.running && (
                                              <button className="act" disabled={busy[open]} onClick={() => run(open, current.paused ? '다시 시작' : '일시정지',
                                                  () => (current.paused ? ResumeProfile(open) : PauseProfile(open)))}>{current.paused ? '계속' : '일시정지'}</button>
                                          )}
                                          <button className="act" disabled={busy[open]} onClick={() => duplicate(current)}
                                                  title="설정은 같고 지문과 브라우저 데이터는 새로 만듭니다">복제</button>
-                                         {current.device !== 'ld' && (
                                          <button className="act" disabled={busy[open] || current.running} onClick={() => exportProfile(current)}
                                                  title={current.running ? '정지한 뒤 내보낼 수 있습니다' : '쿠키·로그인·지문까지 파일 하나로 저장합니다'}>내보내기</button>
-                                         )}
                                          <button className={confirming ? 'act warn' : 'act danger'} disabled={busy[open] || current.running}
                                                  title={current.running ? '정지한 뒤 삭제할 수 있습니다' : '쿠키와 로그인 정보까지 지워지며 되돌릴 수 없습니다'}
                                                  onClick={() => remove(current)}>{confirming ? '삭제 확인' : '삭제'}</button>

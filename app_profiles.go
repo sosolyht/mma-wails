@@ -15,21 +15,17 @@ func (a *App) Profiles() ([]Profile, error) {
 	a.listMu.Lock()
 	defer a.listMu.Unlock()
 	listed, err := a.ab.ActiveProfiles(a.ctx)
-	ld := a.ldListed()
 	if err != nil {
 		if err.Error() != a.listErr {
 			a.listErr = err.Error()
 			_ = a.log.failed("", "Antibrow 연결", err)
 		}
-		if len(ld) == 0 {
-			return nil, err
-		}
-		listed = nil
-	} else if a.listErr != "" {
+		return nil, err
+	}
+	if a.listErr != "" {
 		a.listErr = ""
 		a.log.add("", "Antibrow 다시 연결됨")
 	}
-	listed = mergeProfiles(listed, ld)
 	var on []Profile
 	for _, p := range listed {
 		if p.Running {
@@ -49,12 +45,6 @@ func (a *App) Profiles() ([]Profile, error) {
 func (a *App) StartProfile(uuid string) error {
 	if a.updatingNow() {
 		return errUpdating
-	}
-	if a.isLd(uuid) {
-		return a.log.failed(uuid, "시작", a.startLd(uuid))
-	}
-	if a.tetherOn() && a.workMode() == "ld" {
-		return a.log.failed(uuid, "시작", errors.New("작업 방식이 LD만입니다"))
 	}
 	if a.tetherOn() {
 		if err := a.prepareTether(a.ctx); err != nil {
@@ -98,18 +88,7 @@ func (a *App) StartAll(uuids []string) ([]StartFailure, error) {
 	if err != nil {
 		return nil, err
 	}
-	var anti []string
 	var failed []StartFailure
-	for _, id := range uuids {
-		if a.isLd(id) {
-			if err := a.StartProfile(id); err != nil {
-				failed = append(failed, StartFailure{UUID: id, Message: err.Error()})
-			}
-			continue
-		}
-		anti = append(anti, id)
-	}
-	uuids = anti
 	if a.tetherOn() {
 		if err := a.prepareTether(ctx); err != nil {
 			return nil, a.log.failed("", "전체 시작", err)
@@ -156,9 +135,6 @@ func (a *App) CancelStartAll() {
 }
 
 func (a *App) StopProfile(uuid string) error {
-	if a.isLd(uuid) {
-		return a.stopLd(uuid)
-	}
 	err := a.ab.Stop(a.ctx, uuid)
 	if a.tetherOn() {
 		go a.releaseTether(uuid)
@@ -173,19 +149,10 @@ func (a *App) Kernels() (KernelList, error) {
 
 // DraftIdentity는 만들기 폼에 미리 보여 줄 지문이다. 저장하지 않는다.
 func (a *App) DraftIdentity(fp Fingerprint) (Draft, error) {
-	if fp.Device == "ld" {
-		return a.draftLd(), nil
-	}
 	return a.ab.Draft(a.ctx, fp)
 }
 
 func (a *App) CreateProfile(form ProfileForm) error {
-	if form.Fingerprint.Device == "ld" {
-		if _, err := formParams(form, nil); err != nil {
-			return a.log.failed(form.Name, "생성", err)
-		}
-		return a.log.failed(form.Name, "생성", a.createLd(form))
-	}
 	params, err := formParams(form, loadProxies(a.proxiesPath()))
 	if err != nil {
 		return a.log.failed(form.Name, "생성", err)
@@ -207,28 +174,11 @@ func (a *App) QuickCreate(plan QuickPlan) (QuickResult, error) {
 	if err := plan.check(); err != nil {
 		return QuickResult{}, a.log.failed("", "빠른 생성", err)
 	}
-	total := plan.Windows + plan.Android + plan.LD
+	total := plan.Windows + plan.Android
 	emit := func(p QuickProgress) { runtime.EventsEmit(a.ctx, "quick:progress", p) }
-	out := QuickResult{Names: []string{}}
-	if plan.Windows+plan.Android > 0 {
-		anti := plan
-		anti.LD = 0
-		out = a.ab.QuickCreate(a.ctx, anti, loadProxies(a.proxiesPath()), a.quickStop.Load, func(p QuickProgress) {
-			emit(QuickProgress{Done: p.Done, Total: total})
-		})
-		if out.Error != "" {
-			return out, nil
-		}
-	}
-	ld, err := a.quickCreateLd(plan, len(out.Names), total, emit)
-	out.Names = append(out.Names, ld.Names...)
-	if err != nil {
-		out.Error = err.Error()
-		return out, nil
-	}
-	if ld.Error != "" {
-		out.Error = ld.Error
-	}
+	out := a.ab.QuickCreate(a.ctx, plan, loadProxies(a.proxiesPath()), a.quickStop.Load, func(p QuickProgress) {
+		emit(QuickProgress{Done: p.Done, Total: total})
+	})
 	return out, nil
 }
 
@@ -238,17 +188,11 @@ func (a *App) StopQuickCreate() {
 }
 
 func (a *App) ProfileDetail(name string) (ProfileDetail, error) {
-	if a.isLd(name) {
-		return a.ldDetail(name)
-	}
 	return a.ab.Detail(a.ctx, name)
 }
 
 // 이름과 Chrome 버전은 정지한 프로필만 바꿀 수 있다. 나머지는 다음 시작부터 적용된다.
 func (a *App) UpdateProfile(name string, form ProfileForm) error {
-	if a.isLd(name) {
-		return a.log.failed(name, "설정 저장", a.updateLd(name, form))
-	}
 	params, err := formParams(form, loadProxies(a.proxiesPath()))
 	if err != nil {
 		return a.log.failed(name, "설정 저장", err)
@@ -265,13 +209,6 @@ func (a *App) DuplicateProfile(name, to string) error {
 	if to == "" {
 		return errors.New("새 이름을 입력해 주세요")
 	}
-	if a.isLd(name) {
-		p, _ := a.lds.get(name)
-		a.ldMu.Lock()
-		a.ldDraft = nil
-		a.ldMu.Unlock()
-		return a.log.failed(name, "복제", a.createLd(ProfileForm{Name: to, Group: p.Group, Note: p.Note, Fingerprint: Fingerprint{Device: "ld"}}))
-	}
 	return a.ab.Duplicate(a.ctx, name, to)
 }
 
@@ -279,9 +216,6 @@ const archiveFilter = "*.fpprofile"
 
 // 저장한 파일 경로를 돌려준다. 취소하면 "".
 func (a *App) ExportProfile(name string) (string, error) {
-	if a.isLd(name) {
-		return "", a.log.failed(name, "내보내기", errors.New("LD 프로필은 내보낼 수 없습니다"))
-	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           name + " 내보내기",
 		DefaultFilename: name + ".fpprofile",
@@ -309,22 +243,13 @@ func (a *App) ImportProfile() (string, error) {
 }
 
 func (a *App) PauseProfile(name string) error {
-	if a.isLd(name) {
-		return errors.New("LD 프로필은 일시정지할 수 없습니다")
-	}
 	return a.ab.Pause(a.ctx, name)
 }
 
 func (a *App) ResumeProfile(name string) error {
-	if a.isLd(name) {
-		return errors.New("LD 프로필은 일시정지할 수 없습니다")
-	}
 	return a.ab.Resume(a.ctx, name)
 }
 
 func (a *App) DeleteProfile(name string) error {
-	if a.isLd(name) {
-		return a.log.failed(name, "삭제", a.deleteLd(name))
-	}
 	return a.ab.Delete(a.ctx, name)
 }

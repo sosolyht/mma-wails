@@ -557,7 +557,6 @@ export namespace main {
 	export class QuickPlan {
 	    windows: number;
 	    android: number;
-	    ld: number;
 	    proxy: boolean;
 	    region: string;
 	
@@ -569,7 +568,6 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.windows = source["windows"];
 	        this.android = source["android"];
-	        this.ld = source["ld"];
 	        this.proxy = source["proxy"];
 	        this.region = source["region"];
 	    }

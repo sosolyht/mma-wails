@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { disarmAllAppHrefs, installAppShield } from './app-shield.js'
 import { createHuman } from './humanize.js'
 
 const require = createRequire(import.meta.url)
@@ -73,18 +72,6 @@ test('click counts when the page got the click but Playwright never finishes', a
   })
 })
 
-test('shielded tel click still counts when the page received it', async () => {
-  await withPage(async (page) => {
-    await page.setContent('<a id="tap" href="tel:01012345678">전화</a>')
-    await installAppShield(page)
-    await disarmAllAppHrefs(page)
-    hangClick(page, true)
-    const human = await createHuman(page, () => 0.5)
-    const ok = await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 2500 })
-    assert.equal(ok, true)
-  })
-})
-
 test('scroll finishes when the wheel never returns', { timeout: 8000 }, async () => {
   await withPage(async (page) => {
     await page.setContent('<div style="height:4000px">본문</div>')
@@ -104,10 +91,12 @@ test('click does not leave window flags', async () => {
       hit: window.__mmaClickHit,
       off: window.__mmaClickOff,
       shield: window.__mmaAppShield,
+      saw: document.querySelector('#tap')?.__mmaSawClick,
     }))
     assert.equal(flags.hit, undefined)
     assert.equal(flags.off, undefined)
     assert.equal(flags.shield, undefined)
+    assert.equal(flags.saw, undefined)
   })
 })
 

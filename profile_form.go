@@ -9,7 +9,7 @@ import (
 
 // Fingerprint is what the create form chooses for a new profile's identity.
 type Fingerprint struct {
-	Device      string `json:"device"`      // desktop | android | ld
+	Device      string `json:"device"`      // desktop | android
 	Hardware    string `json:"hardware"`    // host | generated
 	ScreenScale string `json:"screenScale"` // host | 100 | 125 | 150, generated hardware only
 	Kernel      string `json:"kernel"`      // Chrome major, "" for the newest

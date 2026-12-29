@@ -70,8 +70,7 @@ export default function Traffic() {
                 </span>
             </header>
             <p className="hint">
-                proxy = 프록시로 나간 양. direct = 공용 CDN PC 직행(GB 안 탐). cache = 로컬 hit.
-                상세 URL은 proxy만. CDN 캐시 `%AppData%\mma\asset-cache` · 24h TTL.
+                proxy = 프록시로 나간 양. 상세 URL은 proxy만.
             </p>
             {error && <p className="error">{error}</p>}
 

@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {
     ApiKeyMasked, GetAutostart, Version, ProxyKeyMasked, SaveRandomKeywords, SetApiKey, SetAutostart,
-    SetProxyKey, SetTetherMode, SetWorkMode, TetherMode, TetherPhones, WarmRandomKeywords, WorkMode,
+    SetProxyKey, SetTetherMode, TetherMode, TetherPhones, WarmRandomKeywords,
 } from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {capitalize, dateText} from './format';
@@ -52,8 +52,6 @@ export default function Settings({account, connection, headless, onMode}: {
     const [autostartError, setAutostartError] = useState('');
     const [tether, setTether] = useState(false);
     const [tetherError, setTetherError] = useState('');
-    const [workMode, setWorkMode] = useState('mix');
-    const [workError, setWorkError] = useState('');
     const [phones, setPhones] = useState<main.TetherPhone[]>([]);
 
     useEffect(() => {
@@ -62,7 +60,6 @@ export default function Settings({account, connection, headless, onMode}: {
         WarmRandomKeywords().then((list) => { setKeywords(list ?? []); setKwText((list ?? []).join('\n')); }).catch(() => {});
         GetAutostart().then(setAutostart).catch(() => {});
         TetherMode().then(setTether).catch(() => {});
-        WorkMode().then(setWorkMode).catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -112,11 +109,6 @@ export default function Settings({account, connection, headless, onMode}: {
         SetTetherMode(on).then(() => setTether(on)).catch((e) => setTetherError(`${e}`));
     };
 
-    const chooseWork = (mode: string) => {
-        setWorkError('');
-        SetWorkMode(mode).then(() => setWorkMode(mode)).catch((e) => setWorkError(`${e}`));
-    };
-
     return (
         <section className="sheet settings-sheet">
             <header><h1>설정</h1></header>
@@ -144,19 +136,6 @@ export default function Settings({account, connection, headless, onMode}: {
                     <button aria-pressed={tether} onClick={() => chooseLink(true)}>테더링</button>
                 </span>
             </div>
-            {tether && (
-                <div className="setting">
-                    <div>
-                        <h2>작업 방식</h2>
-                        <p className="hint">{workError || '다음에 시작하는 작업부터 적용됩니다'}</p>
-                    </div>
-                    <span className="segmented" role="group" aria-label="작업 방식">
-                        <button aria-pressed={workMode === 'antibrow'} onClick={() => chooseWork('antibrow')}>Antibrow만</button>
-                        <button aria-pressed={workMode === 'ld'} onClick={() => chooseWork('ld')}>LD만</button>
-                        <button aria-pressed={workMode === 'mix'} onClick={() => chooseWork('mix')}>섞어서</button>
-                    </span>
-                </div>
-            )}
             {tether && (
                 <dl className="facts">
                     {phones.length === 0 && <div><dt>폰</dt><dd>연결된 폰이 없습니다</dd></div>}

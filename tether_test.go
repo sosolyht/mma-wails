@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+func TestRealPhonesSkipEmulators(t *testing.T) {
+	devs := parseAdbDevices("List of devices attached\nR3CX10SFGFX\tdevice product:e2s model:SM_S926N\nemulator-5554\tdevice product:SM-S9260 model:SM_S9260\n127.0.0.1:5555\tdevice\n")
+	got := realPhones(devs)
+	if len(got) != 1 || got[0].Serial != "R3CX10SFGFX" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestParseAdbDevicesKeepsReadySerials(t *testing.T) {
 	got := parseAdbDevices("List of devices attached\nR58M12ABC\tdevice product:foo model:Pixel_6\nXYZ\tunauthorized\nemulator-5554\toffline\n\n")
 	if len(got) != 1 || got[0].Serial != "R58M12ABC" || got[0].Model != "Pixel_6" {

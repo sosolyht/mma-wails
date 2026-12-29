@@ -46,26 +46,22 @@ type tetherPhone struct {
 	proxy       *localProxy
 	profile     string
 	rotating    bool
-	ld          bool
 }
 
 type tetherHub struct {
 	mu       sync.Mutex
 	origPath string
 	phones   []*tetherPhone
-	anti     map[string]bool
 	assigned map[string]string // profile -> serial
 	orig     map[string]string
 	list     func(context.Context) ([]adbDevice, error)
 	ready    bool
-	workMode string
 }
 
 func newTetherHub(origPath string) *tetherHub {
 	h := &tetherHub{
 		origPath: origPath,
 		assigned: map[string]string{},
-		anti:     map[string]bool{},
 		orig:     map[string]string{},
 	}
 	h.loadOrig()
@@ -534,7 +530,6 @@ func (h *tetherHub) ensure(ctx context.Context) error {
 	h.ready = h.readyCountLocked() > 0
 	n := h.readyCountLocked()
 	h.mu.Unlock()
-	h.assignRoles(findLdConsole() != "", h.currentWorkMode())
 	if n == 0 {
 		return tetherPrepError(phones)
 	}
@@ -551,78 +546,19 @@ func (h *tetherHub) readyCountLocked() int {
 	return n
 }
 
-func (h *tetherHub) currentWorkMode() string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return normWorkMode(h.workMode)
+func isEmulatorSerial(serial string) bool {
+	s := strings.ToLower(strings.TrimSpace(serial))
+	return strings.HasPrefix(s, "emulator-") || strings.HasPrefix(s, "127.0.0.1:")
 }
 
-func (h *tetherHub) setWorkMode(mode string) {
-	h.mu.Lock()
-	h.workMode = normWorkMode(mode)
-	h.mu.Unlock()
-}
-
-func (h *tetherHub) assignRoles(ldOK bool, mode string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var serials []string
-	for _, p := range h.phones {
-		p.ld = false
-		if p.Ready {
-			serials = append(serials, p.Serial)
-		}
-	}
-	anti, ld := splitPhones(serials, ldOK, mode)
-	h.anti = map[string]bool{}
-	for _, s := range anti {
-		h.anti[s] = true
-	}
-	ldSet := map[string]bool{}
-	for _, s := range ld {
-		ldSet[s] = true
-	}
-	for _, p := range h.phones {
-		p.ld = ldSet[p.Serial]
-	}
-}
-
-func (h *tetherHub) holdLD(serial, name string) *tetherPhone {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, p := range h.phones {
-		if p.Serial == serial && p.Ready && p.ld && p.profile == "" {
-			p.profile = name
-			p.Status = "작업 중"
-			h.assigned[name] = p.Serial
-			return p
-		}
-	}
-	return nil
-}
-
-func (h *tetherHub) ldReady() []*tetherPhone {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []*tetherPhone
-	for _, p := range h.phones {
-		if p.Ready && p.ld {
-			out = append(out, p)
+func realPhones(devs []adbDevice) []adbDevice {
+	var out []adbDevice
+	for _, d := range devs {
+		if !isEmulatorSerial(d.Serial) {
+			out = append(out, d)
 		}
 	}
 	return out
-}
-
-func (h *tetherHub) antiCount() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	n := 0
-	for _, p := range h.phones {
-		if p.Ready && !p.ld {
-			n++
-		}
-	}
-	return n
 }
 
 func (h *tetherHub) readyCount() int {
@@ -640,7 +576,7 @@ func (h *tetherHub) claim(profile string) (*tetherPhone, error) {
 		}
 	}
 	for _, p := range h.phones {
-		if p.Ready && p.profile == "" && !p.ld && (len(h.anti) == 0 || h.anti[p.Serial]) {
+		if p.Ready && p.profile == "" {
 			p.profile = profile
 			p.Status = "작업 중"
 			h.assigned[profile] = p.Serial

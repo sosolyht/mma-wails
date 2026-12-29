@@ -362,11 +362,6 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                                    onChange={(e) => setDraft({...draft, warm: {...w, stayMax: Number(e.target.value)}})}/>
                         </label>
                     </div>
-                    <label className="check">
-                        <input type="checkbox" checked={!!w.images}
-                               onChange={(e) => setDraft({...draft, warm: {...w, images: e.target.checked}})}/>
-                        이미지·영상·폰트·CSS 받기 <span className="hint">끄면 프록시 절약 · 기본 끔</span>
-                    </label>
                 </div>
 
                 {error && <p className="error" role="alert">{error}</p>}
