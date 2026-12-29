@@ -20,6 +20,7 @@ import {
   mulberry32,
   pageLooksBlocked,
   pick,
+  searchState,
   shuffle,
   sleep,
 } from './humanize.js'
@@ -610,9 +611,14 @@ async function escapeAderOrError(page, note) {
 }
 
 /** 모바일: 검색 →「펼쳐서 더보기」→ 필터 없는 list 링크 실클릭. goto 없음. */
+function searchWhere(page) {
+  const s = searchState('naver', page.url())
+  return [s.host, s.query && `"${s.query}"`, s.tab].filter(Boolean).join(' ')
+}
+
 async function openMobilePlaceList(human, page, query, note, signal) {
   const fail = (why) => {
-    note?.(`목록 · ${query} · ${why}`, false)
+    note?.(`목록 · ${query} · ${why} (${searchWhere(page)})`, false)
     return false
   }
   const enter = async () => {
@@ -623,7 +629,7 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   }
   note?.(`검색 · 네이버 · ${query}`, false)
   if (!(await human.search('naver', query, { mobile: true, note }))) {
-    note?.(`검색 · ${query} 검색 실패`, false)
+    note?.(`검색 · ${query} 검색 실패 (${searchWhere(page)})`, false)
     return false
   }
   checkAbort(signal)
@@ -631,7 +637,16 @@ async function openMobilePlaceList(human, page, query, note, signal) {
 
   if (onPlaceListUrl(page.url())) return (await enter()) || fail('빈 목록')
 
-  const expanded = await markPlaceListEntry(page, 'expand')
+  let expanded = await markPlaceListEntry(page, 'expand')
+  if (!expanded?.kind && !(await markPlaceListEntry(page, 'list'))?.kind) {
+    note?.(`검색 · ${query} 홈에서 다시 검색 (${searchWhere(page)})`, false)
+    if (!(await human.search('naver', query, { mobile: true, note, fromHome: true }))) {
+      note?.(`검색 · ${query} 검색 실패 (${searchWhere(page)})`, false)
+      return false
+    }
+    await escapeAderOrError(page, note)
+    expanded = await markPlaceListEntry(page, 'expand')
+  }
   if (expanded?.kind) {
     let ok = await clickMarkedList(human, page, note, signal, 'expand', expanded.path)
     if (!ok) {
@@ -1330,7 +1345,7 @@ export async function warm(params, api) {
         note(`검색 · 네이버 · ${query}`, false)
         const hunted = await human.search('naver', query, { mobile: false, note: noteNet })
         if (!hunted) {
-          note(`검색 · ${query} 검색 실패`, false)
+          note(`검색 · ${query} 검색 실패 (${searchWhere(page)})`, false)
           huntFails++
           if (huntFails >= 5) break
           await sleep(between(rng, 1200, 2500), signal)

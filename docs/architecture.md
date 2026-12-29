@@ -33,7 +33,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |
 | `warmup.go` | 쿠키봇 대기열·동시 실행·`warm-logs/` |
-| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색. 안드로이드는 CDP 터치. 탭 좌표가 멈출 때까지 기다리고, 그 지점의 요소가 대상일 때만 누르며, 대상의 `click`이 들어와야 성공. 클릭이 끝났거나 페이지가 바뀌면 남은 재시도 탭을 멈춘다. 클릭 확인은 요소 속성을 남기지 않는다 (`setup.go` embed에 포함) |
+| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색. 안드로이드는 CDP 터치. 탭 좌표가 멈출 때까지 기다리고, 그 지점의 요소가 대상일 때만 누르며, 대상의 `click`이 들어와야 성공. 클릭이 끝났거나 페이지가 바뀌면 남은 재시도 탭을 멈춘다. 검색은 이전 검색어를 끝까지 지우고, 입력한 검색어로 통합검색 결과에 도착했을 때만 성공이다. 다른 탭이면 홈에서 다시 검색한다. 클릭 확인은 요소 속성을 남기지 않는다 (`setup.go` embed에 포함) |
 | `bridge/os-click.js` | 데스크톱 gdid 목록만 OS 마우스. 경로 이동·80~180ms. 전역 직렬화. CSS 좌표는 `Chrome_RenderWidgetHostHWND` 화면 영역에 맞춰 배율을 적용한다 |
 | `bridge/touch.js` | 안드로이드 CDP 터치 탭·스와이프. 스와이프는 가속·감속과 좌우 흔들림을 두고, 좌표는 화면 안에 둔다. 성공 여부는 `humanize`가 대상 `click`으로 판정 |
 | `bridge/page-read.js` | 목록·상세 판정을 격리 월드에서 읽는다 |

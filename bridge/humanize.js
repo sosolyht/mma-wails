@@ -97,6 +97,49 @@ export function isJunkHref(href) {
   )
 }
 
+const normQuery = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+const sameQuery = (a, b) => normQuery(a) === normQuery(b)
+
+const QUERY_KEYS = { naver: 'query', google: 'q', youtube: 'search_query' }
+const RESULT_URLS = {
+  naver: /search\.naver\.com\/search\.naver/i,
+  google: /google\.[a-z.]+\/search/i,
+  youtube: /youtube\.com\/results/i,
+}
+
+export function searchState(engine, url) {
+  try {
+    const u = new URL(url)
+    const p = u.searchParams
+    return {
+      host: u.host,
+      query: p.get(QUERY_KEYS[engine] || 'query') || '',
+      tab: p.get('ssc') || p.get('where') || p.get('tbm') || p.get('udm') || '',
+    }
+  } catch {
+    return { host: '', query: '', tab: '' }
+  }
+}
+
+export function onMainSearchTab(engine, url) {
+  let p
+  try {
+    p = new URL(url).searchParams
+  } catch {
+    return false
+  }
+  if (engine === 'google') return !p.get('tbm') && !p.get('udm')
+  if (engine === 'youtube') return true
+  const ssc = p.get('ssc') || ''
+  const where = p.get('where') || ''
+  return (!ssc || /^tab\.(m|nx)\.all$/.test(ssc)) && (!where || /^(m|nexearch)$/.test(where))
+}
+
+export function searchLanded(engine, url, query) {
+  return (RESULT_URLS[engine] || RESULT_URLS.naver).test(url || '') &&
+    onMainSearchTab(engine, url) && sameQuery(searchState(engine, url).query, query)
+}
+
 export function isBadPage(url) {
   return !url || isJunkHref(url) || isAdHref(url) || /chrome-error:\/\//i.test(url)
 }
@@ -302,9 +345,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       ? target
       : await loc?.elementHandle({ timeout: wait }).catch(() => null)
     let saw = false
-    if (handle) {
-      await revealHandle(page, handle, mobile, signal)
-      const at = await handle.boundingBox().catch(() => null)
+    const watch = async (at) => {
       if (at) {
         await readPage(page, (b) => {
           const same = (el) => {
@@ -328,6 +369,10 @@ export async function createHuman(page, rng, signal, opts = {}) {
         }, at).catch(() => {})
         readPage(page, () => globalThis.__mmaClickWait).then((v) => { saw = v === true }, () => {})
       }
+    }
+    if (handle) {
+      await revealHandle(page, handle, mobile, signal)
+      if (!mobile) await watch(await handle.boundingBox().catch(() => null))
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw
@@ -391,6 +436,8 @@ export async function createHuman(page, rng, signal, opts = {}) {
         await revealHandle(page, handle, mobile, signal)
         return false
       }
+      await watch(box)
+      if (stale()) return false
       return touchTap(page, x, y, signal)
     }
     const run = async () => {
@@ -484,9 +531,15 @@ export async function createHuman(page, rng, signal, opts = {}) {
     const loc = page.locator(selector).first()
     const current = await loc.inputValue().catch(() => '')
     if (current) {
-      await page.keyboard.press('End')
+      await loc.press('End', { timeout: 3000 })
       for (let i = 0; i < current.length + 1; i++) {
-        await page.keyboard.press('Backspace')
+        await loc.press('Backspace', { timeout: 3000 })
+        await sleep(paced(40, 140), signal)
+      }
+      // 커서가 중간에 있었으면 뒷부분이 남는다.
+      const left = await loc.inputValue().catch(() => '')
+      for (let i = 0; i < left.length; i++) {
+        await loc.press('Delete', { timeout: 3000 })
         await sleep(paced(40, 140), signal)
       }
     }
@@ -672,25 +725,27 @@ export async function createHuman(page, rng, signal, opts = {}) {
     if (!(await revealSearchBox(box))) return false
     const before = page.url()
     await type(box, query)
-    const value = await page.locator(box).first().inputValue().catch(() => '')
-    if (!value.trim()) return false
+    const loc = page.locator(box).first()
+    const value = await loc.inputValue().catch(() => '')
+    if (!sameQuery(value, query)) return false
     await think(200, 700)
-    await page.keyboard.press('Enter')
-    await page.waitForURL((u) => String(u) !== before, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => {})
-    if (page.url() === before) return false
+    await loc.press('Enter', { timeout: 3000 }).catch(() => {})
+    const arrived = (u) => String(u) !== before && searchLanded(engine, String(u), query)
+    await page.waitForURL(arrived, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => {})
+    if (!arrived(page.url())) return false
     await page.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {})
     if (engine === 'google') await dismissGoogleConsent(page)
     if (await bailIfJunk()) return false
     await think()
     await scroll(between(rng, ...persona.searchBursts))
-    return true
+    return searchLanded(engine, page.url(), query)
   }
 
   /**
    * 검색은 검색창에 입력해서만 한다.
    * @param {'naver'|'google'|'youtube'} engine
    */
-  async function search(engine, query, { mobile = false, note } = {}) {
+  async function search(engine, query, { mobile = false, note, fromHome = false } = {}) {
     checkAbort(signal)
     let home
     let box
@@ -722,7 +777,8 @@ export async function createHuman(page, rng, signal, opts = {}) {
       }
     }
 
-    if (results.test(page.url()) && !isBadPage(page.url()) && await page.locator(box).first().isVisible().catch(() => false)) {
+    if (!fromHome && results.test(page.url()) && !isBadPage(page.url()) && onMainSearchTab(engine, page.url()) &&
+      await page.locator(box).first().isVisible().catch(() => false)) {
       await think(400, 1400)
       if (await attempt()) return true
     }
