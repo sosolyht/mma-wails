@@ -1,5 +1,6 @@
 // Persona-based human-like Playwright actions (ghost-cursor + timing/typos).
 import { createCursor } from 'ghost-cursor-playwright'
+import { netCode, siteOf } from './net-diag.js'
 import { openUrl } from './open-url.js'
 import { readPage } from './page-read.js'
 import { rollPersona } from './persona.js'
@@ -330,6 +331,8 @@ export async function createHuman(page, rng, signal, opts = {}) {
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw
+    let over = false
+    const stale = () => over || saw || page.url() !== before
     const waitStableBox = async () => {
       let prev = null
       let same = 0
@@ -383,6 +386,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
         }
         return false
       }, { x, y, bx: box.x, by: box.y, bw: box.width, bh: box.height }).catch(() => false)
+      if (stale()) return false
       if (!hittable) {
         await revealHandle(page, handle, mobile, signal)
         return false
@@ -394,6 +398,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
         if (!handle) return false
         await sleep(between(rng, ...persona.clickHesitate), signal)
         for (let i = 0; i < 3; i++) {
+          if (stale()) return landed()
           const tapped = await tapBox()
           if (tapped || await landed()) {
             const until = Date.now() + 700
@@ -405,7 +410,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
             await sleep(80, signal)
           }
         }
-        await handle.click({ timeout: Math.min(wait, 4000), noWaitAfter: true }).catch(() => {})
+        if (!stale()) await handle.click({ timeout: Math.min(wait, 4000), noWaitAfter: true }).catch(() => {})
         return landed()
       }
       if (selector && noWaitAfter) {
@@ -468,6 +473,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       }
     }
     if (!ok && !finished) ok = await landed()
+    if (mobile) over = true
     if (ok) await think(120, 600)
     return ok
   }
@@ -622,13 +628,13 @@ export async function createHuman(page, rng, signal, opts = {}) {
       await openUrl(page, url, timeout)
       if (/google\./i.test(page.url())) await dismissGoogleConsent(page)
       if (isBadPage(page.url())) {
-        note?.(`연결 실패: junk · ${page.url().slice(0, 64)}`)
+        note?.(`연결 · ${siteOf(url)} 접속 실패 (접속 불가)`)
         return false
       }
       return true
     } catch (e) {
       if (e?.name === 'AbortError') throw e
-      note?.(`연결 실패: ${String(e?.message || e).slice(0, 80)}`)
+      note?.(`연결 · ${siteOf(url)} 접속 실패 (${netCode(e)})`)
       return false
     }
   }
@@ -736,7 +742,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       if (await bailIfJunk()) return false
       if (i === 0) await arrive()
       if (await attempt()) return true
-      note?.(`검색창 실패${i === 0 ? ' · 다시 시도' : ''} (${engine})`)
+      if (i === 0) note?.(`검색 · ${query} 다시 시도`)
     }
     return false
   }

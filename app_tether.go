@@ -104,7 +104,7 @@ func (a *App) bindTether(ctx context.Context, profile string) error {
 		_ = a.tether.release(ctx, profile)
 		return err
 	}
-	if check, err := a.ab.CheckProxy(ctx, phone.ProxyURL); err == nil {
+	if check, err := a.ab.checkProxyQuiet(ctx, phone.ProxyURL); err == nil && !check.OK {
 		a.ab.noteCheck(profile, check)
 	}
 	a.log.add(profile, fmt.Sprintf("테더링 배정: %s · %s", phone.Serial, phone.IP))

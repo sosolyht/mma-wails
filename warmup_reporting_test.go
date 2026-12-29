@@ -13,7 +13,7 @@ func TestWarmProgressDoesNotReportVisits(t *testing.T) {
 		},
 	}
 	progress := report.completion()
-	if progress.Phase != "done" || progress.Message != "쿠키 쌓기 끝: 2분, 동작 3건, 대상 URL 기록 0건 · 스마트플레이스 집계 미확인" {
+	if progress.Phase != "done" || progress.Message != "종료 · 2분 · 동작 3건" {
 		t.Fatalf("잘못된 완료 요약: %+v", progress)
 	}
 	data, err := json.Marshal(progress)
@@ -38,7 +38,7 @@ func TestWarmTargetIsNotConfirmedTraffic(t *testing.T) {
 		Actions:    []map[string]any{{"do": "placeTap"}, {"do": "place"}},
 		TargetsHit: []string{"123"},
 	}
-	if got := report.completion().Message; got != "쿠키 쌓기 끝: 1분, 동작 2건, 대상 URL 기록 1건 · 스마트플레이스 집계 미확인" {
+	if got := report.completion().Message; got != "종료 · 1분 · 동작 2건 · 목표 진입 1/1 (집계 미확인)" {
 		t.Fatal(got)
 	}
 }

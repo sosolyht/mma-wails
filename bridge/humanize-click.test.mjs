@@ -125,6 +125,26 @@ test('mobile click hits a still expand button', async () => {
   })
 })
 
+test('mobile click does not tap again after the page moves on', async () => {
+  await withMobilePage(`
+    <button id="tap" style="position:absolute;left:40px;top:200px;width:280px;height:40px">더보기</button>
+    <script>
+      window.n = 0
+      window.addEventListener('click', (e) => {
+        e.stopImmediatePropagation()
+        window.n++
+        setTimeout(() => history.pushState({}, '', '#next'), 750)
+      }, true)
+    </script>
+  `, async (page) => {
+    const human = await createHuman(page, () => 0.5, undefined, { mobile: true })
+    const ok = await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 4000 })
+    await page.waitForTimeout(1500)
+    assert.equal(ok, true)
+    assert.equal(await page.evaluate(() => window.n), 1)
+  })
+})
+
 test('mobile click fails when the target never received the tap', async () => {
   await withMobilePage(`
     <button id="tap" style="position:absolute;left:40px;top:200px;width:280px;height:40px">펼쳐서 더보기</button>

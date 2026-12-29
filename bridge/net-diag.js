@@ -127,42 +127,13 @@ export function fmtMB(n) {
   return `${(Number(n || 0) / (1024 * 1024)).toFixed(2)} MB`
 }
 
-function shortUrl(url) {
-  try {
-    const u = new URL(url)
-    const s = u.origin + u.pathname
-    return s.length > 120 ? s.slice(0, 117) + '…' : s
-  } catch {
-    return String(url || '').slice(0, 120)
-  }
-}
-
-// 페이지 안 XHR/스크립트 실패를 활동 로그에 (의도적 abort·이미지 차단은 제외, 앞쪽만).
-export function installNetErrorLog(page, note, { wasBlocked }) {
-  let n = 0
-  const say = (msg) => {
-    n++
-    if (n <= 15 || n % 25 === 0) note?.(`네트워크 · ${msg}`, false)
-  }
-  page.on('requestfailed', (req) => {
-    try {
-      if (wasBlocked(req)) return
-      const t = req.resourceType()
-      const url = req.url()
-      const err = req.failure()?.errorText || 'failed'
-      if (/ERR_ABORTED/i.test(err)) return
-      say(`${t} ${err} · ${shortUrl(url)}`)
-    } catch { /* */ }
-  })
+// 부가 요청의 401·404는 정상 방문에서도 흔해 페이지 문서만 남긴다. 접속 실패는 이동하는 쪽에서 남긴다.
+export function installNetErrorLog(page, note) {
+  const isDoc = (req) => req.resourceType() === 'document' && req.frame() === page.mainFrame()
   page.on('response', (res) => {
     try {
-      const status = res.status()
-      if (status < 400) return
-      const req = res.request()
-      if (wasBlocked(req)) return
-      const t = req.resourceType()
-      const url = res.url()
-      say(`${t} HTTP ${status} · ${shortUrl(url)}`)
+      if (res.status() < 400 || !isDoc(res.request())) return
+      note?.(`연결 · ${siteOf(res.url())} 응답 오류 (HTTP ${res.status()})`, false)
     } catch { /* */ }
   })
 }

@@ -76,6 +76,25 @@ export function geoNear(geo, rng) {
   }
 }
 
+/** SDK 프록시 확인 결과에는 좌표가 없어, 출구 IP로 따로 찾는다. */
+export async function coordsOf(ip, timeoutMs = 5000) {
+  if (!ip) return null
+  const sources = [
+    [`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,lat,lon`, (j) => (j.status === 'success' ? [j.lat, j.lon] : [])],
+    [`https://ipinfo.io/${encodeURIComponent(ip)}/json`, (j) => String(j.loc || '').split(',')],
+  ]
+  for (const [url, read] of sources) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!res.ok) continue
+      const [lat, lon] = read(await res.json())
+      if (lat === '' || lon === '' || lat == null || lon == null) continue
+      if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) return { lat: Number(lat), lon: Number(lon) }
+    } catch { /* next source */ }
+  }
+  return null
+}
+
 export async function probeProxyExit(proxyUrl, timeoutMs = 12000) {
   let proxy
   try {

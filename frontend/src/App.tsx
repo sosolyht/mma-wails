@@ -422,7 +422,7 @@ function App() {
                     <Traffic/>
                 </div>
                 <div className="page page-log" hidden={page !== 'log'}>
-                    <Log entries={entries} name={nameOf} selected={open}>
+                    <Log entries={entries} name={nameOf} selected={open} active={page === 'log'}>
                         <Usage usage={usage}/>
                     </Log>
                 </div>

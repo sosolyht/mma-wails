@@ -39,6 +39,7 @@ import {
 import { dirOf, entryOf, managedId, openElsewhere, proxyOf, proxyOptions, proxyToBinding, readSettings, writeSettings } from './files.js'
 import { warm as runWarm } from './warm.js'
 import { randomKeywords } from './keywords.js'
+import { coordsOf } from './proxy-probe.js'
 import { arrangeHeadedWindows } from './window-tile.js'
 
 /** @type {Map<string, {result: any, startTime: number, proxy: string, paused: boolean, headed?: boolean, pausers?: any[]}>} */
@@ -195,9 +196,12 @@ async function launch({ profile, headless, key }) {
   // the proxy is tried now, without holding up the start, so a dead one is said.
   // An Antibrow one takes a ticket for that, so it is tried only while unknown.
   if (proxy && entry && (!managedId(proxy) || settings.geo?.host !== hostOf(proxy))) {
-    checkProfile({ profile, key })
+    s.checking = checkProfile({ profile, key })
       .catch((e) => ({ ok: false, host: hostOf(proxy), error: String(e?.message ?? e) }))
-      .then((check) => send({ event: 'check', profile, check }))
+      .then((check) => {
+        send({ event: 'check', profile, check })
+        return check
+      })
   }
   return {}
 }
@@ -424,8 +428,6 @@ async function probe(url) {
     country: r.geo?.country ?? '',
     city: r.geo?.city ?? '',
     timezone: r.geo?.timezone ?? '',
-    lat: Number.isFinite(Number(r.geo?.lat)) ? Number(r.geo.lat) : undefined,
-    lon: Number.isFinite(Number(r.geo?.lon)) ? Number(r.geo.lon) : undefined,
     error: r.ok ? '' : r.error || '응답이 없습니다',
   }
 }
@@ -443,6 +445,7 @@ async function checkProfile({ profile, key }) {
   const proxy = proxyOf(entry)
   if (!proxy) throw new Error('프록시가 없는 프로필입니다')
   const result = { ...(await checkProxy({ proxy, key })), host: hostOf(proxy) }
+  if (result.ok) Object.assign(result, await coordsOf(result.ip))
   const settings = readSettings(entry.dir)
   settings.geo = { ...result, at: Math.floor(Date.now() / 1000) }
   writeSettings(entry.dir, settings)

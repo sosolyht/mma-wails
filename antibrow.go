@@ -196,7 +196,9 @@ func (c *antibrowClient) noted(uuid, action string, run func() error) error {
 	if c.note == nil {
 		return run()
 	}
-	c.note(uuid, action+" 요청", false)
+	if action != "쿠키 쌓기" {
+		c.note(uuid, action+" 요청", false)
+	}
 	err := run()
 	if err != nil {
 		c.failed(uuid, action, err)
@@ -406,7 +408,11 @@ func (c *antibrowClient) Warm(ctx context.Context, name string, region Region, h
 func (c *antibrowClient) closeWarm(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
-	_ = c.Stop(ctx, name)
+	if c.stopFn != nil {
+		_ = c.failed(name, "정지", c.stopFn(ctx, name))
+		return
+	}
+	_ = c.failed(name, "정지", c.simple(ctx, bridgeCallTimeout, "stop", name))
 }
 
 // WarmKeywords returns the hardcoded random wander keyword pool.
@@ -519,11 +525,19 @@ func (c *antibrowClient) Update(ctx context.Context, name string, params map[str
 
 // CheckProxy sends a request through a proxy URL and reports where it came out.
 func (c *antibrowClient) CheckProxy(ctx context.Context, proxyURL string) (ProxyCheck, error) {
+	out, err := c.checkProxyQuiet(ctx, proxyURL)
+	if err == nil {
+		c.noteCheck("", out)
+	}
+	return out, err
+}
+
+// checkProxyQuiet leaves the result note to the caller.
+func (c *antibrowClient) checkProxyQuiet(ctx context.Context, proxyURL string) (ProxyCheck, error) {
 	var out ProxyCheck
 	err := c.ask(ctx, proxyCheckTimeout, "checkProxy", map[string]any{"proxy": proxyURL, "key": c.key()}, &out)
 	if err == nil {
 		out.Host = proxyLabel(proxyURL)
-		c.noteCheck("", out)
 	}
 	return out, c.failed("", "프록시 확인", err)
 }

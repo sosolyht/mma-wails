@@ -65,12 +65,15 @@ type WarmReport struct {
 }
 
 func (r WarmReport) completion() WarmProgress {
+	msg := fmt.Sprintf("종료 · %d분 · 동작 %d건", r.Seconds/60, len(r.Actions))
+	if total := len(r.TargetsHit) + len(r.TargetsMissed); total > 0 {
+		msg += fmt.Sprintf(" · 목표 진입 %d/%d (집계 미확인)", len(r.TargetsHit), total)
+	}
 	return WarmProgress{
 		Phase:       "done",
 		Seconds:     r.Seconds,
 		ActionCount: len(r.Actions),
-		Message: fmt.Sprintf("쿠키 쌓기 끝: %d분, 동작 %d건, 대상 URL 기록 %d건 · 스마트플레이스 집계 미확인",
-			r.Seconds/60, len(r.Actions), len(r.TargetsHit)),
+		Message:     msg,
 	}
 }
 
@@ -707,10 +710,9 @@ func (a *App) prepWarmProxies(ctx context.Context, tasks []warmTask, emit func(W
 				continue
 			}
 			checkCtx, cancel := context.WithTimeout(ctx, checkWait)
-			check, err := a.ab.CheckProxy(checkCtx, urlOf[label])
+			check, err := a.ab.checkProxyQuiet(checkCtx, urlOf[label])
 			cancel()
 			if err == nil && check.OK && check.LatencyMs <= maxLatencyMs {
-				a.ab.noteCheck(t.profile, check)
 				ok = true
 				a.log.add(t.profile, fmt.Sprintf("프록시 단독 배정: %s · %dms", label, check.LatencyMs))
 				break

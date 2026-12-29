@@ -33,7 +33,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 | `regions.go` | 그룹 `%AppData%\mma\regions.json` (플레이스 이름·gdid 포함) |
 | `catalog.go` / `places.go` | 플레이스 창고 `%AppData%\mma\places.json`. 스마트플레이스 JSON은 창고에만 넣고, 그룹은 옮기기로 배정 |
 | `warmup.go` | 쿠키봇 대기열·동시 실행·`warm-logs/` |
-| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색. 안드로이드는 CDP 터치. 탭 좌표가 멈출 때까지 기다리고, 그 지점의 요소가 대상일 때만 누르며, 대상의 `click`이 들어와야 성공. 클릭 확인은 요소 속성을 남기지 않는다 (`setup.go` embed에 포함) |
+| `bridge/humanize.js` | 세션 persona + ghost-cursor 클릭/타이핑/스크롤/검색. 안드로이드는 CDP 터치. 탭 좌표가 멈출 때까지 기다리고, 그 지점의 요소가 대상일 때만 누르며, 대상의 `click`이 들어와야 성공. 클릭이 끝났거나 페이지가 바뀌면 남은 재시도 탭을 멈춘다. 클릭 확인은 요소 속성을 남기지 않는다 (`setup.go` embed에 포함) |
 | `bridge/os-click.js` | 데스크톱 gdid 목록만 OS 마우스. 경로 이동·80~180ms. 전역 직렬화. CSS 좌표는 `Chrome_RenderWidgetHostHWND` 화면 영역에 맞춰 배율을 적용한다 |
 | `bridge/touch.js` | 안드로이드 CDP 터치 탭·스와이프. 스와이프는 가속·감속과 좌우 흔들림을 두고, 좌표는 화면 안에 둔다. 성공 여부는 `humanize`가 대상 `click`으로 판정 |
 | `bridge/page-read.js` | 목록·상세 판정을 격리 월드에서 읽는다 |
@@ -51,7 +51,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - 프로필 화면은 3단이다. 카드 목록(`App.tsx`), 만들기·수정 폼(`ProfileForm.tsx`), 프로필 정보. 만들기 기기는 Windows 데스크톱 / 안드로이드 폰. 카드 아이콘으로 기기를 구분한다.
 - 프로필 폼의 **그룹**은 SDK `group`과 같다. 그룹 화면 이름과 맞으면 쿠키 쌓기 대상이 된다. 태그는 화면에 없고, 이미 있던 값은 수정해도 그대로 저장한다.
 - 저장하지 않은 내용이 있을 때 다른 프로필을 누르면 먼저 묻는다. 메뉴를 옮겨도 쓰던 내용은 남는다.
-- 로그(`Log.tsx`)는 메뉴 **로그** 탭 전체 화면. 전체/선택 프로필·에러만 필터, 헤더에 CPU·RAM. 최근 `LOG_PANEL`줄(메모리는 `LOG_LINES`). 시간·[SUCCESS|INFO|ERROR]·메시지(줄바꿈 허용). 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆).
+- 로그(`Log.tsx`)는 메뉴 **로그** 탭 전체 화면. 전체/선택 프로필·에러만 필터, 헤더에 CPU·RAM. 최근 `LOG_PANEL`줄(메모리는 `LOG_LINES`). 시간·등급(정보/성공/주의/오류)·프로필·단계·내용 열(줄바꿈 허용). `logFormat.ts`가 메시지를 단계와 내용으로 나누고 등급을 정한다. 주의는 화면에서만 구분하고 텔레그램으로 보내지 않으며, 에러만 필터에 함께 나온다. 탭을 열 때마다 최신 줄로 내려간다. 글꼴은 D2Coding(npm `d2coding`, OFL). 숨긴 봇 진행 독(`warm-dock`)은 좌하단(레일 옆).
 - 입력칸에는 예시 글자(placeholder)를 넣지 않는다. 설명이 필요하면 라벨이나 칸 아래에 쓴다.
 
 ## 프로필 설정이 저장되는 곳
@@ -93,7 +93,7 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
   - 지난 탭 복원은 끈다. 한 번 창 두 개로 닫힌 프로필이 계속 두 개로 열리지 않게 한다
 - 시작·정지, 시작 방식(일반/headless) 설정
 - 꺼진 프로필 전체 시작: 하나씩 켜고, 동시 실행 한도면 기다렸다가 이어서 켠다. 중지 가능 (`startall.go`)
-- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다. 워밍 중 `requestfailed`·HTTP 4xx/5xx는 `네트워크 ·` 접두로 남김(앞 15건+25건마다). 목표 gdid 발견 시 목록 누적 순위·추정 페이지(`rank`/`page`/`listed`)를 로그·warm-logs에 남김(스크롤·다음페이지 병합).
+- 로그 (`activity.go`, `Log.tsx`): 요청, 켜짐·꺼짐, 모든 실패를 로그 탭과 `%AppData%\mma\activity.log`(한 줄에 JSON 하나)에 남긴다. 워밍 로그는 `단계 · 내용` 형식. 네트워크는 이동 실패와 문서 응답 4xx/5xx만 `연결 ·`로 남긴다. 프록시 배정 중의 확인은 결과를 한 번만 남긴다. 목표 gdid 발견 시 목록 누적 순위·추정 페이지(`rank`/`page`/`listed`)를 로그·warm-logs에 남김(스크롤·다음페이지 병합).
   - 실패는 `error: true`로 표시한다. 화면의 "에러만"이 이 값을 보고, 텔레그램으로도 보낸다 (`telegram.go`, `%AppData%\mma\telegram.json`의 token·chatId). 토큰이 거부되면 `텔레그램 봇 토큰이 거부되었습니다`만 남긴다. 프록시 확인 실패와 `프록시로 페이지를 열 수 없습니다`는 한 줄씩 보내지 않고, 사이클에서 한 번 `프록시를 쓸 수 없습니다`로 로그만 남긴다. 화면 모달은 띄우지 않는다. 연결 확인이 전부 실패하면 브라우저를 켜지 않는다
   - 5MB가 넘으면 `activity-날짜-시각.log`로 옮겨 두고 새로 쓴다. 지우지 않는다
   - 프록시 비밀번호, API 키, 브라우저 접속 주소는 `clean`에서 가린다
@@ -108,7 +108,8 @@ Wails v2 데스크톱 앱. Go가 네이티브 윈도우·시스템 API를 담당
 - `bridge/warm.js`는 상세 경로·문서 로딩·화면에 표시된 제목과 업체 정보를 모두 확인한다. 모바일 업체명 `h1`은 `main` 밖 헤더에 있어도 보이는지만 본다. `tel:` 링크가 보이면 전화번호로 확인한다. 모바일은 복구 이후에도 동일한 상세 화면과 홈 탭을 재확인한다. 실패·시간 초과·미확인 시 `placeSkip`에 단계와 이유, `counted_as_visit: false`를 기록하고 대상 처리를 종료한다. 이때 `lastResult`는 `skipped`이며 해당 업체는 `targetsHit`에 추가하지 않는다. 이 검사는 스마트플레이스 집계를 보증하지 않는다.
 - 워밍 중 네트워크 실패는 `bridge/net-diag.js`가 `requestfailed`·HTTP 4xx/5xx를 활동 로그에 남긴다. 요청을 abort하거나 캐시로 채워 주지 않는다.
 - 프로필 설정과 `warm:progress`의 `actionCount`는 검색·실패·건너뛰기를 포함한 동작 수다. 이전 `visits` 값은 다음 결과 저장 때 제거한다. 기존 활동 로그는 소급 변경하지 않는다.
-- `warmup.go`는 `targetsHit`를 세션 보고서에 남은 대상 URL 기록으로만 표시한다. `WarmSheet`의 `완료`는 실행 종료를 뜻하며 완료 상태의 툴팁과 활동 로그에 같은 요약을 표시한다. 네이버 측 유입 수는 조회하지 않으므로 0이나 성공으로 추정하지 않는다.
+- 위치 (`bridge/proxy-probe.js`, `bridge/index.js`, `bridge/warm.js`): SDK 프록시 확인에는 좌표가 없어 `checkProfile`이 출구 IP로 `coordsOf`를 불러 `lat`/`lon`을 저장한다. 워밍은 실행 직후의 확인을 기다려 좌표를 지정하고, 좌표가 있을 때만 위치 권한을 준다. 모바일 목록은 최대 12초 기다린 뒤에만 빈 목록으로 판정한다.
+- `warmup.go`는 `targetsHit`를 집계 미확인인 목표 진입 수로 표시한다. `WarmSheet`의 `완료`는 실행 종료를 뜻하며 완료 상태의 툴팁과 활동 로그에 같은 요약을 표시한다. 네이버 측 유입 수는 조회하지 않으므로 0이나 성공으로 추정하지 않는다.
 - `writeWarmLog`는 `place` 동작 사본에 `warmup_visit.go`의 로컬 판정을 기록한다. `EvaluateVisitAttempt`는 문서 상태와 오류를 `normal`, `blocked`, `timeout`, `redirect`, `failed`로 분류하며 `normal`만 `counted_as_visit=true`다. 기존 로그 형식에서는 시간 초과를 `failed`로 쓰고 `document_status`·`document_error`를 보존한다. 문서 정보가 없으면 `unknown`이며 방문으로 세지 않는다.
 - 비핵심 리소스의 `resource_blocked`·`resource_block_reason`은 문서 판정과 독립적이다. `ApplyExternalObservation`은 `ObservedStatus`(`external_aggregation`)만 변경한다. 상세 로그 저장 실패는 완료 메시지에 표시한다.
 

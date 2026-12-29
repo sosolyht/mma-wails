@@ -1421,7 +1421,7 @@ textarea:focus,
 .log-sheet li {
     display: flex;
     gap: 10px;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
     align-items: flex-start;
 }
 
@@ -1444,16 +1444,30 @@ textarea:focus,
     font-weight: 600;
 }
 
-.log-sheet .tag.info {
+.log-sheet .tag.lv-info {
     color: var(--accent);
 }
 
-.log-sheet .tag.good {
+.log-sheet .tag.lv-good {
     color: var(--ok);
 }
 
-.log-sheet .tag.bad {
+.log-sheet .tag.lv-bad {
     color: var(--bad);
+}
+
+.log-sheet .tag.lv-warn {
+    color: #fbbf24;
+}
+
+.log-sheet li.warn .msg {
+    color: #fde68a;
+}
+
+.log-sheet .stage {
+    flex: none;
+    width: 4em;
+    color: #c4b5fd;
 }
 
 .log-sheet .msg {
@@ -1464,6 +1478,11 @@ textarea:focus,
 }
 
 .log-sheet .who {
+    flex: none;
+    width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: #93c5fd;
 }
 

@@ -1,5 +1,6 @@
-import {ReactNode, useEffect, useRef, useState} from 'react';
+import {ReactNode, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LOG_PANEL} from './config';
+import {formatLog, LogLevel} from './logFormat';
 import {main} from '../wailsjs/go/models';
 
 const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
@@ -8,31 +9,33 @@ const clock = (ms: number) => {
     return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
-function tag(e: main.LogEntry): 'SUCCESS' | 'INFO' | 'ERROR' {
-    if (e.error) return 'ERROR';
-    if (e.message === '켜짐') return 'SUCCESS';
-    return 'INFO';
-}
+const LEVELS: Record<LogLevel, string> = {info: '정보', good: '성공', warn: '주의', bad: '오류'};
 
 type Props = {
     entries: main.LogEntry[];
     name: (uuid: string) => string;
     selected: string;
+    active: boolean;
     children?: ReactNode;
 };
 
-export default function Log({entries, name, selected, children}: Props) {
+export default function Log({entries, name, selected, active, children}: Props) {
     const list = useRef<HTMLOListElement>(null);
     const atBottom = useRef(true);
     const [mine, setMine] = useState(false);
     const [errors, setErrors] = useState(false);
     const only = mine && selected;
-    const lines = entries.filter((e) => (!only || e.uuid === selected) && (!errors || e.error));
+    const all = useMemo(() => entries.map((e) => ({e, ...formatLog(e.message, e.error)})), [entries]);
+    const lines = all.filter((l) => (!only || l.e.uuid === selected) && (!errors || l.level === 'bad' || l.level === 'warn'));
     const shown = lines.length > LOG_PANEL ? lines.slice(-LOG_PANEL) : lines;
 
-    useEffect(() => {
-        if (list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
-    }, [entries, only, errors]);
+    useLayoutEffect(() => {
+        if (active) atBottom.current = true;
+    }, [active, only, errors]);
+
+    useLayoutEffect(() => {
+        if (active && list.current && atBottom.current) list.current.scrollTop = list.current.scrollHeight;
+    }, [entries, only, errors, active]);
 
     return (
         <section className="sheet log-sheet">
@@ -47,7 +50,7 @@ export default function Log({entries, name, selected, children}: Props) {
                     )}
                 </span>
                 <span className="segmented">
-                    <button type="button" aria-pressed={errors} title="실패한 것만 봅니다"
+                    <button type="button" aria-pressed={errors} title="주의·오류만 봅니다"
                             onClick={() => setErrors(!errors)}>에러만</button>
                 </span>
                 {children}
@@ -55,21 +58,18 @@ export default function Log({entries, name, selected, children}: Props) {
             <ol ref={list}
                 onScroll={(e) => {
                     const el = e.currentTarget;
+                    if (!active || !el.clientHeight) return;
                     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
                 }}>
-                {shown.map((e, i) => {
-                    const kind = tag(e);
-                    return (
-                        <li key={`${e.time}-${i}`} className={kind === 'ERROR' ? 'err' : undefined}>
-                            <time>{clock(e.time)}</time>
-                            <span className={`tag ${kind === 'ERROR' ? 'bad' : kind === 'SUCCESS' ? 'good' : 'info'}`}>[{kind}]</span>
-                            <span className="msg">
-                                {!only && <><span className="who">{e.uuid ? name(e.uuid) : '병무청'}</span>{' '}</>}
-                                {e.message}
-                            </span>
-                        </li>
-                    );
-                })}
+                {shown.map(({e, level, stage, text}, i) => (
+                    <li key={`${e.time}-${i}`} className={level === 'bad' ? 'err' : level === 'warn' ? 'warn' : undefined}>
+                        <time>{clock(e.time)}</time>
+                        <span className={`tag lv-${level}`}>{LEVELS[level]}</span>
+                        {!only && <span className="who">{e.uuid ? name(e.uuid) : '병무청'}</span>}
+                        <span className="stage">{stage}</span>
+                        <span className="msg">{text}</span>
+                    </li>
+                ))}
                 {!shown.length && <li className="empty">{errors ? '에러가 없습니다' : '아직 기록이 없습니다'}</li>}
             </ol>
         </section>

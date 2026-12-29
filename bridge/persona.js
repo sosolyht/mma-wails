@@ -180,6 +180,13 @@ export function personaKeyword(rng, persona, list) {
   return pool[Math.floor(rng() * pool.length)]
 }
 
+const PACE_NAMES = { fast: '빠름', normal: '보통', slow: '느림' }
+const SCROLL_NAMES = { flick: '휙휙', read: '정독', skim: '훑기', mixed: '혼합', steady: '일정', jumpy: '들쭉날쭉' }
+
 export function describePersona(p) {
-  return `${p.situation} · ${p.person} · ${p.mood} · ${p.style} · ${p.typist} · ${p.time} · ${p.pace} · scroll ${p.scrollStyle}`
+  return [
+    p.situation, p.person, p.mood, p.style, p.typist, p.time,
+    `속도 ${PACE_NAMES[p.pace] || p.pace}`,
+    `스크롤 ${SCROLL_NAMES[p.scrollStyle] || p.scrollStyle}`,
+  ].join(', ')
 }
