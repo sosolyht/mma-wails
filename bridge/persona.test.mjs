@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mulberry32 } from './humanize.js'
-import { addressText } from './open-url.js'
 import { DEFAULT_KEYWORDS } from './keywords.js'
 import { personaKeyword, personaStay, rollPersona } from './persona.js'
 import { placeVisitList } from './warm.js'
@@ -34,11 +33,4 @@ test('급한 사람은 꼼꼼한 사람보다 빨리 움직인다', () => {
     return xs.reduce((a, b) => a + b, 0) / xs.length
   }
   assert.ok(avg('문이 잠겨 급함') < avg('후기 꼼꼼히 확인'))
-})
-
-test('주소창에는 사람이 치듯 짧게 넣는다', () => {
-  assert.equal(addressText('https://m.naver.com/'), 'm.naver.com')
-  assert.equal(addressText('https://www.google.com/?hl=ko'), 'www.google.com/?hl=ko')
-  assert.equal(addressText('https://a.com/s?q=' + encodeURIComponent('도어락 교체')), 'a.com/s?q=도어락 교체')
-  assert.equal(addressText('https://a.com/s?q=a%26b'), 'a.com/s?q=a%26b')
 })

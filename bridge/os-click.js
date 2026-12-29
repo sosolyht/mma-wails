@@ -39,15 +39,6 @@ public class OsClick {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
-  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-  [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
-  [StructLayout(LayoutKind.Explicit, Size=40)]
-  public struct INPUT {
-    [FieldOffset(0)] public uint type;
-    [FieldOffset(8)] public ushort vk;
-    [FieldOffset(10)] public ushort scan;
-    [FieldOffset(12)] public uint flags;
-  }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
@@ -172,67 +163,16 @@ public class OsClick {
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
     return "ok";
   }
-  static void Uni(char ch) {
-    var down = new INPUT();
-    down.type = 1;
-    down.scan = ch;
-    down.flags = 4;
-    var up = down;
-    up.flags = 6;
-    SendInput(1, new INPUT[] { down }, Marshal.SizeOf(typeof(INPUT)));
-    System.Threading.Thread.Sleep(Rand.Next(25, 60));
-    SendInput(1, new INPUT[] { up }, Marshal.SizeOf(typeof(INPUT)));
-  }
-  static Random Rand = new Random();
-  static void Key(byte vk) {
-    keybd_event(vk, 0, 0, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(20);
-    keybd_event(vk, 0, 2, UIntPtr.Zero);
-  }
-  public static string TypeAddress(uint root, string url, int lo, int hi) {
-    SetProcessDPIAware();
-    IntPtr h = Find(root);
-    if (h == IntPtr.Zero) return "no-window";
-    for (int i = 0; i < 5 && GetForegroundWindow() != h; i++) {
-      if (i > 0) Key(0x12);
-      Front(h);
-      System.Threading.Thread.Sleep(120);
-    }
-    if (GetForegroundWindow() != h) return "not-front";
-    System.Threading.Thread.Sleep(200);
-    keybd_event(0x11, 0, 0, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(20);
-    Key(0x4C);
-    System.Threading.Thread.Sleep(20);
-    keybd_event(0x11, 0, 2, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(Rand.Next(250, 600));
-    lo = Math.Max(30, lo);
-    hi = Math.Max(lo + 1, hi);
-    foreach (char ch in url ?? "") {
-      if (GetForegroundWindow() != h) return "lost-front";
-      Uni(ch);
-      int gap = Rand.Next(lo, hi);
-      if (ch == '.' || ch == '/' || ch == ' ' || ch == '?') gap += Rand.Next(lo, hi * 2);
-      else if (Rand.Next(100) < 6) gap += Rand.Next(hi, hi * 3);
-      System.Threading.Thread.Sleep(gap);
-    }
-    System.Threading.Thread.Sleep(Rand.Next(250, 700));
-    if (GetForegroundWindow() != h) return "lost-front";
-    Key(0x2E);
-    System.Threading.Thread.Sleep(Rand.Next(80, 220));
-    Key(0x0D);
-    return "ok";
-  }
 }
 "@
 `
 
-function runPs(command, timeout = 30000) {
+function runPs(command) {
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-STA', '-Command', `${PS}\n${command}`],
-      { windowsHide: true, timeout, encoding: 'utf8' },
+      { windowsHide: true, timeout: 12000, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) reject(new Error(String(stderr || err.message || err).trim() || 'os-click'))
         else resolve(String(stdout || '').trim())
@@ -283,35 +223,6 @@ export async function osClickHandle(page, handle, pid) {
     if (!pt || pt.x < view.left || pt.y < view.top || pt.x > view.left + view.width || pt.y > view.top + view.height) return false
     const hit = await runClick(pid, pt.x, pt.y, true, clickHoldMs(), clickPathSteps()).catch(() => '')
     return hit === 'ok'
-  })
-}
-
-/** Antibrow launch 결과에는 pid가 없어 브라우저 CDP에서 얻는다. */
-export async function browserPid(context) {
-  const browser = context?.browser?.()
-  if (!browser) return 0
-  let cdp
-  try {
-    cdp = await browser.newBrowserCDPSession()
-    const info = await cdp.send('SystemInfo.getProcessInfo')
-    return Number(info.processInfo?.find((p) => p.type === 'browser')?.id) || 0
-  } catch {
-    return 0
-  } finally {
-    await cdp?.detach().catch(() => {})
-  }
-}
-
-/** 'ok' 또는 실패 이유. */
-export async function osTypeAddress(pid, url, [lo, hi] = [90, 240]) {
-  if (!pid) return 'no-pid'
-  if (process.platform !== 'win32') return 'unsupported'
-  if (!url) return 'no-url'
-  return withOsClick(async () => {
-    const safe = String(url).replace(/'/g, "''")
-    const budget = 15000 + String(url).length * (hi * 1.6 + 80)
-    return runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}', ${Math.round(lo)}, ${Math.round(hi)})`, Math.round(budget))
-      .catch((e) => `ps-error ${String(e?.message || e).slice(0, 80)}`)
   })
 }
 

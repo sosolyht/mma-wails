@@ -122,10 +122,6 @@ async function gotoSafe(page, url, timeout = 30000, note) {
         note?.(`연결 실패: ${siteOf(url)} · ${netCode(e)}`)
         return false
       }
-      if (msg.startsWith('주소 이동 실패')) {
-        note?.(`연결 실패: ${siteOf(url)} · ${msg.slice(0, 80)}`)
-        return false
-      }
       throw e
     }
   }

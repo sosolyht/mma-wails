@@ -1,6 +1,6 @@
 // Persona-based human-like Playwright actions (ghost-cursor + timing/typos).
 import { createCursor } from 'ghost-cursor-playwright'
-import { openUrl, setAddressTypist } from './open-url.js'
+import { openUrl } from './open-url.js'
 import { readPage } from './page-read.js'
 import { rollPersona } from './persona.js'
 import { revealHandle } from './reveal.js'
@@ -210,7 +210,6 @@ export { rollPersona }
 export async function createHuman(page, rng, signal, opts = {}) {
   const mobile = !!opts.mobile
   const persona = opts.persona || rollPersona(rng)
-  setAddressTypist(page, persona)
   let drift = 1
   const tempo = () => {
     drift = Math.min(1.25, Math.max(0.8, drift + (rng() - 0.5) * 0.08))
