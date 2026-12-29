@@ -60,7 +60,7 @@ func TestPaidCallsCarryTheKey(t *testing.T) {
 }
 
 func TestEveryBridgeScriptIsShipped(t *testing.T) {
-	for _, name := range []string{"index.js", "paid.js", "files.js", "warm.js", "humanize.js", "keywords.js", "net-diag.js", "window-tile.js", "os-click.js", "proxy-probe.js", "touch.js", "package.json"} {
+	for _, name := range []string{"index.js", "paid.js", "files.js", "warm.js", "humanize.js", "keywords.js", "net-diag.js", "window-tile.js", "os-click.js", "proxy-probe.js", "touch.js", "page-read.js", "open-url.js", "reveal.js", "package.json"} {
 		if _, err := bridgeFS.ReadFile("bridge/" + name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

@@ -1,5 +1,8 @@
 // Persona-based human-like Playwright actions (ghost-cursor + timing/typos).
 import { createCursor } from 'ghost-cursor-playwright'
+import { openUrl } from './open-url.js'
+import { readPage } from './page-read.js'
+import { revealHandle } from './reveal.js'
 import { touchSwipe, touchTap } from './touch.js'
 
 export function abortErr() {
@@ -224,6 +227,7 @@ export function rollPersona(rng) {
  */
 export async function createHuman(page, rng, signal, opts = {}) {
   const mobile = !!opts.mobile
+  const pid = opts.pid
   const persona = rollPersona(rng)
   const cursor = await createCursor(page, {
     overshootSpread: persona.overshootSpread,
@@ -299,9 +303,22 @@ export async function createHuman(page, rng, signal, opts = {}) {
       : await loc?.elementHandle({ timeout: wait }).catch(() => null)
     let saw = false
     if (handle) {
-      handle.evaluate((el) => new Promise((resolve) => {
-        el.addEventListener('click', () => resolve(true), { capture: true, once: true })
-      })).then(() => { saw = true }, () => {})
+      await revealHandle(page, handle, mobile, signal)
+      await readPage(page, () => {
+        globalThis.__mmaClickWait = new Promise((resolve) => {
+          const done = () => {
+            document.removeEventListener('click', done, true)
+            resolve(true)
+          }
+          document.addEventListener('click', done, true)
+          setTimeout(() => {
+            document.removeEventListener('click', done, true)
+            resolve(false)
+          }, 15000)
+        })
+        return true
+      }).catch(() => {})
+      readPage(page, () => globalThis.__mmaClickWait).then((v) => { saw = v === true }, () => {})
     }
     const before = page.url()
     const landed = async () => page.url() !== before || saw
@@ -335,7 +352,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       const box = await waitStableBox()
       if (!box || box.width < 2 || box.height < 2) return false
       const vp = page.viewportSize()
-        || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => ({ width: 360, height: 640 }))
+        || await readPage(page, () => ({ width: innerWidth, height: innerHeight })).catch(() => ({ width: 360, height: 640 }))
       const left = Math.max(box.x, 1)
       const top = Math.max(box.y, 1)
       const right = Math.min(box.x + box.width, vp.width - 1)
@@ -343,12 +360,23 @@ export async function createHuman(page, rng, signal, opts = {}) {
       if (right - left < 2 || bottom - top < 2) return false
       const x = left + (right - left) * (0.32 + rng() * 0.36)
       const y = top + (bottom - top) * (0.32 + rng() * 0.36)
-      const hittable = await handle.evaluate((el, pt) => {
-        const n = document.elementFromPoint(pt.x, pt.y)
-        return !!(n && (n === el || el.contains(n)))
-      }, { x, y }).catch(() => false)
+      const hittable = await readPage(page, (want) => {
+        const n = document.elementFromPoint(want.x, want.y)
+        let el = n
+        while (el) {
+          const r = el.getBoundingClientRect()
+          if (
+            Math.abs(r.x - want.bx) < 2
+            && Math.abs(r.y - want.by) < 2
+            && Math.abs(r.width - want.bw) < 2
+            && Math.abs(r.height - want.bh) < 2
+          ) return true
+          el = el.parentElement
+        }
+        return false
+      }, { x, y, bx: box.x, by: box.y, bw: box.width, bh: box.height }).catch(() => false)
       if (!hittable) {
-        await handle.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {})
+        await revealHandle(page, handle, mobile, signal)
         return false
       }
       return touchTap(page, x, y, signal)
@@ -441,17 +469,9 @@ export async function createHuman(page, rng, signal, opts = {}) {
     const loc = page.locator(selector).first()
     const current = await loc.inputValue().catch(() => '')
     if (current) {
-      if (mobile) {
-        for (let i = 0; i < current.length + 1; i++) {
-          await page.keyboard.press('Backspace')
-          await sleep(between(rng, 40, 140), signal)
-        }
-      } else {
-        await page.keyboard.down('Control')
-        await page.keyboard.press('KeyA')
-        await page.keyboard.up('Control')
-        await sleep(between(rng, 40, 120), signal)
+      for (let i = 0; i < current.length + 1; i++) {
         await page.keyboard.press('Backspace')
+        await sleep(between(rng, 40, 140), signal)
       }
     }
     await think(150, 500)
@@ -519,7 +539,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
   async function safeGoto(url, timeout = 30000, note) {
     if (isJunkHref(url) || isAdHref(url)) return false
     try {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout })
+      await openUrl(page, url, timeout, pid)
       if (/google\./i.test(page.url())) await dismissGoogleConsent(page)
       if (isBadPage(page.url())) {
         note?.(`연결 실패: junk · ${page.url().slice(0, 64)}`)

@@ -1,5 +1,7 @@
 // gdid 목록만 Windows 실제 마우스. 커서는 하나라 클릭을 전역으로 직렬화한다.
 import { execFile } from 'node:child_process'
+import { readPage } from './page-read.js'
+import { revealHandle } from './reveal.js'
 
 let chain = Promise.resolve()
 
@@ -37,6 +39,15 @@ public class OsClick {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Explicit, Size=40)]
+  public struct INPUT {
+    [FieldOffset(0)] public uint type;
+    [FieldOffset(8)] public ushort vk;
+    [FieldOffset(10)] public ushort scan;
+    [FieldOffset(12)] public uint flags;
+  }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
@@ -161,6 +172,40 @@ public class OsClick {
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
     return "ok";
   }
+  static void Uni(char ch) {
+    var down = new INPUT();
+    down.type = 1;
+    down.scan = ch;
+    down.flags = 4;
+    var up = down;
+    up.flags = 6;
+    SendInput(1, new INPUT[] { down }, Marshal.SizeOf(typeof(INPUT)));
+    System.Threading.Thread.Sleep(8 + (ch % 7));
+    SendInput(1, new INPUT[] { up }, Marshal.SizeOf(typeof(INPUT)));
+  }
+  public static string TypeAddress(uint root, string url) {
+    SetProcessDPIAware();
+    IntPtr h = Find(root);
+    if (h == IntPtr.Zero) return "no-window";
+    Front(h);
+    System.Threading.Thread.Sleep(90);
+    if (GetForegroundWindow() != h) {
+      Front(h);
+      System.Threading.Thread.Sleep(90);
+    }
+    if (GetForegroundWindow() != h) return "not-front";
+    System.Threading.Thread.Sleep(160);
+    keybd_event(0x11, 0, 0, UIntPtr.Zero);
+    keybd_event(0x4C, 0, 0, UIntPtr.Zero);
+    keybd_event(0x4C, 0, 2, UIntPtr.Zero);
+    keybd_event(0x11, 0, 2, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    foreach (char ch in url ?? "") Uni(ch);
+    System.Threading.Thread.Sleep(60);
+    keybd_event(0x0D, 0, 0, UIntPtr.Zero);
+    keybd_event(0x0D, 0, 2, UIntPtr.Zero);
+    return "ok";
+  }
 }
 "@
 `
@@ -170,7 +215,7 @@ function runPs(command) {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-STA', '-Command', `${PS}\n${command}`],
-      { windowsHide: true, timeout: 12000, encoding: 'utf8' },
+      { windowsHide: true, timeout: 30000, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) reject(new Error(String(stderr || err.message || err).trim() || 'os-click'))
         else resolve(String(stdout || '').trim())
@@ -209,10 +254,10 @@ export async function osClickHandle(page, handle, pid) {
     const front = await runClick(pid, 0, 0, false).catch(() => '')
     if (front !== 'front') return false
     await page.bringToFront().catch(() => {})
-    await handle.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {})
+    await revealHandle(page, handle, false)
     const box = await handle.boundingBox().catch(() => null)
     if (!box || box.width < 2 || box.height < 2) return false
-    const vp = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null)
+    const vp = page.viewportSize() || await readPage(page, () => ({ width: innerWidth, height: innerHeight })).catch(() => null)
     const view = await pageView(pid)
     if (!vp || !view) return false
     const fx = 0.32 + Math.random() * 0.36
@@ -220,6 +265,15 @@ export async function osClickHandle(page, handle, pid) {
     const pt = viewClickPoint(view, vp.width, vp.height, box.x + box.width * fx, box.y + box.height * fy)
     if (!pt || pt.x < view.left || pt.y < view.top || pt.x > view.left + view.width || pt.y > view.top + view.height) return false
     const hit = await runClick(pid, pt.x, pt.y, true, clickHoldMs(), clickPathSteps()).catch(() => '')
+    return hit === 'ok'
+  })
+}
+
+export async function osTypeAddress(pid, url) {
+  if (!pid || process.platform !== 'win32' || !url) return false
+  return withOsClick(async () => {
+    const safe = String(url).replace(/'/g, "''")
+    const hit = await runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}')`).catch(() => '')
     return hit === 'ok'
   })
 }
