@@ -179,15 +179,17 @@ public class OsClick {
     down.flags = 4;
     var up = down;
     up.flags = 6;
-    SendInput(2, new INPUT[] { down, up }, Marshal.SizeOf(typeof(INPUT)));
-    System.Threading.Thread.Sleep(15);
+    SendInput(1, new INPUT[] { down }, Marshal.SizeOf(typeof(INPUT)));
+    System.Threading.Thread.Sleep(Rand.Next(25, 60));
+    SendInput(1, new INPUT[] { up }, Marshal.SizeOf(typeof(INPUT)));
   }
+  static Random Rand = new Random();
   static void Key(byte vk) {
     keybd_event(vk, 0, 0, UIntPtr.Zero);
     System.Threading.Thread.Sleep(20);
     keybd_event(vk, 0, 2, UIntPtr.Zero);
   }
-  public static string TypeAddress(uint root, string url) {
+  public static string TypeAddress(uint root, string url, int lo, int hi) {
     SetProcessDPIAware();
     IntPtr h = Find(root);
     if (h == IntPtr.Zero) return "no-window";
@@ -203,15 +205,21 @@ public class OsClick {
     Key(0x4C);
     System.Threading.Thread.Sleep(20);
     keybd_event(0x11, 0, 2, UIntPtr.Zero);
-    System.Threading.Thread.Sleep(200);
+    System.Threading.Thread.Sleep(Rand.Next(250, 600));
+    lo = Math.Max(30, lo);
+    hi = Math.Max(lo + 1, hi);
     foreach (char ch in url ?? "") {
       if (GetForegroundWindow() != h) return "lost-front";
       Uni(ch);
+      int gap = Rand.Next(lo, hi);
+      if (ch == '.' || ch == '/' || ch == ' ' || ch == '?') gap += Rand.Next(lo, hi * 2);
+      else if (Rand.Next(100) < 6) gap += Rand.Next(hi, hi * 3);
+      System.Threading.Thread.Sleep(gap);
     }
-    System.Threading.Thread.Sleep(150);
+    System.Threading.Thread.Sleep(Rand.Next(250, 700));
     if (GetForegroundWindow() != h) return "lost-front";
     Key(0x2E);
-    System.Threading.Thread.Sleep(60);
+    System.Threading.Thread.Sleep(Rand.Next(80, 220));
     Key(0x0D);
     return "ok";
   }
@@ -219,12 +227,12 @@ public class OsClick {
 "@
 `
 
-function runPs(command) {
+function runPs(command, timeout = 30000) {
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-STA', '-Command', `${PS}\n${command}`],
-      { windowsHide: true, timeout: 30000, encoding: 'utf8' },
+      { windowsHide: true, timeout, encoding: 'utf8' },
       (err, stdout, stderr) => {
         if (err) reject(new Error(String(stderr || err.message || err).trim() || 'os-click'))
         else resolve(String(stdout || '').trim())
@@ -295,13 +303,14 @@ export async function browserPid(context) {
 }
 
 /** 'ok' 또는 실패 이유. */
-export async function osTypeAddress(pid, url) {
+export async function osTypeAddress(pid, url, [lo, hi] = [90, 240]) {
   if (!pid) return 'no-pid'
   if (process.platform !== 'win32') return 'unsupported'
   if (!url) return 'no-url'
   return withOsClick(async () => {
     const safe = String(url).replace(/'/g, "''")
-    return runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}')`)
+    const budget = 15000 + String(url).length * (hi * 1.6 + 80)
+    return runPs(`[OsClick]::TypeAddress(${Math.round(Number(pid) || 0)}, '${safe}', ${Math.round(lo)}, ${Math.round(hi)})`, Math.round(budget))
       .catch((e) => `ps-error ${String(e?.message || e).slice(0, 80)}`)
   })
 }

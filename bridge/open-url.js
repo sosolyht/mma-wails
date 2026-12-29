@@ -28,11 +28,43 @@ async function pidOf(page, pid) {
   return pids.get(context)
 }
 
+const typists = new WeakMap()
+
+export function setAddressTypist(page, persona) {
+  typists.set(page, persona)
+}
+
+/** 사람이 주소창에 치는 모양: 스킴·끝 슬래시를 빼고 한글은 그대로. */
+export function addressText(url) {
+  let text = String(url).replace(/^https:\/\//i, '')
+  if (/^[^/?]+\/$/.test(text)) text = text.slice(0, -1)
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try {
+      const plain = decodeURIComponent(run)
+      return /^[가-힣 ]+$/.test(plain) ? plain : run
+    } catch {
+      return run
+    }
+  })
+}
+
+function addressDelay(page, length) {
+  const p = typists.get(page)
+  let lo = p?.typeDelayMin ?? 90
+  let hi = p?.typeDelayMax ?? 240
+  // 긴 주소는 창을 너무 오래 붙잡지 않게 조금 줄인다.
+  const scale = Math.min(1, 8000 / Math.max(1, length * ((lo + hi) / 2 + 60)))
+  lo = Math.max(40, Math.round(lo * scale))
+  hi = Math.max(lo + 20, Math.round(hi * scale))
+  return [lo, hi]
+}
+
 /** 주소창에 실제 키로 입력해 연다. Playwright page.goto는 쓰지 않는다. */
 export async function openUrl(page, url, timeout = 30000, pid) {
   const want = siteOf(url)
   const target = await pidOf(page, pid)
-  const typed = String(url).replace(/^https:\/\//i, '')
+  const typed = addressText(url)
+  const delay = addressDelay(page, typed.length)
   let reason = 'timeout'
   for (let attempt = 0; attempt < 3; attempt++) {
     let started = false
@@ -49,7 +81,7 @@ export async function openUrl(page, url, timeout = 30000, pid) {
     page.on('framenavigated', onNav)
     try {
       await page.bringToFront().catch(() => {})
-      const sent = await osTypeAddress(target, typed)
+      const sent = await osTypeAddress(target, typed, delay)
       if (sent !== 'ok') {
         reason = sent || 'unknown'
         if (reason === 'no-pid' || reason === 'unsupported') break

@@ -1,7 +1,8 @@
 // Persona-based human-like Playwright actions (ghost-cursor + timing/typos).
 import { createCursor } from 'ghost-cursor-playwright'
-import { openUrl } from './open-url.js'
+import { openUrl, setAddressTypist } from './open-url.js'
 import { readPage } from './page-read.js'
+import { rollPersona } from './persona.js'
 import { revealHandle } from './reveal.js'
 import { touchSwipe, touchTap } from './touch.js'
 
@@ -199,26 +200,7 @@ function mistypeChar(rng, ch) {
   return ch === low ? wrong : wrong.toUpperCase()
 }
 
-export function rollPersona(rng) {
-  const pace = pick(rng, ['slow', 'normal', 'fast'])
-  const paceMul = pace === 'slow' ? 1.35 : pace === 'fast' ? 0.72 : 1
-  return {
-    pace,
-    paceMul,
-    typoRate: 0.02 + rng() * 0.1,
-    thinkMin: Math.round(700 * paceMul),
-    thinkMax: Math.round(3400 * paceMul),
-    scrollStyle: pick(rng, ['flick', 'read', 'skim']),
-    overshootSpread: between(rng, 6, 16),
-    overshootRadius: between(rng, 90, 150),
-    typeDelayMin: Math.round(90 * paceMul),
-    typeDelayMax: Math.round(280 * paceMul),
-    wordPauseMin: Math.round(180 * paceMul),
-    wordPauseMax: Math.round(700 * paceMul),
-    clickHesitate: [Math.round(60 * paceMul), Math.round(420 * paceMul)],
-    arriveBursts: pace === 'fast' ? [1, 2] : pace === 'slow' ? [2, 5] : [1, 4],
-  }
-}
+export { rollPersona }
 
 /**
  * @param {import('playwright-core').Page} page
@@ -227,7 +209,17 @@ export function rollPersona(rng) {
  */
 export async function createHuman(page, rng, signal, opts = {}) {
   const mobile = !!opts.mobile
-  const persona = rollPersona(rng)
+  const persona = opts.persona || rollPersona(rng)
+  setAddressTypist(page, persona)
+  let drift = 1
+  const tempo = () => {
+    drift = Math.min(1.25, Math.max(0.8, drift + (rng() - 0.5) * 0.08))
+    return persona.paceMul * drift
+  }
+  const paced = (a, b) => {
+    const t = tempo()
+    return between(rng, Math.round(a * t), Math.round(b * t))
+  }
   const cursor = await createCursor(page, {
     overshootSpread: persona.overshootSpread,
     overshootRadius: persona.overshootRadius,
@@ -236,26 +228,35 @@ export async function createHuman(page, rng, signal, opts = {}) {
 
   async function think(extraMin, extraMax) {
     checkAbort(signal)
-    const lo = extraMin ?? persona.thinkMin
-    const hi = extraMax ?? persona.thinkMax
-    await sleep(between(rng, lo, hi), signal)
+    if (extraMin === undefined) {
+      tempo()
+      await sleep(Math.round(between(rng, persona.thinkMin, persona.thinkMax) * drift), signal)
+      return
+    }
+    await sleep(paced(extraMin, extraMax ?? extraMin), signal)
   }
 
   async function scroll(bursts) {
     checkAbort(signal)
-    const style = persona.scrollStyle
-    const n = bursts ?? between(rng, style === 'skim' ? 2 : 3, style === 'read' ? 8 : 6)
+    const base = persona.scrollStyle
+    const n = bursts ?? between(rng, base === 'skim' ? 2 : 3, base === 'read' ? 8 : 6)
+    const vp = mobile && n > 0
+      ? page.viewportSize() || await readPage(page, () => ({ width: innerWidth, height: innerHeight })).catch(() => ({ width: 360, height: 640 }))
+      : null
     for (let i = 0; i < n; i++) {
       checkAbort(signal)
-      const up = rng() < (style === 'read' ? 0.22 : 0.14)
+      const style = base === 'mixed' ? pick(rng, ['flick', 'read', 'skim']) : base
+      const up = rng() < persona.scrollUp * (style === 'read' ? 1.4 : 0.8)
       let delta
       if (style === 'flick') delta = up ? -between(rng, 120, 360) : between(rng, 180, 560)
       else if (style === 'skim') delta = up ? -between(rng, 60, 160) : between(rng, 280, 720)
+      else if (style === 'steady') delta = up ? -between(rng, 80, 140) : between(rng, 200, 280)
+      else if (style === 'jumpy') delta = up ? -between(rng, 150, 450) : rng() < 0.5 ? between(rng, 80, 200) : between(rng, 500, 900)
       else delta = up ? -between(rng, 60, 180) : between(rng, 90, 320)
+      delta = Math.round(delta * persona.scrollGain)
       if (mobile) {
-        const vp = page.viewportSize() || { width: 360, height: 640 }
-        const x = vp.width * (0.4 + rng() * 0.2)
-        const y = vp.height * 0.62
+        const x = vp.width * (persona.thumbX + (rng() - 0.5) * 0.12)
+        const y = vp.height * (0.55 + rng() * 0.15)
         const ok = await touchSwipe(page, x, y, delta, signal)
         if (!ok) await touchSwipe(page, x, y, delta, signal)
       } else {
@@ -270,19 +271,19 @@ export async function createHuman(page, rng, signal, opts = {}) {
           ])
         }
       }
-      await sleep(between(rng, Math.round(200 * persona.paceMul), Math.round(950 * persona.paceMul)), signal)
+      await sleep(paced(200, 950), signal)
       if (style === 'read' && rng() < 0.35) {
-        await sleep(between(rng, Math.round(600 * persona.paceMul), Math.round(2000 * persona.paceMul)), signal)
+        await sleep(paced(600, 2000), signal)
       } else if (rng() < 0.18) {
-        await sleep(between(rng, Math.round(400 * persona.paceMul), Math.round(1400 * persona.paceMul)), signal)
+        await sleep(paced(400, 1400), signal)
       }
     }
   }
 
   async function arrive() {
     checkAbort(signal)
-    await think(persona.thinkMin, Math.round(persona.thinkMax * 0.7))
-    if (rng() < 0.55) {
+    await sleep(between(rng, persona.thinkMin, Math.max(persona.thinkMin, Math.round(persona.thinkMax * 0.7))), signal)
+    if (!mobile && rng() < 0.55) {
       await cursor.actions.randomMove(0.3).catch(() => {})
       await think(200, 800)
     }
@@ -366,7 +367,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
       const right = Math.min(box.x + box.width, vp.width - 1)
       const bottom = Math.min(box.y + box.height, vp.height - 1)
       if (right - left < 2 || bottom - top < 2) return false
-      const x = left + (right - left) * (0.32 + rng() * 0.36)
+      const x = left + (right - left) * Math.min(0.8, Math.max(0.2, persona.tapBias + (rng() - 0.5) * 0.3))
       const y = top + (bottom - top) * (0.32 + rng() * 0.36)
       const hittable = await readPage(page, (want) => {
         const n = document.elementFromPoint(want.x, want.y)
@@ -392,6 +393,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
     const run = async () => {
       if (mobile) {
         if (!handle) return false
+        await sleep(between(rng, ...persona.clickHesitate), signal)
         for (let i = 0; i < 3; i++) {
           const tapped = await tapBox()
           if (tapped || await landed()) {
@@ -480,16 +482,27 @@ export async function createHuman(page, rng, signal, opts = {}) {
       await page.keyboard.press('End')
       for (let i = 0; i < current.length + 1; i++) {
         await page.keyboard.press('Backspace')
-        await sleep(between(rng, 40, 140), signal)
+        await sleep(paced(40, 140), signal)
       }
     }
     await think(150, 500)
 
-    const keyDelay = () => between(rng, persona.typeDelayMin, persona.typeDelayMax)
+    let burstLeft = 0
+    const keyDelay = () => {
+      tempo()
+      const base = between(rng, persona.typeDelayMin, persona.typeDelayMax) * drift
+      if (!persona.typeBurst) return Math.round(base)
+      if (burstLeft <= 0) {
+        burstLeft = between(rng, 2, 5)
+        return Math.round(base * 1.8)
+      }
+      burstLeft--
+      return Math.round(base * 0.6)
+    }
     const backspace = async (n) => {
       for (let k = 0; k < n; k++) {
         await page.keyboard.press('Backspace')
-        await sleep(between(rng, 70, 200), signal)
+        await sleep(paced(70, 200), signal)
       }
     }
     for (let i = 0; i < text.length; i++) {
@@ -502,26 +515,26 @@ export async function createHuman(page, rng, signal, opts = {}) {
         await loc.pressSequentially(wrong, { delay: keyDelay() })
         const extra = rng() < 0.3 ? Math.min(text.length - i - 1, 1 + Math.floor(rng() * 2)) : 0
         if (extra) await loc.pressSequentially(text.slice(i + 1, i + 1 + extra), { delay: keyDelay() })
-        await sleep(between(rng, 220, 650), signal)
+        await sleep(paced(220, 650), signal)
         await backspace(1 + extra)
-        await sleep(between(rng, 80, 260), signal)
+        await sleep(paced(80, 260), signal)
         await loc.pressSequentially(text.slice(i, i + 1 + extra), { delay: keyDelay() })
         i += extra
       } else if (ch !== ' ' && roll > 1 - persona.typoRate * 0.35) {
         // 띄어쓰기를 잘못 눌렀다 지움
         await loc.pressSequentially(' ', { delay: keyDelay() })
-        await sleep(between(rng, 150, 450), signal)
+        await sleep(paced(150, 450), signal)
         await backspace(1)
         await loc.pressSequentially(ch, { delay: keyDelay() })
       } else {
         await loc.pressSequentially(ch, { delay: keyDelay() })
       }
-      if (/\s/.test(ch) || rng() < 0.07) {
+      if (/\s/.test(ch) || rng() < persona.pauseRate) {
         await sleep(between(rng, persona.wordPauseMin, persona.wordPauseMax), signal)
       }
     }
     // 다 치고 잠깐 멈춰 다시 읽어 봄
-    if (rng() < 0.4) await sleep(between(rng, 300, 900), signal)
+    if (rng() < persona.rereadRate) await sleep(paced(300, 900), signal)
     await think(200, 900)
   }
 
@@ -531,8 +544,67 @@ export async function createHuman(page, rng, signal, opts = {}) {
     while (Date.now() < end) {
       checkAbort(signal)
       await scroll(between(rng, 1, 3))
-      await sleep(between(rng, Math.round(700 * persona.paceMul), Math.round(2400 * persona.paceMul)), signal)
+      const rest = rng() < persona.idleRate ? paced(2500, 7000) : paced(700, 2400)
+      await sleep(Math.max(0, Math.min(rest, end - Date.now())), signal)
     }
+  }
+
+  const navOpts = { waitUntil: 'domcontentloaded', timeout: 15000 }
+
+  async function historyIndex() {
+    let cdp
+    try {
+      cdp = await page.context().newCDPSession(page)
+      const h = await cdp.send('Page.getNavigationHistory')
+      return { index: h.currentIndex, entries: h.entries.map((e) => e.url) }
+    } catch {
+      return { index: 0, entries: [] }
+    } finally {
+      await cdp?.detach().catch(() => {})
+    }
+  }
+
+  async function reload() {
+    checkAbort(signal)
+    await think(300, 1200)
+    await page.reload(navOpts).catch(() => {})
+    await think(500, 1600)
+    await scroll(between(rng, 1, 2))
+    return 'reload'
+  }
+
+  /** 뒤로 가서 잠깐 보고 다시 앞으로 온다. */
+  async function backAndForth() {
+    checkAbort(signal)
+    const { index, entries } = await historyIndex()
+    const prev = entries[index - 1]
+    if (index < 1 || !prev || isBadPage(prev) || !/^https?:/i.test(prev)) return ''
+    const here = page.url()
+    await page.goBack(navOpts).catch(() => {})
+    if (page.url() === here) return ''
+    await think(600, 2000)
+    await scroll(between(rng, 0, 2))
+    await page.goForward(navOpts).catch(() => {})
+    await think(400, 1400)
+    return 'back-forward'
+  }
+
+  async function forward() {
+    checkAbort(signal)
+    const { index, entries } = await historyIndex()
+    const next = entries[index + 1]
+    if (!next || isBadPage(next)) return ''
+    await think(500, 1800)
+    await page.goForward(navOpts).catch(() => {})
+    await think(400, 1200)
+    return 'forward'
+  }
+
+  /** 가끔 새로고침하거나 뒤로 갔다가 앞으로 온다. */
+  async function fidget() {
+    if (rng() < persona.reloadRate) return reload()
+    if (rng() < persona.historyRate) return backAndForth()
+    return ''
   }
 
   async function bailIfJunk() {
@@ -562,82 +634,112 @@ export async function createHuman(page, rng, signal, opts = {}) {
     }
   }
 
-  async function searchByUrl(engine, query, mobile, note) {
-    let url
-    if (engine === 'google') {
-      url = 'https://www.google.com/search?hl=ko&q=' + encodeURIComponent(query)
-    } else if (engine === 'youtube') {
-      url = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(query)
-    } else {
-      url = mobile
-        ? `https://m.search.naver.com/search.naver?where=m&query=${encodeURIComponent(query)}`
-        : `https://search.naver.com/search.naver?query=${encodeURIComponent(query)}`
+  /** 모바일 네이버 홈은 가짜 검색창을 눌러야 실제 입력창이 나온다. */
+  async function revealSearchBox(box) {
+    const loc = page.locator(box).first()
+    const fake = page.locator('#MM_SEARCH_FAKE').first()
+    const end = Date.now() + 8000
+    while (Date.now() < end) {
+      checkAbort(signal)
+      if (await loc.isVisible().catch(() => false)) return true
+      if (await fake.isVisible().catch(() => false)) {
+        const handle = await fake.elementHandle({ timeout: 2000 }).catch(() => null)
+        if (handle) {
+          await revealHandle(page, handle, mobile, signal)
+          const r = await handle.boundingBox().catch(() => null)
+          if (r) {
+            const x = r.x + r.width * (0.3 + rng() * 0.4)
+            const y = r.y + r.height * (0.35 + rng() * 0.3)
+            if (mobile) await touchTap(page, x, y, signal)
+            else await page.mouse.click(x, y).catch(() => {})
+          }
+          await handle.dispose().catch(() => {})
+        }
+        await loc.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {})
+        continue
+      }
+      await sleep(250, signal)
     }
-    if (!(await safeGoto(url, 30000, note))) return false
-    await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {})
+    return loc.isVisible().catch(() => false)
+  }
+
+  async function typeAndSubmit(engine, box, query) {
+    if (!(await revealSearchBox(box))) return false
+    const before = page.url()
+    await type(box, query)
+    const value = await page.locator(box).first().inputValue().catch(() => '')
+    if (!value.trim()) return false
+    await think(200, 700)
+    await page.keyboard.press('Enter')
+    await page.waitForURL((u) => String(u) !== before, { timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => {})
+    if (page.url() === before) return false
+    await page.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {})
     if (engine === 'google') await dismissGoogleConsent(page)
     if (await bailIfJunk()) return false
-    await scroll(between(rng, 2, 5))
+    await think()
+    await scroll(between(rng, ...persona.searchBursts))
     return true
   }
 
-  async function searchHomeType(engine, query, mobile, note) {
-    let home
-    let box
-    if (engine === 'google') {
-      home = 'https://www.google.com/?hl=ko'
-      box = 'textarea[name="q"], input[name="q"]'
-    } else if (engine === 'youtube') {
-      home = 'https://www.youtube.com/'
-      box = 'input#search, input[name="search_query"]'
-    } else if (mobile) {
-      home = 'https://m.naver.com/'
-      box = '#query, input[name="query"]'
-    } else {
-      home = 'https://www.naver.com/'
-      box = '#query'
-    }
-
-    let here = ''
-    try {
-      const u = new URL(page.url())
-      if (u.pathname === '/' || u.pathname === '') here = u.hostname
-    } catch { /* */ }
-    if (here !== new URL(home).hostname && !(await safeGoto(home, 30000, note))) return false
-    if (engine === 'google') await dismissGoogleConsent(page)
-    if (await bailIfJunk()) return false
-    await arrive()
-
-    try {
-      // 동의 창이 검색창을 가리면 짧게 실패 → URL 검색으로
-      await page.locator(box).first().waitFor({ state: 'visible', timeout: 8000 })
-      await type(box, query)
-      await think(200, 700)
-      await page.keyboard.press('Enter')
-      await page.waitForLoadState('domcontentloaded', { timeout: 20000 }).catch(() => {})
-      if (engine === 'google') await dismissGoogleConsent(page)
-      if (await bailIfJunk()) return false
-      await think()
-      await scroll(between(rng, 2, 6))
-      return true
-    } catch (e) {
-      if (e?.name === 'AbortError') throw e
-      note?.(`검색창 실패 → URL 검색 (${engine})`)
-      return searchByUrl(engine, query, mobile, note)
-    }
-  }
-
   /**
+   * 검색은 검색창에 입력해서만 한다.
    * @param {'naver'|'google'|'youtube'} engine
    */
   async function search(engine, query, { mobile = false, note } = {}) {
     checkAbort(signal)
-    // mostly home+type; rare URL shortcut (still after a think)
-    if (rng() < 0.12) {
-      await think()
-      return searchByUrl(engine, query, mobile, note)
+    let home
+    let box
+    let results
+    if (engine === 'google') {
+      home = 'https://www.google.com/?hl=ko'
+      box = 'textarea[name="q"], input[name="q"]'
+      results = /google\.[a-z.]+\/search/i
+    } else if (engine === 'youtube') {
+      home = 'https://www.youtube.com/'
+      box = 'input#search, input[name="search_query"]'
+      results = /youtube\.com\/results/i
+    } else if (mobile) {
+      home = 'https://m.naver.com/'
+      box = '#query, #nx_query'
+      results = /search\.naver\.com\/search\.naver/i
+    } else {
+      home = 'https://www.naver.com/'
+      box = '#query, #nx_query'
+      results = /search\.naver\.com\/search\.naver/i
     }
-    return searchHomeType(engine, query, mobile, note)
+
+    const attempt = async () => {
+      try {
+        return await typeAndSubmit(engine, box, query)
+      } catch (e) {
+        if (e?.name === 'AbortError') throw e
+        return false
+      }
+    }
+
+    if (results.test(page.url()) && !isBadPage(page.url()) && await page.locator(box).first().isVisible().catch(() => false)) {
+      await think(400, 1400)
+      if (await attempt()) return true
+    }
+
+    for (let i = 0; i < 2; i++) {
+      let here = ''
+      try {
+        const u = new URL(page.url())
+        if (u.pathname === '/' || u.pathname === '') here = u.hostname
+      } catch { /* */ }
+      if (here === new URL(home).hostname) {
+        if (i > 0) await page.reload(navOpts).catch(() => {})
+      } else if (!(await safeGoto(home, 30000, note))) {
+        return false
+      }
+      if (engine === 'google') await dismissGoogleConsent(page)
+      if (await bailIfJunk()) return false
+      if (i === 0) await arrive()
+      if (await attempt()) return true
+      note?.(`검색창 실패${i === 0 ? ' · 다시 시도' : ''} (${engine})`)
+    }
+    return false
   }
 
   return {
@@ -651,6 +753,10 @@ export async function createHuman(page, rng, signal, opts = {}) {
     click,
     type,
     read,
+    reload,
+    backAndForth,
+    forward,
+    fidget,
     bailIfJunk,
     safeGoto,
     search,

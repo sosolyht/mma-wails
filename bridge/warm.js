@@ -1,4 +1,5 @@
 // Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
+import { randomInt } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -27,6 +28,7 @@ import { attachTrafficMeter, fmtMB, installNetErrorLog, isNetFail, netCode, prox
 import { openUrl } from './open-url.js'
 import { osClickHandle } from './os-click.js'
 import { findElement, readPage } from './page-read.js'
+import { describePersona, personaKeyword, personaStay, rollPersona } from './persona.js'
 import { geoNear } from './proxy-probe.js'
 import { touchSwipe, touchTap } from './touch.js'
 
@@ -164,13 +166,37 @@ async function recoverStuckPage(page, note, signal) {
   return restored && pageResponds(page, signal)
 }
 
-function placeVisitList(rng, tabsPresent) {
-  const others = shuffle(rng, tabsPresent.filter((t) => t !== 'home' && t !== 'photo'))
-  const visit = ['home']
-  if (tabsPresent.includes('photo')) visit.push('photo')
-  const extra = tabsPresent.includes('photo') ? between(rng, 0, 3) : between(rng, 1, 4)
-  visit.push(...others.slice(0, extra))
+export function placeVisitList(rng, tabsPresent, persona) {
+  const others = shuffle(rng, tabsPresent.filter((t) => t !== 'home'))
+  const rank = (t) => {
+    const i = persona.tabs.indexOf(t)
+    return (i < 0 ? persona.tabs.length : i) + rng() * 2.5
+  }
+  const ordered = others.map((t) => [t, rank(t)]).sort((a, b) => a[1] - b[1]).map(([t]) => t)
+  const visit = ['home', ...ordered.slice(0, between(rng, ...persona.tabCount))]
+  if (visit.length > 2 && rng() < persona.revisitRate) visit.push(pick(rng, visit.slice(1, -1)))
   return visit
+}
+
+async function fidgetOnPlace(human, rng, gdid, actions, note) {
+  const page = human.page
+  const onPlace = () => (page.url() || '').includes(String(gdid))
+  const roll = rng()
+  let kind = ''
+  if (roll < human.persona.reloadRate) kind = await human.reload()
+  else if (roll < human.persona.reloadRate + human.persona.historyRate) kind = await human.backAndForth()
+  if (!kind) return true
+  actions.push({ do: 'nav', kind, url: page.url() })
+  note?.(`탐색 · ${kind === 'reload' ? '새로고침' : '뒤로 갔다가 앞으로'}`, false)
+  if (!onPlace()) await human.forward()
+  return onPlace()
+}
+
+async function fidgetOn(human, actions, note) {
+  const kind = await human.fidget()
+  if (!kind) return
+  actions.push({ do: 'nav', kind, url: human.page.url() })
+  note?.(`탐색 · ${kind === 'reload' ? '새로고침' : '뒤로 갔다가 앞으로'}`, false)
 }
 
 function stayWindow(stayMin, stayMax, leftMs, slots) {
@@ -1044,6 +1070,7 @@ async function searchEngine(human, engine, query, actions, mobile, note) {
     query,
     ...(engine === 'naver' ? { ui: mobile ? 'mobile' : 'pc' } : {}),
     persona: human.persona.pace,
+    situation: human.persona.situation,
   })
   return true
 }
@@ -1059,20 +1086,21 @@ function usableLinks(links, visited) {
     .filter((h) => !/search\.naver\.com|nid\.naver|m\.search\.naver|help\.pay\.naver|help\.naver|shopping\.naver|smartstore\.naver|msearch\.shopping/i.test(h))
 }
 
-function pickOpenHref(links, visited, rng) {
+function pickOpenHref(links, visited, rng, persona) {
   const all = usableLinks(links, visited)
   const places = all.filter(isPlaceHref)
-  if (places.length && rng() < 0.55) return pick(rng, places.slice(0, 12))
+  if (places.length && rng() < persona.placeRate) return pick(rng, places.slice(0, 12))
   const community = all.filter(isCommunityHref)
-  if (community.length && rng() < 0.6) return pick(rng, community.slice(0, 15))
+  if (community.length && rng() < persona.communityRate) return pick(rng, community.slice(0, 15))
   return all.length ? pick(rng, all.slice(0, 20)) : ''
 }
 
 // 둘러보기: 구글 ~40% · 네이버 ~60%. 유튜브·디시·펨코 클릭 OK(비네이버 트래픽은 직행).
 async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax, mobile, note) {
   const page = human.page
-  const query = pick(rng, randomKeywords())
-  const firstEngine = rng() < 0.4 ? 'google' : 'naver'
+  const persona = human.persona
+  const query = personaKeyword(rng, persona, randomKeywords())
+  const firstEngine = rng() < persona.googleRate ? 'google' : 'naver'
   let landed = await searchEngine(human, firstEngine, query, actions, mobile, note)
   if (!landed) {
     await sleep(between(rng, 2200, 5000), signal)
@@ -1089,17 +1117,40 @@ async function wanderBout(human, rng, signal, actions, visited, stayMin, stayMax
     return
   }
 
-  const opens = between(rng, 1, 3)
+  await fidgetOn(human, actions, note)
+  if (isBadPage(page.url()) || (await human.bailIfJunk())) return
+  const opens = between(rng, ...persona.opens)
+  if (!opens) await human.read(stayMin, Math.max(stayMin, Math.round((stayMin + stayMax) / 2)))
   for (let i = 0; i < opens; i++) {
     checkAbort(signal)
     await human.scroll(between(rng, 1, 3))
-    const href = pickOpenHref(await collectLinks(page), visited, rng)
+    const href = pickOpenHref(await collectLinks(page), visited, rng, persona)
     if (!href) break
-    await openHref(human, href, visited, actions, rng, stayMin, stayMax, note)
+    const opened = await openHref(human, href, visited, actions, rng, stayMin, stayMax, note)
     if (isBadPage(page.url()) || (await human.bailIfJunk())) break
-    if (rng() < 0.45) {
+    if (opened) {
+      await fidgetOn(human, actions, note)
+      if (isBadPage(page.url()) || (await human.bailIfJunk())) break
+    }
+    if (rng() < persona.backRate) {
       await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
       await human.think(400, 1400)
+      if (opened && rng() < persona.forwardRate && (await human.forward())) {
+        actions.push({ do: 'nav', kind: 'forward', url: page.url() })
+        note?.('탐색 · 앞으로', false)
+        await human.read(stayMin, Math.max(stayMin, Math.round((stayMin + stayMax) / 2)))
+        if (isBadPage(page.url()) || (await human.bailIfJunk())) break
+      }
+    }
+  }
+  if (rng() < persona.researchRate) {
+    const again = personaKeyword(rng, persona, randomKeywords())
+    if (again !== query) {
+      const engine = /google\./i.test(page.url()) ? 'google' : 'naver'
+      if (await searchEngine(human, engine, again, actions, mobile, note)) {
+        const href = pickOpenHref(await collectLinks(page), visited, rng, persona)
+        if (href && rng() < 0.7) await openHref(human, href, visited, actions, rng, stayMin, stayMax, note)
+      }
     }
   }
 }
@@ -1119,12 +1170,12 @@ export async function warm(params, api) {
   const minutesMin = warm.minutesMin || 4
   const minutesMax = warm.minutesMax || 9
   const wanderRatio = warm.wanderRatio || 0.45
-  const stayMin = warm.stayMin || 12
-  const stayMax = warm.stayMax || 55
   const targets = (region.targetGdids || []).map(String)
 
-  const seed = (Date.now() ^ (profile.length * 2654435761)) >>> 0
+  const seed = randomInt(0, 2 ** 32)
   const rng = mulberry32(seed)
+  const behavior = rollPersona(rng)
+  const [stayMin, stayMax] = personaStay(behavior, warm.stayMin || 12, warm.stayMax || 55)
   const totalMs = between(rng, minutesMin, minutesMax) * 60 * 1000
   // 목표가 있으면 헌트 최소 시간을 빼 두고 둘러보기. 시계가 목표 진입 전에 끝나지 않게.
   const HUNT_MIN_MS = 150_000
@@ -1132,7 +1183,7 @@ export async function warm(params, api) {
   let wanderMs = Math.floor(totalMs * wanderRatio)
   if (targets.length) {
     const huntNeed = Math.max(HUNT_MIN_MS, Math.floor(totalMs * HUNT_RATIO_MIN))
-    wanderMs = Math.min(wanderMs, Math.max(0, totalMs - huntNeed))
+    wanderMs = Math.floor(Math.min(wanderMs, Math.max(0, totalMs - huntNeed)) * behavior.wanderMul)
   }
   const wanderUntil = Date.now() + wanderMs
   let hardStop = Date.now() + totalMs
@@ -1171,8 +1222,8 @@ export async function warm(params, api) {
   const traffic = await attachTrafficMeter(page)
   installNetErrorLog(page, note, { wasBlocked: () => false })
   // createCursor는 첫 goto 전에
-  const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile' })
-  note(`사람 성격 · ${human.persona.pace} · scroll ${human.persona.scrollStyle}`, false)
+  const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile', persona: behavior })
+  note(`사람 성격 · ${describePersona(behavior)}`, false)
 
   let lastResult = 'done'
   let aborted = false
@@ -1300,7 +1351,7 @@ export async function warm(params, api) {
           break
         }
         const tabsPresent = recovered.tabs
-        const visit = placeVisitList(rng, tabsPresent)
+        const visit = placeVisitList(rng, tabsPresent, human.persona)
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
@@ -1311,6 +1362,7 @@ export async function warm(params, api) {
           if (tab === 'home') {
             tabsVisited.push(tab)
             await human.read(lo, hi)
+            if (!(await fidgetOnPlace(human, rng, hit.gdid, actions, note))) break
             continue
           }
           const sel =
@@ -1417,7 +1469,7 @@ export async function warm(params, api) {
           }
           return [...names]
         })
-        const visit = placeVisitList(rng, tabsPresent)
+        const visit = placeVisitList(rng, tabsPresent, human.persona)
         const tabsVisited = []
         const tabsMissing = []
         for (const tab of visit) {
@@ -1428,6 +1480,7 @@ export async function warm(params, api) {
           if (tab === 'home') {
             tabsVisited.push(tab)
             await human.read(lo, hi)
+            if (!(await fidgetOnPlace(human, rng, hit.gdid, actions, note))) break
             continue
           }
           const sel = `a[data-nlog-area*="${tab}"], a[href*="${tab}"]`
