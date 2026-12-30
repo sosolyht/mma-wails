@@ -1,4 +1,4 @@
-// Cookie-bot: wander → hunt gdid → stop → wipe storage → new persona.
+// Cookie-bot: wander → hunt gdid → stop. Wipe+persona every 6 uses.
 import { randomInt } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import {
   readPersona,
   writePersona,
 } from 'anti-detect-browser'
-import { dirOf, entryOf, proxyOf, readSettings, writeSettings } from './files.js'
+import { dirOf, entryOf, openElsewhere, proxyOf, readSettings, writeSettings } from './files.js'
 import {
   between,
   checkAbort,
@@ -49,6 +49,51 @@ export function wipeBrowserData(profileDir) {
       rmSync(join(def, name), { recursive: true, force: true })
     }
   }
+}
+
+export const MAX_USES = 6
+
+function warmUses(warm) {
+  return Number.isInteger(warm?.uses) ? warm.uses : 0
+}
+
+export async function finishWarmSession({
+  lastResult,
+  warm = {},
+  browserOpen = false,
+  now = Math.floor(Date.now() / 1000),
+  wipe,
+  regen,
+  note,
+}) {
+  const next = { ...warm, uses: warmUses(warm), lastResult }
+  const out = { lastResult, use: next.uses, retired: false, warm: next }
+  if (lastResult !== 'done' && lastResult !== 'skipped') return out
+
+  next.uses += 1
+  out.use = next.uses
+  if (next.uses < MAX_USES) {
+    note?.(`정리 · 브라우저 데이터 유지 (${next.uses}/${MAX_USES})`, false)
+    return out
+  }
+  if (browserOpen) {
+    note?.('정리 · 브라우저가 열려 있어 초기화를 미룸', false)
+    return out
+  }
+  try {
+    await wipe()
+    await regen()
+    next.uses = 0
+    next.reset = 'retired'
+    next.resetAt = now
+    out.retired = true
+    note?.('정리 · 수명 종료 · 쿠키 삭제, 지문 재생성 완료', false)
+  } catch (e) {
+    next.lastResult = 'resetFailed'
+    out.lastResult = 'resetFailed'
+    note?.(`정리 · 지문 재생성 실패 (${e?.message || e})`, true)
+  }
+  return out
 }
 
 async function regenPersona(dir, key, settings) {
@@ -1474,39 +1519,37 @@ export async function warm(params, api) {
     throw e
   }
 
+  let stillOpen = !weStarted
   if (weStarted) {
-    await api.stop({ profile }).catch(() => {})
-  }
-
-  // success only: wipe cookies/storage + new fingerprint
-  if (lastResult === 'done') {
     try {
-      const dir = dirOf(profile)
-      wipeBrowserData(dir)
-      const settings = readSettings(dir)
-      await regenPersona(dir, key, settings)
-      settings.warm = {
-        ...(settings.warm || {}),
-        resetAt: Math.floor(Date.now() / 1000),
-        reset: 'clean+persona+ip',
-      }
-      writeSettings(dir, settings)
-      note('정리 · 쿠키 삭제, 지문 재생성 완료', false)
-    } catch (e) {
-      lastResult = 'resetFailed'
-      actions.push({ do: 'reset', error: String(e?.message || e) })
-      note(`정리 · 지문 재생성 실패 (${e?.message || e})`, true)
+      await api.stop({ profile })
+    } catch {
+      stillOpen = true
     }
   }
+  if (openElsewhere(entry)) stillOpen = true
 
   const endedAt = new Date().toISOString()
   const seconds = Math.max(1, Math.round((Date.now() - Date.parse(startedAt)) / 1000))
   const targetsMissed = targets.filter((t) => !targetsHit.includes(t))
+  let use = 0
+  let retired = false
   try {
     const dir = entry?.dir || dirOf(profile)
     const settings = readSettings(dir)
+    const finished = await finishWarmSession({
+      lastResult,
+      warm: settings.warm || {},
+      browserOpen: stillOpen,
+      wipe: () => wipeBrowserData(dir),
+      regen: () => regenPersona(dir, key, settings),
+      note,
+    })
+    lastResult = finished.lastResult
+    use = finished.use
+    retired = finished.retired
     settings.warm = {
-      ...(settings.warm || {}),
+      ...finished.warm,
       seconds,
       actionCount: actions.length,
       targetsHit: targetsHit.length,
@@ -1527,6 +1570,8 @@ export async function warm(params, api) {
     seconds,
     seed,
     lastResult,
+    use,
+    retired,
     actions,
     targetsHit,
     targetsMissed,

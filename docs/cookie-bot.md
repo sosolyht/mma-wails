@@ -1,7 +1,7 @@
 # 그룹과 쿠키봇 설계
 
-상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · warm 기한 초과·실패 시 프로필 stop · 느린 타자 · 일반 키워드 풀  
-세션 재사용 초안(미구현): `docs/session-reuse.md`. 현재 코드는 `done`으로 끝난 세션마다 브라우저 데이터를 지우고 지문을 재생성한다.  
+상태: **WIP.** — 전체실행 · 작업 모달 · 중지(abort+stop) · warm 기한 초과·실패 시 프로필 stop · 느린 타자 · 일반 키워드 풀 · 세션 6회 재사용  
+세션 재사용: `docs/session-reuse.md`. `done`·`skipped`마다 사용 횟수를 올리고, 6회째 종료 후 브라우저 데이터와 지문을 초기화한다.  
 UI/UX: `docs/cookie-bot-ux.md`
 
 참고 행동 기록:
@@ -153,15 +153,16 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 {
   "warm": {
     "seconds": 420,
-    "visits": 11,
+    "actionCount": 11,
     "targetsHit": 1,
+    "uses": 2,
     "lastAt": 1797292800,
     "lastResult": "done"
   }
 }
 ```
 
-`lastResult`: `done` | `stopped` | `failed`. 목표를 못 찾았어도 시간은 쌓였으면 `done` + `targetsHit: 0`.
+`lastResult`: `done` | `skipped` | `stopped` | `failed` | `resetFailed`. 목표를 못 찾았어도 예외 없이 끝나면 `done` + `targetsHit: 0`. `uses`는 현재 지문으로 사용한 횟수(6이면 종료 후 초기화).
 
 ### 작업 기록 (세션 결과물)
 
@@ -234,7 +235,7 @@ Go는 배치·한도 검사, Node/SDK는 프로필 하나 세션. 요금제 동�
 3. **둘러보기**가 끝날 때까지 §5-A.
 4. 남은 시간 동안 **목표 탐색** §5-B.
 5. 탭 정리, 기록 저장. 봇이 켠 프로필만 끈다.
-6. `done`이면 브라우저 데이터를 지우고 지문을 재생성한다. `skipped`·실패·중지는 데이터를 남긴다. 여러 세션 동안 재사용하는 초안은 `docs/session-reuse.md`.
+6. `done`·`skipped`면 사용 횟수를 올린다. 6회째가 끝나면 브라우저 데이터를 지우고 지문을 재생성한다. 실패·중지와 브라우저가 아직 열려 있으면 데이터를 남긴다. `docs/session-reuse.md`.
 
 ### 5-A. 둘러보기 (구글 ↔ 네이버 ↔ 글) — PC·모바일
 

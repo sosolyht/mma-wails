@@ -58,6 +58,8 @@ type WarmReport struct {
 	Seconds       int              `json:"seconds"`
 	Seed          int64            `json:"seed"`
 	LastResult    string           `json:"lastResult"`
+	Use           int              `json:"use"`
+	Retired       bool             `json:"retired"`
 	Actions       []map[string]any `json:"actions"`
 	TargetsHit    []string         `json:"targetsHit"`
 	TargetsMissed []string         `json:"targetsMissed"`
@@ -775,7 +777,7 @@ func (a *App) proxyDown(detail string) {
 }
 
 // resetWarmProxy는 워밍 성공 후 스마트프록시에서 새 한국 IP를 받아 프로필에 붙인다.
-// 지문 초기화(bridge/warm.js)와 짝으로, 다음 시작부터 다른 출구 IP를 쓴다.
+// 지문·쿠키 수명(6회)과 별개로, 세션마다 출구 IP를 바꾼다.
 func (a *App) resetWarmProxy(ctx context.Context, profile string) {
 	lines, err := a.sp.fetch(ctx, 1, proxyMinutes)
 	if err != nil {
