@@ -70,18 +70,18 @@ export default function Traffic() {
                 </span>
             </header>
             <p className="hint">
-                proxy = 프록시로 나간 양. 상세 URL은 proxy만.
+                프록시로 나간 양을 잽니다. 줄을 누르면 프록시를 많이 쓴 주소가 보입니다.
             </p>
             {error && <p className="error">{error}</p>}
 
             <dl className="facts">
                 <div><dt>기록</dt><dd>{summary.count}개</dd></div>
                 <div><dt>측정</dt><dd>{summary.measured}개</dd></div>
-                <div><dt>proxy</dt><dd className="mono">{mb(summary.proxy)}</dd></div>
-                <div><dt>direct</dt><dd className="mono">{mb(summary.direct)}</dd></div>
-                <div><dt>cache</dt><dd className="mono">{mb(summary.cache)}</dd></div>
+                <div><dt>프록시</dt><dd className="mono">{mb(summary.proxy)}</dd></div>
+                <div><dt>직접</dt><dd className="mono">{mb(summary.direct)}</dd></div>
+                <div><dt>캐시</dt><dd className="mono">{mb(summary.cache)}</dd></div>
             </dl>
-            <p className="hint">세션당 proxy 평균 {summary.measured ? mb(summary.avgProxy) : '-'}</p>
+            <p className="hint">세션당 프록시 평균 {summary.measured ? mb(summary.avgProxy) : '-'}</p>
 
             <ul className="traffic-list">
                 {(rows ?? []).map((r) => {
@@ -94,13 +94,13 @@ export default function Traffic() {
                                     <b>{r.profile || '(이름 없음)'}</b>
                                     <span className="dim">
                                         {r.region || '-'} · {r.lastResult || '-'} · {r.seconds}s
-                                        {(r.cacheHits || 0) > 0 ? ` · cache ${r.cacheHits}hit` : ''}
+                                        {(r.cacheHits || 0) > 0 ? ` · 캐시 ${r.cacheHits}회` : ''}
                                     </span>
                                 </span>
                                 <span className="mono traffic-bytes">
                                     <span>{mb(r.proxyBytes || 0)}</span>
-                                    {(r.directBytes || 0) > 0 && <span className="dim">+{mb(r.directBytes)}d</span>}
-                                    {(r.cacheBytes || 0) > 0 && <span className="dim">+{mb(r.cacheBytes)}c</span>}
+                                    {(r.directBytes || 0) > 0 && <span className="dim">직접 {mb(r.directBytes)}</span>}
+                                    {(r.cacheBytes || 0) > 0 && <span className="dim">캐시 {mb(r.cacheBytes)}</span>}
                                 </span>
                             </button>
                             {expanded && (

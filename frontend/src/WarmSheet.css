@@ -10,14 +10,15 @@
 }
 
 .warm-modal {
-    width: min(640px, 100%);
-    max-height: min(520px, 90%);
+    box-sizing: border-box;
+    width: min(680px, 100%);
+    max-height: min(620px, 100%);
     overflow: auto;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 12px;
     box-shadow: 0 16px 40px rgba(22, 26, 33, 0.18);
-    padding: 14px 16px 16px;
+    padding: 0 16px 16px;
 }
 
 .warm-sheet-head {
@@ -25,7 +26,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: 8px;
+    /* 목록을 내려도 중지·닫기는 남는다 */
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding: 14px 0 10px;
+    background: var(--card);
 }
 
 .warm-sheet-head h2 {
@@ -51,7 +57,7 @@
 
 .warm-badge.stop {
     background: #fff4e5;
-    color: #d97706;
+    color: #92400e;
 }
 
 .warm-badge.ok {
@@ -91,8 +97,8 @@
     border-radius: 999px;
 }
 
-.warm-meta {
-    margin: 0 0 8px;
+.warm-modal .warm-meta {
+    margin: 0 0 10px;
 }
 
 .warm-jobs {
@@ -117,7 +123,12 @@
 
 .warm-rg {
     flex: none;
-    font-size: 10px;
+    max-width: 38%;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
     font-weight: 700;
     color: var(--accent-deep, #0060c7);
     background: var(--chosen, #e7f1ff);
@@ -129,45 +140,45 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex: 1;
     min-width: 0;
 }
 
 .warm-st {
     margin-left: auto;
     flex: none;
+    max-width: 36%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 11px;
     font-weight: 700;
     color: var(--muted);
 }
 
-.warm-st.proxy { color: #8a6d3b; }
+.warm-st.proxy { color: #7a5b22; }
 .warm-st.running,
 .warm-st.wander,
 .warm-st.hunt { color: var(--accent-deep, #0060c7); }
-.warm-st.done { color: var(--ok, #10b981); }
+.warm-st.done { color: var(--ok-deep); }
 .warm-st.failed { color: var(--bad, #ef4444); }
 .warm-st.stopping,
-.warm-st.stopped { color: #d97706; }
+.warm-st.stopped { color: var(--warn); }
 
 @media (max-width: 720px) {
     .warm-jobs { grid-template-columns: 1fr; }
 }
 
+/* 화면 맨 아래 한 줄. 떠 있으면 카드·버튼·알림을 가린다 */
 .warm-dock {
-    position: fixed;
-    z-index: 55;
-    left: 88px;
-    right: auto;
-    bottom: 16px;
+    order: 1;
+    flex: none;
     display: flex;
     align-items: stretch;
     gap: 6px;
-    max-width: min(440px, calc(100vw - 360px));
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    padding: 6px 14px 6px 6px;
+    border-top: 1px solid var(--line);
     background: var(--card);
-    box-shadow: 0 10px 28px rgba(22, 26, 33, 0.18);
 }
 
 .warm-dock.run {
@@ -229,6 +240,7 @@
 }
 
 .warm-check {
+    min-height: 26px;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -386,6 +398,13 @@
 
 .rp-note {
     margin: 8px 0 0;
-    font-size: 11px;
-    color: #d97706;
+    font-size: 12px;
+    color: var(--warn);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rp-state > i,
+    .rp-segs > i.current {
+        animation: none;
+    }
 }

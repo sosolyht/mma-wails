@@ -397,7 +397,7 @@ function App() {
                                      </div>
                                  )}/>
                 </div>
-                <div className="page" hidden={page !== 'regions'}>
+                <div className="page page-flush" hidden={page !== 'regions'}>
                     <Regions profiles={profiles ?? []}/>
                 </div>
 

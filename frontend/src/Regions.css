@@ -1,9 +1,8 @@
 .regions {
-    flex: 1;
-    min-height: 0;
+    height: 100%;
     display: grid;
     grid-template-columns: 220px minmax(260px, 1fr) minmax(300px, 1.15fr);
-    gap: 0;
+    grid-template-rows: minmax(0, 1fr);
     position: relative;
     background: var(--bg);
 }
@@ -28,6 +27,22 @@
     border-bottom: 1px solid var(--line);
 }
 
+.regions-list > header,
+.places-bin > header,
+.regions-edit > header {
+    box-sizing: border-box;
+    min-height: 55px;
+}
+
+.regions-edit > header {
+    min-height: 41px;
+    padding: 0 0 12px;
+}
+
+.regions-edit > header h1 {
+    margin-right: auto;
+}
+
 .regions-list ul,
 .places-bin > ul,
 .places ul {
@@ -35,6 +50,22 @@
     padding: 8px;
     list-style: none;
     overflow: auto;
+}
+
+.places-bin > ul,
+.places ul {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+}
+
+.places-bin > ul {
+    padding: 2px 12px;
+}
+
+.places ul {
+    padding: 0;
+    overflow: visible;
 }
 
 .places-bin {
@@ -52,8 +83,14 @@
 }
 
 .places-bin > ul {
-    flex: 1;
-    min-height: 120px;
+    flex: 1 0 140px;
+    height: 0;
+}
+
+/* 추가·가져오기 칸은 목록이 길어도 늘 아래에 보인다 */
+.places-bin > .places-add {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
 }
 
 .regions-list li button {
@@ -73,7 +110,13 @@
     transition: background 0.15s, color 0.15s;
 }
 
+.regions-list li button .hint {
+    white-space: nowrap;
+}
+
 .regions-list li button strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: inherit;
     font-weight: 600;
 }
@@ -101,7 +144,7 @@
     gap: 12px;
     min-height: 0;
     overflow: auto;
-    padding: 20px 24px 24px;
+    padding: 14px 20px 20px;
 }
 
 .regions-panel {
@@ -128,7 +171,10 @@
 .regions-edit textarea,
 .places-bin input,
 .places-bin textarea {
-    padding: 8px 10px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 10px;
     border: 1px solid var(--field);
     border-radius: 8px;
     background: var(--card);
@@ -148,24 +194,29 @@
 
 .regions-edit textarea,
 .places-bin textarea {
+    line-height: 1.6;
     resize: vertical;
-    font-family: var(--mono, Consolas, monospace);
-    font-size: 12px;
+}
+
+.places-bin textarea {
+    font-family: var(--mono);
+    resize: none;
+}
+
+.regions-edit label .hint,
+.places-bin label .hint,
+.places-head .hint {
+    font-weight: 400;
+    line-height: 1.5;
 }
 
 .regions-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
     gap: 10px;
-    align-items: flex-end;
 }
 
-.regions-row label {
-    min-width: 100px;
-}
-
-.act.danger {
-    color: var(--bad, #ef4444);
+.act.danger:not(:disabled) {
     border-color: #f1b4b4;
 }
 
@@ -209,9 +260,13 @@
 
 .places-add {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 120px auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: 8px;
     align-items: end;
+}
+
+.places-add .act {
+    line-height: 30px;
 }
 
 .places-actions {

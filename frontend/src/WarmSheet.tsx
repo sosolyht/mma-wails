@@ -476,9 +476,9 @@ export default function WarmSheet({target, profiles, regions, concurrencyLimit, 
                         <ul className="warm-jobs">
                             {jobs.filter((j) => !repActive || j.phase !== 'queued').map((j) => (
                                 <li key={j.profile}>
-                                    {j.region && <span className="warm-rg">{j.region}</span>}
-                                    <span className="warm-name">{j.profile}</span>
-                                    <span className={'warm-st ' + j.phase} title={j.phase === 'done' ? j.message : undefined}>{phaseLabel(j.phase, j.message)}</span>
+                                    {j.region && <span className="warm-rg" title={j.region}>{j.region}</span>}
+                                    <span className="warm-name" title={j.profile}>{j.profile}</span>
+                                    <span className={'warm-st ' + j.phase} title={j.message || undefined}>{phaseLabel(j.phase, j.message)}</span>
                                 </li>
                             ))}
                         </ul>

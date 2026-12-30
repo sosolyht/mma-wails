@@ -5,6 +5,8 @@ import Icon from './Icon';
 import {clockTime} from './format';
 import {proxyName} from './managed';
 
+const MENU_HEIGHT = 90; // 시작 메뉴 두 줄과 여백
+
 function Exit({p}: {p: main.Profile}) {
     if (p.linkMode === 'tether') {
         const ip = p.check?.ip;
@@ -30,6 +32,7 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
     onOpen: () => void, onBrowser: () => void, onBot: () => void, onStop: () => void,
 }) {
     const [menu, setMenu] = useState(false);
+    const [up, setUp] = useState(false); // 아래에 자리가 없으면 메뉴를 위로 연다
     const wrap = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -37,9 +40,21 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
         const close = (e: MouseEvent) => {
             if (!wrap.current?.contains(e.target as Node)) setMenu(false);
         };
+        const escape = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
         window.addEventListener('mousedown', close);
-        return () => window.removeEventListener('mousedown', close);
+        window.addEventListener('keydown', escape);
+        return () => {
+            window.removeEventListener('mousedown', close);
+            window.removeEventListener('keydown', escape);
+        };
     }, [menu]);
+
+    const toggleMenu = () => {
+        const button = wrap.current?.getBoundingClientRect();
+        const list = wrap.current?.closest('.cards')?.getBoundingClientRect();
+        setUp(!!button && !!list && list.bottom - button.bottom < MENU_HEIGHT);
+        setMenu((v) => !v);
+    };
 
     const what = busy ? (p.running ? '정지 중' : '시작 중') : p.running ? '정지' : '시작';
 
@@ -78,11 +93,11 @@ export default function Card({p, open, busy, locked, selected, onSelect, onOpen,
                     <>
                         <button className="power" disabled={busy || locked} title={what} aria-label={`${p.name} ${what}`}
                                 aria-busy={busy} aria-expanded={menu} aria-haspopup="menu"
-                                onClick={() => setMenu((v) => !v)}>
+                                onClick={toggleMenu}>
                             <Icon name="play"/>
                         </button>
                         {menu && (
-                            <div className="start-menu" role="menu">
+                            <div className={up ? 'start-menu up' : 'start-menu'} role="menu">
                                 <button type="button" role="menuitem" disabled={busy || locked}
                                         onClick={() => { setMenu(false); onBrowser(); }}>브라우저 열기</button>
                                 <button type="button" role="menuitem" disabled={busy || locked || !p.group}

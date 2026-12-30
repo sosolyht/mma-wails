@@ -284,7 +284,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                     {free.map((p) => (
                         <li key={p.gdid} draggable onDragStart={(e) => onDragStart(e, p.gdid)}
                             className={picked[p.gdid] ? 'on' : ''} onClick={() => toggle(p.gdid)}>
-                            <strong>{labelOf(p)}</strong>
+                            <strong title={labelOf(p)}>{labelOf(p)}</strong>
                             <span className="hint">{p.gdid}</span>
                         </li>
                     ))}
@@ -299,7 +299,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                     <button type="button" className="act" onClick={addManual}>창고에 넣기</button>
                 </div>
                 <label>스마트플레이스 JSON <span className="hint">목록을 붙여 넣으면 등록 중단·숨김은 빼고 창고에만 넣습니다</span>
-                    <textarea rows={5} value={importText} onChange={(e) => setImportText(e.target.value)}/>
+                    <textarea rows={3} value={importText} onChange={(e) => setImportText(e.target.value)}/>
                 </label>
                 <button type="button" className="act" onClick={importPlaces}>JSON 가져오기</button>
             </section>
@@ -307,7 +307,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
             <section className="regions-edit">
                 <header>
                     <h1>{draft.id ? draft.name || '그룹' : '새 그룹'}</h1>
-                    <button type="button" className="act" onClick={save}>저장</button>
+                    <button type="button" className="act start" onClick={save}>저장</button>
                     {draft.id && <button type="button" className="act danger" onClick={() => setAskDelete(true)}>삭제</button>}
                 </header>
 
@@ -333,7 +333,7 @@ export default function Regions({profiles}: {profiles: ProfileLite[]}) {
                             {assigned.map((p) => (
                                 <li key={p.gdid} draggable onDragStart={(e) => onDragStart(e, p.gdid)}
                                     className={picked[p.gdid] ? 'on' : ''} onClick={() => toggle(p.gdid)}>
-                                    <strong>{labelOf(p)}</strong>
+                                    <strong title={labelOf(p)}>{labelOf(p)}</strong>
                                     <span className="hint">{p.gdid}</span>
                                     <button type="button" className="act" onClick={(e) => {
                                         e.stopPropagation();

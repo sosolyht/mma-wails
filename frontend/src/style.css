@@ -22,10 +22,12 @@
     --hover: #f2f5f9;
     --chosen: #e7f1ff;
     --field: #c5ccd7;
-    --accent: #0a84ff;
+    --accent: #0071e3; /* white on it reads at 4.7:1 */
     --accent-deep: #0060c7; /* the accent where it is text */
     --ok: #10b981;
-    --bad: #ef4444;
+    --ok-deep: #066044; /* the same, where it is text */
+    --warn: #b45309;
+    --bad: #dc2626;
     --mono: D2Coding, "Cascadia Mono", Consolas, ui-monospace, monospace;
     color-scheme: light;
 }

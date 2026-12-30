@@ -117,7 +117,7 @@ h2 {
 
 .rail button[aria-current] {
     background: var(--chosen);
-    color: var(--accent);
+    color: var(--accent-deep);
     font-weight: 600;
 }
 
@@ -197,7 +197,7 @@ h2 {
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--hover);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 
@@ -253,7 +253,7 @@ h2 {
     z-index: 5;
     top: calc(100% - 2px);
     right: 14px;
-    left: 0;
+    left: 14px;
     display: grid;
     gap: 10px;
     padding: 14px;
@@ -372,7 +372,7 @@ h2 {
 
 .message {
     margin: 0;
-    padding: 28px 14px 0 0;
+    padding: 28px 14px;
     color: var(--muted);
     line-height: 1.6;
     text-align: center;
@@ -436,6 +436,7 @@ h2 {
 }
 
 .card-device {
+    display: flex;
     padding-top: 1px;
     color: var(--muted);
 }
@@ -538,6 +539,10 @@ button:focus-visible,
 }
 
 .act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     min-width: 56px;
     padding: 0 10px;
     line-height: 26px;
@@ -549,11 +554,19 @@ button:focus-visible,
     color: var(--accent-deep);
 }
 
-.act:disabled,
 .primary:disabled,
 .square:disabled,
 .power:disabled {
-    opacity: 0.5;
+    opacity: 0.6;
+}
+
+/* 흐리게 하지 않고 회색으로: 못 누르는 버튼도 글자는 읽힌다 */
+.act:disabled,
+.act.start:disabled,
+.act.danger:disabled {
+    border-color: var(--line);
+    background: var(--hover);
+    color: #7a8494;
 }
 
 .act.start {
@@ -647,6 +660,12 @@ button:focus-visible,
     border-radius: 10px;
     background: var(--card);
     box-shadow: 0 8px 24px rgb(22 26 33 / 0.12);
+}
+
+/* 목록 맨 아래 카드에서는 위로 연다 */
+.start-menu.up {
+    top: auto;
+    bottom: calc(100% + 6px);
 }
 
 .start-menu button {
@@ -896,6 +915,7 @@ textarea:focus,
 }
 
 .check input {
+    flex: none;
     width: 15px;
     height: 15px;
     margin: 2px 0 0;
@@ -1041,6 +1061,16 @@ textarea:focus,
     padding-top: 14px;
 }
 
+.info-actions .act {
+    flex: 1 1 auto;
+}
+
+/* 네 개면 두 개씩 두 줄 */
+.info-actions:has(> :nth-child(4)) .act {
+    box-sizing: border-box;
+    flex-basis: calc(50% - 3px);
+}
+
 /* ---- proxies and settings ---- */
 
 .page {
@@ -1049,6 +1079,12 @@ textarea:focus,
     overflow-y: auto;
     padding: 20px 24px;
     background: var(--bg);
+}
+
+/* 안에서 단마다 따로 스크롤하는 화면 */
+.page-flush {
+    padding: 0;
+    overflow: hidden;
 }
 
 .sheet {
@@ -1083,14 +1119,14 @@ textarea:focus,
 .sheet .hint {
     margin-top: 14px;
     margin-bottom: 8px;
-    font-size: 11px;
+    line-height: 1.5;
     color: var(--muted);
 }
 
 .sheet textarea {
     flex: 1;
     min-height: 200px;
-    margin-bottom: 4px;
+    margin-bottom: 16px;
     padding: 12px;
     border: 1px solid var(--field);
     border-radius: 8px;
@@ -1113,7 +1149,7 @@ textarea:focus,
 .sheet .note {
     margin-right: auto;
     color: var(--muted);
-    font-size: 11px;
+    overflow-wrap: anywhere;
 }
 
 .settings-sheet {
@@ -1125,6 +1161,13 @@ textarea:focus,
 .settings-sheet > header {
     margin: 0 -20px;
     padding: 16px 20px;
+}
+
+/* 이 시트는 스스로 좌우 여백이 있다 */
+.settings-sheet > .hint,
+.settings-sheet > .error {
+    margin-left: 0;
+    margin-right: 0;
 }
 
 /* 헤더 border-bottom만 쓰고, 첫 줄 이중 선·빈 칸 제거 */
@@ -1155,8 +1198,16 @@ textarea:focus,
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 8px;
-    overflow: auto;
-    max-height: min(60vh, 520px);
+    overflow: hidden;
+}
+
+.traffic-sheet .dim {
+    color: var(--muted);
+}
+
+.traffic-list > li.dim {
+    padding: 28px 12px;
+    text-align: center;
 }
 
 .traffic-list > li {
@@ -1193,6 +1244,12 @@ textarea:focus,
     min-width: 0;
 }
 
+.traffic-main > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .traffic-main b {
     font-weight: 600;
 }
@@ -1209,11 +1266,15 @@ textarea:focus,
 
 .traffic-detail li {
     display: grid;
-    grid-template-columns: 72px 52px 1fr;
+    grid-template-columns: 72px 76px minmax(0, 1fr);
     gap: 8px;
     align-items: baseline;
     padding: 4px 0;
     font-size: 12px;
+}
+
+.traffic-detail li.dim {
+    display: block;
 }
 
 .traffic-detail code {
@@ -1265,6 +1326,7 @@ textarea:focus,
 }
 
 .state {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1288,13 +1350,15 @@ textarea:focus,
 
 .facts {
     display: flex;
+    flex-wrap: wrap;
     margin: 4px 0 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
 }
 
 .facts div {
-    flex: 1;
+    box-sizing: border-box;
+    flex: 1 1 120px;
     padding: 9px 12px;
 }
 
@@ -1349,6 +1413,9 @@ textarea:focus,
 /* ---- toast strip + floating system log ---- */
 
 .toast {
+    order: 2; /* 봇 표시줄(.warm-dock) 아래 */
+    position: relative;
+    z-index: 60; /* 봇 창이 열려 있어도 오류가 어두운 막 위에 보인다 */
     flex: none;
     display: flex;
     align-items: flex-start;
@@ -1373,6 +1440,7 @@ textarea:focus,
 }
 
 .toast button {
+    flex: none;
     border: 0;
     background: none;
     color: inherit;
@@ -1436,7 +1504,7 @@ textarea:focus,
 .log-sheet time,
 .log-sheet .empty {
     flex: none;
-    color: var(--muted);
+    color: #93a0b3; /* 어두운 배경 위 */
 }
 
 .log-sheet .tag {
@@ -1445,7 +1513,7 @@ textarea:focus,
 }
 
 .log-sheet .tag.lv-info {
-    color: var(--accent);
+    color: #5eb0ff;
 }
 
 .log-sheet .tag.lv-good {
@@ -1453,7 +1521,7 @@ textarea:focus,
 }
 
 .log-sheet .tag.lv-bad {
-    color: var(--bad);
+    color: #f87171;
 }
 
 .log-sheet .tag.lv-warn {
@@ -1574,9 +1642,10 @@ textarea:focus,
     color: var(--muted);
 }
 
-.fetch .hint,
+.sheet .fetch .hint,
 .fetch .error {
     flex-basis: 100%;
+    margin: 0;
 }
 
 .setting.keyset {
@@ -1623,13 +1692,12 @@ textarea:focus,
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 8px 0;
-    font-size: 13px;
 }
 
 .quick-region span {
     flex: none;
     min-width: 60px;
+    font-weight: 600;
 }
 
 .quick-region select {
