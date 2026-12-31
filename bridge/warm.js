@@ -17,6 +17,7 @@ import {
   isAdHref,
   isBadPage,
   isJunkHref,
+  isLoginHref,
   mulberry32,
   pageLooksBlocked,
   pick,
@@ -32,6 +33,7 @@ import { osClickHandle } from './os-click.js'
 import { findElement, readPage } from './page-read.js'
 import { describePersona, personaKeyword, personaStay, rollPersona } from './persona.js'
 import { coordsOf, geoNear } from './proxy-probe.js'
+import { browseMobileTab } from './place-browse.js'
 import { touchSwipe, touchTap } from './touch.js'
 
 const WIPE = new Set([
@@ -221,6 +223,32 @@ export function placeVisitList(rng, tabsPresent, persona) {
   const visit = ['home', ...ordered.slice(0, between(rng, ...persona.tabCount))]
   if (visit.length > 2 && rng() < persona.revisitRate) visit.push(pick(rng, visit.slice(1, -1)))
   return visit
+}
+
+/** 방문이 끝나면 그 자리에서 끄거나, 뒤로가기를 여러 번 눌러 나간다. */
+export async function leavePlace(human, rng, signal, actions, note) {
+  if (rng() < 0.42) return 'stay'
+  const page = human.page
+  const want = between(rng, 2, 5)
+  let backs = 0
+  for (let i = 0; i < want; i++) {
+    checkAbort(signal)
+    const before = page.url()
+    await human.think(400, 1400)
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {})
+    await sleep(between(rng, 350, 1100), signal)
+    if (!page.url() || page.url() === before) break
+    if (isBadPage(page.url()) || isLoginHref(page.url())) {
+      await page.goBack({ waitUntil: 'domcontentloaded', timeout: 8000 }).catch(() => {})
+      break
+    }
+    backs += 1
+  }
+  if (backs) {
+    actions?.push({ do: 'leave', kind: 'back', backs, url: page.url() })
+    note?.(`방문 · 뒤로 ${backs}번`, false)
+  }
+  return backs ? 'back' : 'stay'
 }
 
 async function fidgetOnPlace(human, rng, gdid, actions, note) {
@@ -783,7 +811,11 @@ export async function ensurePlaceListOpen(page, signal, mobile) {
 /** m.place 목록은 body.prevent_scroll. 지도 위 스와이프는 목록을 못 내린다. */
 async function scrollPlaceListDown(page, rng, signal, mobile) {
   if (mobile) await ensurePlaceListOpen(page, signal, true)
-  const step = between(rng, 700, 1400)
+  const band = rng()
+  const step = band < 0.25 ? between(rng, 220, 520)
+    : band < 0.55 ? between(rng, 480, 980)
+    : band < 0.82 ? between(rng, 860, 1500)
+    : between(rng, 1300, 2100)
   const before = await placeListScrollTop(page)
   const box = await page
     .locator('#_list_scroll_container')
@@ -1400,7 +1432,7 @@ export async function warm(params, api) {
           const [lo, hi] = stayWindow(stayMin, stayMax, hardStop - Date.now(), slots)
           if (tab === 'home') {
             tabsVisited.push(tab)
-            await human.read(lo, hi)
+            await browseMobileTab(human, rng, 'home', lo, hi, signal)
             if (!(await fidgetOnPlace(human, rng, hit.gdid, actions, note))) break
             continue
           }
@@ -1414,9 +1446,10 @@ export async function warm(params, api) {
             continue
           }
           tabsVisited.push(tab)
-          await human.read(lo, hi)
+          await browseMobileTab(human, rng, tab, lo, hi, signal)
         }
         note(`방문 · ${hit.gdid} 완료 · ${tabNames(tabsVisited)}`, false)
+        await leavePlace(human, rng, signal, actions, note)
         actions.push({
           do: 'place', gdid: hit.gdid, target: missed.includes(hit.gdid), ui: 'mobile',
           entry: home, tabsPresent, tabsVisited, tabsMissing,
@@ -1527,6 +1560,7 @@ export async function warm(params, api) {
           await human.read(lo, hi)
         }
         note(`방문 · ${hit.gdid} 완료 · ${tabNames(tabsVisited)}`, false)
+        await leavePlace(human, rng, signal, actions, note)
         actions.push({
           do: 'place', gdid: hit.gdid, target: true, ui: 'pc',
           entry: entryUrl, tabsPresent, tabsVisited, tabsMissing, query,

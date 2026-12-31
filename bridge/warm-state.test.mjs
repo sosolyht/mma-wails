@@ -91,6 +91,38 @@ test('가려진 업체 정보와 빈 제목은 렌더 확인에서 제외한다'
   assert.equal((await warm.verifyPlaceEntry(page, '123')).ok, false)
 })
 
+test('방문 뒤에는 그대로 두거나 뒤로가기를 여러 번 누른다', { timeout: 20000 }, async () => {
+  const { createRequire } = await import('node:module')
+  const require = createRequire(import.meta.url)
+  const { chromium } = require('playwright-core')
+  const http = await import('node:http')
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(`<p>${req.url}</p>`)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  const browser = await chromium.launch({
+    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true,
+  })
+  const page = await browser.newPage()
+  try {
+    for (const path of ['/list', '/home', '/photo', '/info']) {
+      await page.goto(`http://127.0.0.1:${port}${path}`)
+    }
+    const human = { page, think: async () => {} }
+    assert.equal(await warm.leavePlace(human, () => 0.1, undefined, [], null), 'stay')
+    assert.equal(page.url().endsWith('/info'), true)
+    const kind = await warm.leavePlace(human, () => 0.9, undefined, [], null)
+    assert.equal(kind, 'back')
+    assert.equal(page.url().includes('/info'), false)
+  } finally {
+    await browser.close()
+    server.close()
+  }
+})
+
 test('복구 실패와 탭 미확인은 홈 방문으로 대체하지 않는다', async () => {
   const page = pageStub({ $$eval: async () => [] })
   assert.deepEqual(await warm.mobileTabsAfterRecovery(page, '123', false), { ok: false, reason: 'recovery_failed' })

@@ -291,16 +291,19 @@ export async function createHuman(page, rng, signal, opts = {}) {
       checkAbort(signal)
       const style = base === 'mixed' ? pick(rng, ['flick', 'read', 'skim']) : base
       const up = rng() < persona.scrollUp * (style === 'read' ? 1.4 : 0.8)
+      const roll = rng()
       let delta
-      if (style === 'flick') delta = up ? -between(rng, 120, 360) : between(rng, 180, 560)
-      else if (style === 'skim') delta = up ? -between(rng, 60, 160) : between(rng, 280, 720)
-      else if (style === 'steady') delta = up ? -between(rng, 80, 140) : between(rng, 200, 280)
-      else if (style === 'jumpy') delta = up ? -between(rng, 150, 450) : rng() < 0.5 ? between(rng, 80, 200) : between(rng, 500, 900)
-      else delta = up ? -between(rng, 60, 180) : between(rng, 90, 320)
+      if (style === 'read' || roll < 0.28) delta = between(rng, 48, 180)
+      else if (roll < 0.58) delta = between(rng, 160, 420)
+      else if (roll < 0.84) delta = between(rng, 380, 760)
+      else delta = between(rng, 700, 1180)
+      if (style === 'skim' && rng() < 0.45) delta = Math.max(delta, between(rng, 520, 980))
+      if (style === 'flick' && rng() < 0.35) delta = Math.max(delta, between(rng, 640, 1100))
+      if (up) delta = -Math.round(delta * (0.4 + rng() * 0.45))
       delta = Math.round(delta * persona.scrollGain)
       if (mobile) {
-        const x = vp.width * (persona.thumbX + (rng() - 0.5) * 0.12)
-        const y = vp.height * (0.55 + rng() * 0.15)
+        const x = vp.width * (persona.thumbX + (rng() - 0.5) * 0.22)
+        const y = vp.height * (0.42 + rng() * 0.32)
         const ok = await touchSwipe(page, x, y, delta, signal)
         if (!ok) await touchSwipe(page, x, y, delta, signal)
       } else {

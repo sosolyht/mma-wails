@@ -46,12 +46,12 @@ function ease(t) {
   return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
 }
 
-function finger(x, y, t) {
+function finger(x, y, t, id = 0) {
   const press = 0.35 + 0.45 * Math.sin(Math.PI * t)
   return {
     x,
     y,
-    id: 0,
+    id,
     radiusX: 8 + press * 6,
     radiusY: 10 + press * 7,
     force: 0.25 + press * 0.45,
@@ -140,4 +140,88 @@ export async function touchSwipe(page, x, y, dy, signal, timeoutMs = 4000) {
     run().catch(() => false),
     wait(timeoutMs, signal).then(() => false, () => false),
   ])
+}
+
+async function once(run, signal, timeoutMs) {
+  const first = await Promise.race([
+    run().catch(() => false),
+    wait(timeoutMs, signal).then(() => false, () => false),
+  ])
+  if (first) return true
+  return Promise.race([
+    run().catch(() => false),
+    wait(timeoutMs, signal).then(() => false, () => false),
+  ])
+}
+
+/** 한 손가락을 (x0,y0)에서 (x1,y1)로 끈다. */
+export async function touchDrag(page, x0, y0, x1, y1, signal, timeoutMs = 4000) {
+  const run = async () => {
+    const cdp = await cdpOf(page)
+    const vp = viewOf(page)
+    const ax = clamp(x0, 1, vp.width - 1)
+    const ay = clamp(y0, 1, vp.height - 1)
+    const bx = clamp(x1, 1, vp.width - 1)
+    const by = clamp(y1, 1, vp.height - 1)
+    const dist = Math.hypot(bx - ax, by - ay)
+    const steps = Math.max(12, Math.min(24, Math.round(dist / 14)))
+    const wobble = (Math.random() - 0.5) * 6
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [finger(ax, ay, 0)],
+    })
+    for (let i = 1; i <= steps; i++) {
+      const t = ease(i / steps)
+      const px = clamp(ax + (bx - ax) * t + wobble * Math.sin(Math.PI * t), 1, vp.width - 1)
+      const py = clamp(ay + (by - ay) * t, 1, vp.height - 1)
+      await wait(jitter(12, 22), signal)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [finger(px, py, i / steps)],
+      })
+    }
+    await wait(jitter(16, 40), signal)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    return true
+  }
+  return once(run, signal, timeoutMs)
+}
+
+/** dx가 음수면 손가락이 왼쪽으로 간다. */
+export async function touchSwipeX(page, x, y, dx, signal, timeoutMs = 4000) {
+  const vp = viewOf(page)
+  const x1 = clamp(x + dx, 8, vp.width - 8)
+  return touchDrag(page, x, y, x1, y + (Math.random() - 0.5) * 10, signal, timeoutMs)
+}
+
+/** 두 손가락을 벌리면 확대, 모으면 축소. */
+export async function touchPinch(page, cx, cy, zoomIn, signal, timeoutMs = 4000) {
+  const run = async () => {
+    const cdp = await cdpOf(page)
+    const vp = viewOf(page)
+    const x = clamp(cx, 40, vp.width - 40)
+    const y = clamp(cy, 40, vp.height - 40)
+    const near = 22 + Math.floor(Math.random() * 10)
+    const far = near + 56 + Math.floor(Math.random() * 36)
+    const from = zoomIn ? near : far
+    const to = zoomIn ? far : near
+    const steps = 10 + Math.floor(Math.random() * 5)
+    const pair = (span, t) => [
+      finger(clamp(x - span, 1, vp.width - 1), clamp(y - span * 0.15, 1, vp.height - 1), t, 0),
+      finger(clamp(x + span, 1, vp.width - 1), clamp(y + span * 0.15, 1, vp.height - 1), t, 1),
+    ]
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pair(from, 0) })
+    for (let i = 1; i <= steps; i++) {
+      const t = ease(i / steps)
+      await wait(jitter(16, 28), signal)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: pair(from + (to - from) * t, i / steps),
+      })
+    }
+    await wait(jitter(20, 48), signal)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    return true
+  }
+  return once(run, signal, timeoutMs)
 }

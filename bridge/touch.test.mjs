@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { touchSwipe, touchTap } from './touch.js'
+import { touchPinch, touchSwipe, touchSwipeX, touchTap } from './touch.js'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright-core')
@@ -62,6 +62,25 @@ test('touchSwipe는 컨테이너를 스크롤하지 않고 터치 이동만 한�
   assert.equal(await touchSwipe(fakePage(sent), 40, 300, 800, undefined, 2000), true)
   assert.equal(sent[0].type, 'touchStart')
   assert.ok(sent.some((e) => e.type === 'touchMove'))
+  assert.equal(sent.at(-1).type, 'touchEnd')
+})
+
+test('가로 스와이프는 손가락을 좌우로 옮긴다', async () => {
+  const sent = []
+  assert.equal(await touchSwipeX(fakePage(sent), 280, 360, -180, undefined, 2000), true)
+  const xs = sent.flatMap((e) => (e.touchPoints || []).map((p) => p.x))
+  assert.ok(xs.at(-1) < xs[0] - 80, `x ${xs[0]} → ${xs.at(-1)}`)
+})
+
+test('핀치는 손가락 두 개를 벌리거나 모은다', async () => {
+  const sent = []
+  assert.equal(await touchPinch(fakePage(sent), 180, 360, true, undefined, 2000), true)
+  assert.equal(sent[0].touchPoints.length, 2)
+  assert.deepEqual(sent[0].touchPoints.map((p) => p.id).sort(), [0, 1])
+  const start = Math.abs(sent[0].touchPoints[1].x - sent[0].touchPoints[0].x)
+  const moved = sent.filter((e) => e.type === 'touchMove').at(-1)
+  const end = Math.abs(moved.touchPoints[1].x - moved.touchPoints[0].x)
+  assert.ok(end > start + 20, `span ${start} → ${end}`)
   assert.equal(sent.at(-1).type, 'touchEnd')
 })
 

@@ -72,6 +72,33 @@ test('click counts when the page got the click but Playwright never finishes', a
   })
 })
 
+test('모바일 스크롤 거리는 짧은 것과 긴 것이 섞인다', { timeout: 40000 }, async () => {
+  await withMobilePage('<meta name="viewport" content="width=device-width, initial-scale=1"><div style="height:8000px">본문</div>', async (page) => {
+    const human = await createHuman(page, Math.random, undefined, {
+      mobile: true,
+      persona: {
+        scrollStyle: 'mixed',
+        scrollGain: 1,
+        scrollUp: 0,
+        paceMul: 1,
+        thumbX: 0.5,
+        thinkMin: 8,
+        thinkMax: 12,
+      },
+    })
+    const moves = []
+    for (let i = 0; i < 16; i++) {
+      await page.evaluate(() => window.scrollTo(0, 3000))
+      const before = await page.evaluate(() => window.scrollY)
+      await human.scroll(1)
+      const after = await page.evaluate(() => window.scrollY)
+      moves.push(after - before)
+    }
+    assert.ok(Math.min(...moves) < 160, `min ${Math.min(...moves)}`)
+    assert.ok(Math.max(...moves) > 420, `max ${Math.max(...moves)}`)
+  })
+})
+
 test('scroll finishes when the wheel never returns', { timeout: 8000 }, async () => {
   await withPage(async (page) => {
     await page.setContent('<div style="height:4000px">본문</div>')
