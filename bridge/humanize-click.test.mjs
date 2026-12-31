@@ -162,6 +162,40 @@ test('mobile click fails when the target never received the tap', async () => {
   })
 })
 
+test('mobile human leaves no mousePos on the next page', async () => {
+  await withMobilePage('<p>첫 화면</p>', async (page) => {
+    await createHuman(page, () => 0.5, undefined, { mobile: true })
+    await page.goto('data:text/html,<p>다음 화면</p>')
+    const flags = await page.evaluate(() => ({
+      mousePos: window.mousePos,
+      mouseTarget: window.mouseTarget,
+      hasPos: Object.prototype.hasOwnProperty.call(window, 'mousePos'),
+      hasTarget: Object.prototype.hasOwnProperty.call(window, 'mouseTarget'),
+    }))
+    assert.equal(flags.hasPos, false)
+    assert.equal(flags.hasTarget, false)
+    assert.equal(flags.mousePos, undefined)
+    assert.equal(flags.mouseTarget, undefined)
+  })
+})
+
+test('mobile click fallback stays touch, not mouse', async () => {
+  await withMobilePage(`
+    <button id="tap" style="position:absolute;left:40px;top:200px;width:280px;height:40px">펼쳐서 더보기</button>
+    <script>
+      window.pointers = []
+      document.addEventListener('pointerdown', (e) => { window.pointers.push(e.pointerType) }, true)
+    </script>
+  `, async (page) => {
+    const human = await createHuman(page, () => 0.5, undefined, { mobile: true })
+    page.context().newCDPSession = async () => { throw new Error('no touch') }
+    const ok = await human.click('#tap', { waitForSelector: 1000, noWaitAfter: true, timeoutMs: 12000 })
+    const pointers = await page.evaluate(() => window.pointers)
+    assert.equal(pointers.includes('mouse'), false)
+    assert.equal(ok, false)
+  })
+})
+
 test('mobile click waits until a moving expand button stops', async () => {
   await withMobilePage(`
     <button id="tap" style="position:absolute;left:40px;top:20px;width:280px;height:40px">펼쳐서 더보기</button>

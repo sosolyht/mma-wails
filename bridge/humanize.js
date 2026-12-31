@@ -263,7 +263,7 @@ export async function createHuman(page, rng, signal, opts = {}) {
     const t = tempo()
     return between(rng, Math.round(a * t), Math.round(b * t))
   }
-  const cursor = await createCursor(page, {
+  const cursor = mobile ? null : await createCursor(page, {
     overshootSpread: persona.overshootSpread,
     overshootRadius: persona.overshootRadius,
     debug: false,
@@ -457,7 +457,6 @@ export async function createHuman(page, rng, signal, opts = {}) {
             await sleep(80, signal)
           }
         }
-        if (!stale()) await handle.click({ timeout: Math.min(wait, 4000), noWaitAfter: true }).catch(() => {})
         return landed()
       }
       if (selector && noWaitAfter) {
