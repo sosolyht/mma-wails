@@ -14,12 +14,14 @@ import (
 
 // 서버에 저장된 키·키워드의 이 PC 사본 (%AppData%\mma\config.json).
 // 서버 값이 있으면 그 값을 쓰고, 서버에 닿지 않을 때는 마지막으로 받은 사본을 쓴다.
-// 키워드는 Node 브리지가 읽을 수 있게 keywords.json 으로도 쓴다.
+// 키워드·접미어는 Node 브리지가 읽을 수 있게 keywords.json · suffixes.json 으로도 쓴다.
 type cloudConfig struct {
-	Rev       string   `json:"rev"`
-	Antibrow  string   `json:"antibrow"`
-	Lightning string   `json:"lightning"`
-	Keywords  []string `json:"keywords"`
+	Rev           string   `json:"rev"`
+	Antibrow      string   `json:"antibrow"`
+	Lightning     string   `json:"lightning"`
+	Keywords      []string `json:"keywords"`
+	Suffixes      []string `json:"suffixes"`
+	SuffixesKnown bool     `json:"suffixesKnown"`
 }
 
 var (
@@ -29,6 +31,7 @@ var (
 
 func cloudPath() string    { return filepath.Join(cloudDir(), "config.json") }
 func keywordsPath() string { return filepath.Join(cloudDir(), "keywords.json") }
+func suffixesPath() string { return filepath.Join(cloudDir(), "suffixes.json") }
 
 func loadCloud() cloudConfig {
 	cloudMu.Lock()
@@ -55,6 +58,13 @@ func saveCloudLocked(c cloudConfig) error {
 		return err
 	}
 	if err := writeFileAtomic(keywordsPath(), mustJSON(nonNilStrings(c.Keywords))); err != nil {
+		return err
+	}
+	sx := c.Suffixes
+	if !c.SuffixesKnown {
+		sx = defaultSuffixes()
+	}
+	if err := writeFileAtomic(suffixesPath(), mustJSON(nonNilStrings(sx))); err != nil {
 		return err
 	}
 	return writeFileAtomic(cloudPath(), mustJSON(c))
@@ -106,6 +116,29 @@ func defaultKeywords() []string {
 	return out
 }
 
+func defaultSuffixes() []string {
+	data, err := bridgeFS.ReadFile("bridge/suffixes.js")
+	if err != nil {
+		return nil
+	}
+	text := string(data)
+	start := strings.Index(text, "DEFAULT_SUFFIXES = [")
+	if start < 0 {
+		return nil
+	}
+	text = text[start:]
+	if end := strings.Index(text, "]"); end >= 0 {
+		text = text[:end]
+	}
+	var out []string
+	for _, m := range jsQuoted.FindAllStringSubmatch(text, -1) {
+		if w := strings.TrimSpace(strings.ReplaceAll(m[1], `\'`, `'`)); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 // localKeys 는 이 PC에만 있는 (서버 사본이 아닌) 안티브라우저·프록시 키. 테스트에서 바꾼다.
 var localKeys = func() (antibrow, lightning string) { return loadLocalAPIKey(), loadLocalProxyKey() }
 
@@ -116,6 +149,7 @@ type bootstrapResp struct {
 		Lightning string `json:"lightning"`
 	} `json:"secrets"`
 	Keywords  []string `json:"keywords"`
+	Suffixes  []string `json:"suffixes"`
 	ConfigRev string   `json:"configRev"`
 }
 
@@ -142,7 +176,16 @@ func (a *App) syncCloud(ctx context.Context) error {
 			return nil
 		}
 	}
-	return saveCloud(cloudConfig{Rev: b.ConfigRev, Antibrow: b.Secrets.Antibrow, Lightning: b.Secrets.Lightning, Keywords: b.Keywords})
+	next := cloudConfig{Rev: b.ConfigRev, Antibrow: b.Secrets.Antibrow, Lightning: b.Secrets.Lightning, Keywords: b.Keywords}
+	if b.Suffixes != nil {
+		next.Suffixes = b.Suffixes
+		next.SuffixesKnown = true
+	} else {
+		prev := loadCloud()
+		next.Suffixes = prev.Suffixes
+		next.SuffixesKnown = prev.SuffixesKnown
+	}
+	return saveCloud(next)
 }
 
 // importMissing 은 서버에 없는 값만 올린다 (서버가 이미 가진 값은 /import 가 건드리지 않는다).
@@ -166,6 +209,11 @@ func (a *App) importMissing(ctx context.Context, b bootstrapResp) bool {
 	if len(b.Keywords) == 0 {
 		if kw := defaultKeywords(); len(kw) > 0 {
 			body["keywords"] = kw
+		}
+	}
+	if b.Suffixes != nil && len(b.Suffixes) == 0 {
+		if sx := defaultSuffixes(); len(sx) > 0 {
+			body["suffixes"] = sx
 		}
 	}
 	if len(body) == 0 {
@@ -209,6 +257,29 @@ func effectiveKeywords() []string {
 		return kw
 	}
 	return defaultKeywords()
+}
+
+func effectiveSuffixes() []string {
+	c := loadCloud()
+	if c.SuffixesKnown {
+		return nonNilStrings(c.Suffixes)
+	}
+	return defaultSuffixes()
+}
+
+func (a *App) saveSuffixes(list []string) error {
+	if a.link == nil {
+		c := loadCloud()
+		c.Suffixes = list
+		c.SuffixesKnown = true
+		return saveCloud(c)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := a.link.do(ctx, http.MethodPut, "/suffixes", map[string]any{"suffixes": list}, nil); err != nil {
+		return errServerSave(err)
+	}
+	return a.syncCloud(ctx)
 }
 
 // saveKeywords 는 키워드 목록을 서버에 저장한다 (빈 줄·중복은 서버가 정리한다).

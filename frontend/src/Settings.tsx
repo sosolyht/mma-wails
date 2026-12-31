@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {
-    ApiKeyMasked, GetAutostart, Version, ProxyKeyMasked, SaveRandomKeywords, SetApiKey, SetAutostart,
-    SetProxyKey, SetTetherMode, TetherMode, TetherPhones, WarmRandomKeywords,
+    ApiKeyMasked, GetAutostart, Version, ProxyKeyMasked, SaveRandomKeywords, SaveSuffixes, SetApiKey, SetAutostart,
+    SetProxyKey, SetTetherMode, TetherMode, TetherPhones, WarmRandomKeywords, WarmSuffixes,
 } from '../wailsjs/go/main/App';
 import {main} from '../wailsjs/go/models';
 import {capitalize, dateText} from './format';
@@ -48,6 +48,10 @@ export default function Settings({account, connection, headless, onMode}: {
     const [kwText, setKwText] = useState('');
     const [kwNote, setKwNote] = useState('');
     const [kwBusy, setKwBusy] = useState(false);
+    const [suffixes, setSuffixes] = useState<string[]>([]);
+    const [sxText, setSxText] = useState('');
+    const [sxNote, setSxNote] = useState('');
+    const [sxBusy, setSxBusy] = useState(false);
     const [autostart, setAutostart] = useState(true);
     const [autostartError, setAutostartError] = useState('');
     const [tether, setTether] = useState(false);
@@ -58,6 +62,7 @@ export default function Settings({account, connection, headless, onMode}: {
         ApiKeyMasked().then(setKey).catch(() => {});
         ProxyKeyMasked().then(setProxyKey).catch(() => {});
         WarmRandomKeywords().then((list) => { setKeywords(list ?? []); setKwText((list ?? []).join('\n')); }).catch(() => {});
+        WarmSuffixes().then((list) => { setSuffixes(list ?? []); setSxText((list ?? []).join('\n')); }).catch(() => {});
         GetAutostart().then(setAutostart).catch(() => {});
         TetherMode().then(setTether).catch(() => {});
     }, []);
@@ -98,6 +103,22 @@ export default function Settings({account, connection, headless, onMode}: {
         setKwBusy(false);
     };
     const kwDirty = kwText.split('\n').map((w) => w.trim()).filter(Boolean).join('\n') !== keywords.join('\n');
+    const saveSuffixes = async () => {
+        setSxBusy(true);
+        setSxNote('');
+        try {
+            const list = sxText.split('\n').map((w) => w.trim()).filter(Boolean);
+            await SaveSuffixes(list);
+            const fresh = await WarmSuffixes();
+            setSuffixes(fresh ?? []);
+            setSxText((fresh ?? []).join('\n'));
+            setSxNote('저장했습니다 · 모든 PC에 적용됩니다');
+        } catch (e) {
+            setSxNote(`${e}`);
+        }
+        setSxBusy(false);
+    };
+    const sxDirty = sxText.split('\n').map((w) => w.trim()).filter(Boolean).join('\n') !== suffixes.join('\n');
 
     const toggleAutostart = (on: boolean) => {
         setAutostartError('');
@@ -189,6 +210,23 @@ export default function Settings({account, connection, headless, onMode}: {
                 <div className="key-row end">
                     <button className="act" disabled={!kwDirty || kwBusy} onClick={saveKeywords}>
                         {kwBusy ? '저장 중…' : '키워드 저장'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="setting column">
+                <div>
+                    <h2>검색 접미어</h2>
+                    <p className="hint">
+                        {sxNote || `그룹 검색어 뒤에 붙입니다 · ${suffixes.length}개 · 한 줄에 하나 · 서버에 저장됩니다 · 예: 일산도어락 수리, 일산도어락수리`}
+                    </p>
+                </div>
+                <textarea className="warm-keywords editable" rows={8}
+                          value={sxText} onChange={(e) => setSxText(e.target.value)}
+                          aria-label="검색 접미어 목록"/>
+                <div className="key-row end">
+                    <button className="act" disabled={!sxDirty || sxBusy} onClick={saveSuffixes}>
+                        {sxBusy ? '저장 중…' : '접미어 저장'}
                     </button>
                 </div>
             </div>

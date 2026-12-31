@@ -25,6 +25,7 @@ import {
   sleep,
 } from './humanize.js'
 import { randomKeywords } from './keywords.js'
+import { huntQuery, keywordSuffixes } from './suffixes.js'
 import { attachTrafficMeter, fmtMB, installNetErrorLog, isNetFail, netCode, proxyHost, siteOf } from './net-diag.js'
 import { openUrl } from './open-url.js'
 import { osClickHandle } from './os-click.js'
@@ -722,7 +723,21 @@ async function openMobilePlaceList(human, page, query, note, signal) {
 }
 
 async function placeListScrollTop(page) {
-  return readPage(page, () => document.querySelector('#_list_scroll_container')?.scrollTop ?? 0).catch(() => 0)
+  return readPage(page, () => {
+    const box = document.querySelector('#_list_scroll_container')
+    if (box) return box.scrollTop
+    return window.scrollY || document.documentElement.scrollTop || 0
+  }).catch(() => 0)
+}
+
+export const HUNT_ORGANIC_LIMIT = 100
+
+/** 광고를 뺀 업체가 100곳 안이고 목록이 아직 내려가면 계속 찾는다. */
+export function huntShouldContinue({ organic, limit = HUNT_ORGANIC_LIMIT, scrollMoved, grew, stagnant, round }) {
+  if (organic >= limit) return false
+  if (grew || scrollMoved) return true
+  if (stagnant >= 4 && round >= 4) return false
+  return true
 }
 
 /** 지도 화면이면「목록보기」를 눌러 목록을 연다. */
@@ -808,7 +823,7 @@ function describeTargetInPool(pool, missed) {
 }
 
 /** 같은 목록에서 스크롤·다음페이지로 일반 gdid를 찾을 때까지. */
-async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 24, note, missed = [] } = {}) {
+async function huntListForHit(human, page, collect, pickHit, rng, signal, hardStop, { maxRounds = 80, note, missed = [] } = {}) {
   let pool = []
   let stagnant = 0
   let lastLog = 0
@@ -829,18 +844,21 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
       return { hit: null, pool }
     }
     const before = pool.length
+    const topBefore = await placeListScrollTop(page)
     pool = mergePlaceHits(pool, await collect())
     let hit = pickHit(pool)
     if (hit) return { hit, pool }
-    for (let s = 0; s < between(rng, 1, 2); s++) {
+    let org = pool.filter((h) => !h.ad).length
+    if (org >= HUNT_ORGANIC_LIMIT) break
+    const scrolls = org < HUNT_ORGANIC_LIMIT ? between(rng, 2, 4) : between(rng, 1, 2)
+    for (let s = 0; s < scrolls; s++) {
       await scrollPlaceListDown(page, rng, signal, human.mobile)
     }
     pool = mergePlaceHits(pool, await collect())
     hit = pickHit(pool)
     if (hit) return { hit, pool }
-    if (pool.length <= before) stagnant++
-    else stagnant = 0
-    const org = pool.filter((h) => !h.ad).length
+    org = pool.filter((h) => !h.ad).length
+    if (org >= HUNT_ORGANIC_LIMIT) break
     if (round === 0 || round - lastLog >= 3) {
       lastLog = round
       note?.(`탐색 · 업체 ${org}곳 확인 · ${describeTargetInPool(pool, missed)}`, false)
@@ -850,9 +868,16 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
       stagnant++
       continue
     }
-    if (!advanced && stagnant >= 3 && round >= 4) {
-      break
-    }
+    pool = mergePlaceHits(pool, await collect())
+    hit = pickHit(pool)
+    if (hit) return { hit, pool }
+    const topAfter = await placeListScrollTop(page)
+    const grew = pool.length > before
+    const scrollMoved = advanced || topAfter > topBefore + 8
+    if (!grew && !scrollMoved) stagnant++
+    else stagnant = 0
+    org = pool.filter((h) => !h.ad).length
+    if (!huntShouldContinue({ organic: org, scrollMoved, grew, stagnant, round })) break
   }
   return { hit: null, pool }
 }
@@ -1292,7 +1317,7 @@ export async function warm(params, api) {
     // 목표 gdid 일반 카드만 진입. 목표 없으면 헌트 스킵(다른 업체 랜덤 진입 금지).
     while (Date.now() < hardStop && missed.length > 0) {
       checkAbort(signal)
-      const query = pick(rng, huntKeywords)
+      const query = huntQuery(pick(rng, huntKeywords), keywordSuffixes(), rng)
       if (ui === 'mobile') {
         if (!(await openMobilePlaceList(human, page, query, noteNet, signal))) {
           huntFails++

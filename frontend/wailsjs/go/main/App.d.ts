@@ -93,6 +93,8 @@ export function ResumeProfile(arg1:string):Promise<void>;
 
 export function SavePlace(arg1:string,arg2:string):Promise<void>;
 
+export function SaveSuffixes(arg1:Array<string>):Promise<void>;
+
 export function SaveRandomKeywords(arg1:Array<string>):Promise<void>;
 
 export function SaveRegion(arg1:main.Region):Promise<main.Region>;
@@ -151,4 +153,6 @@ export function Version():Promise<string>;
 export function WarmConcurrency():Promise<number>;
 
 export function WarmRandomKeywords():Promise<Array<string>>;
+
+export function WarmSuffixes():Promise<Array<string>>;
 

@@ -197,3 +197,13 @@ func (a *App) WarmRandomKeywords() ([]string, error) {
 func (a *App) SaveRandomKeywords(list []string) error {
 	return a.log.failed("", "랜덤 키워드 저장", a.saveKeywords(list))
 }
+
+// WarmSuffixes 는 그룹 검색어 뒤에 붙이는 말 (서버 사본, 없으면 앱 기본값).
+func (a *App) WarmSuffixes() ([]string, error) {
+	return effectiveSuffixes(), nil
+}
+
+// SaveSuffixes 는 접미어를 서버에 저장한다. 다른 PC도 곧 받아 간다.
+func (a *App) SaveSuffixes(list []string) error {
+	return a.log.failed("", "접미어 저장", a.saveSuffixes(list))
+}

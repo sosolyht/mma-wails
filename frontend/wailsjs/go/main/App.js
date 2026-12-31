@@ -186,6 +186,10 @@ export function SaveRandomKeywords(arg1) {
   return window['go']['main']['App']['SaveRandomKeywords'](arg1);
 }
 
+export function SaveSuffixes(arg1) {
+  return window['go']['main']['App']['SaveSuffixes'](arg1);
+}
+
 export function SaveRegion(arg1) {
   return window['go']['main']['App']['SaveRegion'](arg1);
 }
@@ -296,5 +300,9 @@ export function WarmConcurrency() {
 
 export function WarmRandomKeywords() {
   return window['go']['main']['App']['WarmRandomKeywords']();
+}
+
+export function WarmSuffixes() {
+  return window['go']['main']['App']['WarmSuffixes']();
 }
 

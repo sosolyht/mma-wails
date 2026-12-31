@@ -24,6 +24,18 @@ func useCloudDir(t *testing.T) string {
 	return dir
 }
 
+func TestDefaultSuffixesOnlyReadsTheArray(t *testing.T) {
+	sx := defaultSuffixes()
+	if len(sx) < 20 {
+		t.Fatalf("too few: %d", len(sx))
+	}
+	for _, w := range sx {
+		if strings.Contains(w, "node:") || w == "" {
+			t.Fatalf("bad suffix %q", w)
+		}
+	}
+}
+
 func TestDefaultKeywordsOnlyReadsTheArray(t *testing.T) {
 	kw := defaultKeywords()
 	if len(kw) < 30 {
@@ -60,6 +72,7 @@ type fakeServer struct {
 	mu       sync.Mutex
 	antibrow string
 	keywords []string
+	suffixes []string
 	imports  int
 	register int
 	auth     []string
@@ -76,14 +89,20 @@ func (f *fakeServer) handler() http.Handler {
 			f.auth = append(f.auth, r.Header.Get("Authorization"))
 			_, _ = w.Write([]byte(`{"token":"tok","status":"approved"}`))
 		case r.URL.Path == "/bootstrap":
+			sx := f.suffixes
+			if sx == nil {
+				sx = []string{}
+			}
 			out := map[string]any{"status": "approved", "configRev": "rev-" + f.antibrow,
-				"secrets": map[string]string{"antibrow": f.antibrow, "lightning": ""}, "keywords": append([]string{}, f.keywords...)}
+				"secrets": map[string]string{"antibrow": f.antibrow, "lightning": ""}, "keywords": append([]string{}, f.keywords...),
+				"suffixes": append([]string{}, sx...)}
 			_ = json.NewEncoder(w).Encode(out)
 		case r.URL.Path == "/import":
 			f.imports++
 			var in struct {
 				Secrets  map[string]string `json:"secrets"`
 				Keywords []string          `json:"keywords"`
+				Suffixes []string          `json:"suffixes"`
 			}
 			_ = json.Unmarshal(body, &in)
 			if f.antibrow == "" {
@@ -91,6 +110,9 @@ func (f *fakeServer) handler() http.Handler {
 			}
 			if len(f.keywords) == 0 {
 				f.keywords = in.Keywords
+			}
+			if len(f.suffixes) == 0 {
+				f.suffixes = in.Suffixes
 			}
 			_, _ = w.Write([]byte(`{}`))
 		case r.URL.Path == "/secrets/antibrow" && r.Method == http.MethodPut:
@@ -102,6 +124,11 @@ func (f *fakeServer) handler() http.Handler {
 			var in struct{ Keywords []string }
 			_ = json.Unmarshal(body, &in)
 			f.keywords = in.Keywords
+			w.WriteHeader(204)
+		case r.URL.Path == "/suffixes" && r.Method == http.MethodPut:
+			var in struct{ Suffixes []string }
+			_ = json.Unmarshal(body, &in)
+			f.suffixes = in.Suffixes
 			w.WriteHeader(204)
 		default:
 			w.WriteHeader(404)
@@ -128,8 +155,8 @@ func TestSyncUploadsLocalWhenServerEmpty(t *testing.T) {
 	if err := a.syncCloud(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if f.imports != 1 || f.antibrow != "local-key" || len(f.keywords) < 30 {
-		t.Fatalf("imports=%d antibrow=%q kw=%d", f.imports, f.antibrow, len(f.keywords))
+	if f.imports != 1 || f.antibrow != "local-key" || len(f.keywords) < 30 || len(f.suffixes) < 5 {
+		t.Fatalf("imports=%d antibrow=%q kw=%d sx=%d", f.imports, f.antibrow, len(f.keywords), len(f.suffixes))
 	}
 	if c := loadCloud(); c.Antibrow != "local-key" || len(c.Keywords) != len(f.keywords) || c.Rev == "" {
 		t.Fatalf("%+v", c)
@@ -143,7 +170,7 @@ func TestSyncUploadsLocalWhenServerEmpty(t *testing.T) {
 func TestSyncServerWins(t *testing.T) {
 	useCloudDir(t)
 	t.Setenv("TEST_LOCAL_ANTIBROW", "local-key")
-	f := &fakeServer{antibrow: "server-key", keywords: []string{"서버키워드"}}
+	f := &fakeServer{antibrow: "server-key", keywords: []string{"서버키워드"}, suffixes: []string{"서버접미"}}
 	a, stop := newCloudApp(t, f)
 	defer stop()
 	if err := a.syncCloud(context.Background()); err != nil {
@@ -158,12 +185,15 @@ func TestSyncServerWins(t *testing.T) {
 	if kw := effectiveKeywords(); len(kw) != 1 || kw[0] != "서버키워드" {
 		t.Fatalf("%v", kw)
 	}
+	if sx := effectiveSuffixes(); len(sx) != 1 || sx[0] != "서버접미" {
+		t.Fatalf("%v", sx)
+	}
 }
 
 // 설정에서 바꾸면 서버에 저장되고 곧바로 쓴다.
 func TestPushSecretAndSaveKeywords(t *testing.T) {
 	useCloudDir(t)
-	f := &fakeServer{antibrow: "old", keywords: []string{"x"}}
+	f := &fakeServer{antibrow: "old", keywords: []string{"x"}, suffixes: []string{"수리"}}
 	a, stop := newCloudApp(t, f)
 	defer stop()
 	if err := a.syncCloud(context.Background()); err != nil {
@@ -180,6 +210,12 @@ func TestPushSecretAndSaveKeywords(t *testing.T) {
 	}
 	if len(f.keywords) != 2 || len(effectiveKeywords()) != 2 {
 		t.Fatalf("server=%v local=%v", f.keywords, effectiveKeywords())
+	}
+	if err := a.saveSuffixes([]string{"출장", "24시간"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.suffixes) != 2 || len(effectiveSuffixes()) != 2 {
+		t.Fatalf("server=%v local=%v", f.suffixes, effectiveSuffixes())
 	}
 }
 
