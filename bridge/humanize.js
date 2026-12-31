@@ -5,6 +5,7 @@ import { openUrl } from './open-url.js'
 import { readPage } from './page-read.js'
 import { rollPersona } from './persona.js'
 import { revealHandle } from './reveal.js'
+import { typeHangul } from './hangul.js'
 import { touchSwipe, touchTap } from './touch.js'
 
 export function abortErr() {
@@ -562,6 +563,14 @@ export async function createHuman(page, rng, signal, opts = {}) {
         await sleep(paced(70, 200), signal)
       }
     }
+    const typeChunk = async (chunk) => {
+      for (const piece of chunk) {
+        const delay = keyDelay()
+        if (!(await typeHangul(page, piece, delay, (ms) => sleep(ms, signal)))) {
+          await loc.pressSequentially(piece, { delay })
+        }
+      }
+    }
     for (let i = 0; i < text.length; i++) {
       checkAbort(signal)
       const ch = text[i]
@@ -569,22 +578,22 @@ export async function createHuman(page, rng, signal, opts = {}) {
       const wrong = /[a-zA-Z]/.test(ch) ? mistypeChar(rng, ch) : mistypeHangul(rng, ch)
       if (wrong && roll < persona.typoRate) {
         // 틀리게 치고 → 바로 알아채 지우기, 또는 한두 글자 더 치고 나서 알아채 같이 지우기
-        await loc.pressSequentially(wrong, { delay: keyDelay() })
+        await typeChunk(wrong)
         const extra = rng() < 0.3 ? Math.min(text.length - i - 1, 1 + Math.floor(rng() * 2)) : 0
-        if (extra) await loc.pressSequentially(text.slice(i + 1, i + 1 + extra), { delay: keyDelay() })
+        if (extra) await typeChunk(text.slice(i + 1, i + 1 + extra))
         await sleep(paced(220, 650), signal)
         await backspace(1 + extra)
         await sleep(paced(80, 260), signal)
-        await loc.pressSequentially(text.slice(i, i + 1 + extra), { delay: keyDelay() })
+        await typeChunk(text.slice(i, i + 1 + extra))
         i += extra
       } else if (ch !== ' ' && roll > 1 - persona.typoRate * 0.35) {
         // 띄어쓰기를 잘못 눌렀다 지움
-        await loc.pressSequentially(' ', { delay: keyDelay() })
+        await typeChunk(' ')
         await sleep(paced(150, 450), signal)
         await backspace(1)
-        await loc.pressSequentially(ch, { delay: keyDelay() })
+        await typeChunk(ch)
       } else {
-        await loc.pressSequentially(ch, { delay: keyDelay() })
+        await typeChunk(ch)
       }
       if (/\s/.test(ch) || rng() < persona.pauseRate) {
         await sleep(between(rng, persona.wordPauseMin, persona.wordPauseMax), signal)

@@ -32,6 +32,31 @@ test('touchTap은 start 다음 end를 보낸다', async () => {
   assert.equal(sent.some((e) => e.method !== 'Input.dispatchTouchEvent'), false)
 })
 
+test('touchTap 움직임은 탭마다 횟수와 거리가 달라진다', async () => {
+  const moveCounts = new Set()
+  const distances = []
+  for (let i = 0; i < 48; i++) {
+    const sent = []
+    assert.equal(await touchTap(fakePage(sent), 40, 80, undefined, 2000), true)
+    assert.equal(sent[0].type, 'touchStart')
+    assert.equal(sent.at(-1).type, 'touchEnd')
+    const moves = sent.filter((e) => e.type === 'touchMove')
+    moveCounts.add(moves.length)
+    const start = sent[0].touchPoints[0]
+    for (const move of moves) {
+      const p = move.touchPoints[0]
+      const dist = Math.hypot(p.x - start.x, p.y - start.y)
+      assert.ok(dist > 0 && dist <= 3.5, `tap drift ${dist}`)
+      distances.push(dist)
+    }
+  }
+  assert.ok(moveCounts.has(0), '가끔은 거의 안 움직인다')
+  assert.ok(moveCounts.has(1), '가끔은 한 번 움직인다')
+  assert.ok(moveCounts.has(2), '가끔은 두 번 움직인다')
+  assert.ok(distances.some((d) => d < 1), '1픽셀 미만 이동이 있다')
+  assert.ok(distances.some((d) => d > 2), '2픽셀 넘는 이동이 있다')
+})
+
 test('touchSwipe는 컨테이너를 스크롤하지 않고 터치 이동만 한다', async () => {
   const sent = []
   assert.equal(await touchSwipe(fakePage(sent), 40, 300, 800, undefined, 2000), true)

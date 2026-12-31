@@ -62,11 +62,28 @@ function finger(x, y, t) {
 export async function touchTap(page, x, y, signal, timeoutMs = 2500) {
   const run = async () => {
     const cdp = await cdpOf(page)
+    const vp = viewOf(page)
+    const x0 = clamp(x, 1, vp.width - 1)
+    const y0 = clamp(y, 1, vp.height - 1)
+    const roll = Math.random()
+    const steps = roll < 0.22 ? 0 : roll < 0.72 ? 1 : 2
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
-      touchPoints: [finger(x, y, 0.2)],
+      touchPoints: [finger(x0, y0, 0.15 + Math.random() * 0.2)],
     })
-    await wait(jitter(45, 110), signal)
+    await wait(jitter(12, 58), signal)
+    for (let i = 0; i < steps; i++) {
+      const dist = 0.35 + Math.random() * 2.85
+      const ang = Math.random() * Math.PI * 2
+      const px = clamp(x0 + Math.cos(ang) * dist, 1, vp.width - 1)
+      const py = clamp(y0 + Math.sin(ang) * dist, 1, vp.height - 1)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [finger(px, py, 0.35 + Math.random() * 0.4)],
+      })
+      await wait(jitter(8, 46), signal)
+    }
+    await wait(jitter(16, 78), signal)
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
       touchPoints: [],
