@@ -20,3 +20,9 @@ test('목록이 더 안 내려가고 새 업체도 없으면 그만 찾는다', 
     organic: 50, scrollMoved: false, grew: false, stagnant: 4, round: 6,
   }), false)
 })
+
+test('목록 끝에서 새 업체가 없으면 스크롤이 조금 움직여도 그만 찾는다', () => {
+  assert.equal(huntShouldContinue({
+    organic: 53, scrollMoved: true, grew: false, stagnant: 0, round: 3, atEnd: true,
+  }), false)
+})

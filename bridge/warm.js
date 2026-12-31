@@ -777,12 +777,25 @@ async function placeListScrollTop(page) {
 
 export const HUNT_ORGANIC_LIMIT = 100
 
-/** 광고를 뺀 업체가 100곳 안이고 목록이 아직 내려가면 계속 찾는다. */
-export function huntShouldContinue({ organic, limit = HUNT_ORGANIC_LIMIT, scrollMoved, grew, stagnant, round }) {
+/** 광고를 뺀 업체가 100곳 안이고 목록이 아직 내려가면 계속 찾는다. 목록 끝에서 새 업체가 없으면 멈춘다. */
+export function huntShouldContinue({ organic, limit = HUNT_ORGANIC_LIMIT, scrollMoved, grew, stagnant, round, atEnd }) {
   if (organic >= limit) return false
-  if (grew || scrollMoved) return true
+  if (grew) return true
+  if (atEnd) return false
+  if (scrollMoved) return true
   if (stagnant >= 4 && round >= 4) return false
   return true
+}
+
+async function placeListAtEnd(page) {
+  return readPage(page, () => {
+    const box = document.querySelector('#_list_scroll_container')
+    if (box && box.scrollHeight > box.clientHeight + 8) {
+      return box.scrollTop + box.clientHeight >= box.scrollHeight - 36
+    }
+    const root = document.scrollingElement || document.documentElement
+    return root.scrollTop + window.innerHeight >= root.scrollHeight - 36
+  }).catch(() => false)
 }
 
 /** 지도 화면이면「목록보기」를 눌러 목록을 연다. */
@@ -847,7 +860,7 @@ async function scrollPlaceListDown(page, rng, signal, mobile) {
       }
     }
   }
-  if (mobile && (await placeListScrollTop(page)) <= before && box) {
+  if (mobile && (await placeListScrollTop(page)) <= before && box && !(await placeListAtEnd(page))) {
     const x = box.x + box.width / 2
     const y = box.y + Math.min(box.height * 0.72, box.height - 24)
     await touchSwipe(page, x, y, step, signal)
@@ -921,12 +934,21 @@ async function huntListForHit(human, page, collect, pickHit, rng, signal, hardSt
     hit = pickHit(pool)
     if (hit) return { hit, pool }
     const topAfter = await placeListScrollTop(page)
-    const grew = pool.length > before
+    let grew = pool.length > before
+    if (!grew) {
+      await sleep(500, signal)
+      pool = mergePlaceHits(pool, await collect())
+      hit = pickHit(pool)
+      if (hit) return { hit, pool }
+      grew = pool.length > before
+    }
+    const atEnd = await placeListAtEnd(page)
     const scrollMoved = advanced || topAfter > topBefore + 8
     if (!grew && !scrollMoved) stagnant++
     else stagnant = 0
     org = pool.filter((h) => !h.ad).length
-    if (!huntShouldContinue({ organic: org, scrollMoved, grew, stagnant, round })) break
+    if (atEnd && !grew) note?.(`탐색 · 목록 끝 · 업체 ${org}곳`, false)
+    if (!huntShouldContinue({ organic: org, scrollMoved, grew, stagnant, round, atEnd })) break
   }
   return { hit: null, pool }
 }
@@ -1355,6 +1377,7 @@ export async function warm(params, api) {
       note(`방문 · ${gdid} 중단 (${SKIP_REASONS[reason] || reason})`, false)
     }
     let huntFails = 0
+    const usedQueries = new Set()
     if (targets.length && missed.length) {
       const left = hardStop - Date.now()
       const need = Math.max(HUNT_MIN_MS, 90_000)
@@ -1366,7 +1389,11 @@ export async function warm(params, api) {
     // 목표 gdid 일반 카드만 진입. 목표 없으면 헌트 스킵(다른 업체 랜덤 진입 금지).
     while (Date.now() < hardStop && missed.length > 0) {
       checkAbort(signal)
-      const query = huntQuery(pick(rng, huntKeywords), keywordSuffixes(), rng)
+      let query = huntQuery(pick(rng, huntKeywords), keywordSuffixes(), rng)
+      for (let n = 0; n < 8 && usedQueries.has(query); n++) {
+        query = huntQuery(pick(rng, huntKeywords), keywordSuffixes(), rng)
+      }
+      usedQueries.add(query)
       if (ui === 'mobile') {
         if (!(await openMobilePlaceList(human, page, query, noteNet, signal))) {
           huntFails++
