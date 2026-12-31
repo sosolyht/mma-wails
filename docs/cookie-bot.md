@@ -392,7 +392,7 @@ StopWarmup()
 - 블로그·카페 모바일/PC URL.
 - PC `#place-main-section-root` / `map.naver.com` vs 모바일 `m.place.naver.com`.
 - 업체마다 다른 탭 집합 — 없는 탭 클릭 금지, `tabsPresent` 기준.
-- iframe·새 탭 전환.
+- iframe·새 탭 전환. 작업 중 새 탭이 열리면 닫고 원래 탭으로 돌아간다.
 - 목표 gdid가 1페이지에 없을 때 스크롤·키워드 변경.
 - 작업 기록 JSON이 나중에 화면·서버에서 읽기 좋은지.
 - 프록시 지역과 검색 지역 키워드 불일치 시 카드에 프록시 도시 표시.

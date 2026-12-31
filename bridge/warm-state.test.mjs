@@ -91,6 +91,29 @@ test('가려진 업체 정보와 빈 제목은 렌더 확인에서 제외한다'
   assert.equal((await warm.verifyPlaceEntry(page, '123')).ok, false)
 })
 
+test('새 탭이 열리면 닫고 원래 탭에 남는다', { timeout: 20000 }, async () => {
+  const { createRequire } = await import('node:module')
+  const require = createRequire(import.meta.url)
+  const { chromium } = require('playwright-core')
+  const browser = await chromium.launch({
+    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true,
+  })
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  await page.setContent('<button id="go" onclick="window.open(\'about:blank\')">열기</button>')
+  warm.watchExtraTabs(ctx, page, null)
+  try {
+    await page.click('#go')
+    await page.waitForTimeout(600)
+    assert.equal(ctx.pages().length, 1)
+    assert.equal(ctx.pages()[0], page)
+    assert.equal(page.isClosed(), false)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('방문 뒤에는 그대로 두거나 뒤로가기를 여러 번 누른다', { timeout: 20000 }, async () => {
   const { createRequire } = await import('node:module')
   const require = createRequire(import.meta.url)

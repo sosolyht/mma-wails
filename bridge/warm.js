@@ -767,6 +767,22 @@ async function openMobilePlaceList(human, page, query, note, signal) {
   return (await enter()) || fail('빈 목록')
 }
 
+/** 작업 탭 말고 새로 열린 탭은 닫고, 원래 탭으로 돌아간다. */
+export function watchExtraTabs(context, page, note) {
+  const drop = async (extra) => {
+    if (!extra || extra === page || extra.isClosed?.()) return
+    await extra.close().catch(() => {})
+    if (!page.isClosed?.()) await page.bringToFront().catch(() => {})
+    note?.('탭 · 새 탭을 닫고 원래 탭으로 돌아감', false)
+  }
+  for (const extra of context.pages()) {
+    if (extra !== page) drop(extra)
+  }
+  const onPage = (extra) => { drop(extra) }
+  context.on('page', onPage)
+  return () => context.off('page', onPage)
+}
+
 async function placeListScrollTop(page) {
   return readPage(page, () => {
     const box = document.querySelector('#_list_scroll_container')
@@ -1320,6 +1336,7 @@ export async function warm(params, api) {
   if (!(await allowLocation(context, geo, rng))) note('연결 · 위치 좌표를 찾지 못해 위치 권한 없이 진행', false)
   // 기존 탭 재사용 — 새 탭으로 시작하지 않음
   const page = context.pages()[0] || (await context.newPage())
+  watchExtraTabs(context, page, note)
   const traffic = await attachTrafficMeter(page)
   // createCursor는 첫 goto 전에
   const human = await createHuman(page, rng, signal, { mobile: ui === 'mobile', persona: behavior })
