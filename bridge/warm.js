@@ -462,22 +462,39 @@ async function clickPlaceFromList(human, page, gdid, note, pid) {
   let ok = false
   if (pid && !human.mobile) {
     ok = await osClickHandle(page, el, pid)
-    
   }
   if (!ok) {
     try {
-      ok = await human.click(el, { waitForSelector: 8000 })
+      ok = await human.click(el, { waitForSelector: 8000, timeoutMs: 30000 })
     } catch (error) {
       await el.dispose().catch(() => {})
       return checkFailure(error, 'click_failed')
     }
   }
+  if (!ok && urlIsPlaceHome(page.url(), gdid)) ok = true
+  const why = ok ? '' : await clickFailWhy(page, el)
   await el.dispose().catch(() => {})
   if (!ok) {
-    note?.(`방문 · ${gdid} 클릭 실패`, true)
+    note?.(`방문 · ${gdid} 클릭 실패 · ${why}`, true)
     return { ok: false, reason: 'click_failed' }
   }
   return verifyPlaceEntry(page, gdid)
+}
+
+async function clickFailWhy(page, el) {
+  const box = await el.boundingBox().catch(() => null)
+  if (!box || box.width < 2 || box.height < 2) return '링크 위치 없음'
+  const vp = page.viewportSize() || { width: 360, height: 740 }
+  const visible = Math.min(box.y + box.height, vp.height) - Math.max(box.y, 0)
+  if (visible < 8) return '화면 밖'
+  const hit = await readPage(page, (b) => {
+    const x = Math.min(innerWidth - 2, Math.max(2, b.x + Math.min(24, b.width / 2)))
+    const y = Math.min(innerHeight - 2, Math.max(2, b.y + b.height / 2))
+    const n = document.elementFromPoint(x, y)
+    return n ? (n.closest('a')?.getAttribute('href') || n.tagName) : ''
+  }, box).catch(() => '')
+  if (!hit) return '가려짐'
+  return '탭 후 이동 없음'
 }
 
 /** 상세 진입 직후 배너·동의 닫기 (녹음: 나중에 할게요 / 30일 보지 않기). */
